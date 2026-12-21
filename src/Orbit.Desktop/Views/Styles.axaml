@@ -1,0 +1,134 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Styles.Resources>
+    <ResourceDictionary>
+    <ResourceDictionary.ThemeDictionaries>
+      <ResourceDictionary x:Key="Light">
+        <SolidColorBrush x:Key="OrbitChromeBrush" Color="#F4F4F6" />
+        <SolidColorBrush x:Key="OrbitContentBrush" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="OrbitDividerBrush" Color="#E2E2E6" />
+        <SolidColorBrush x:Key="OrbitHoverBrush" Color="#14000000" />
+      </ResourceDictionary>
+      <ResourceDictionary x:Key="Dark">
+        <SolidColorBrush x:Key="OrbitChromeBrush" Color="#2A2A2E" />
+        <SolidColorBrush x:Key="OrbitContentBrush" Color="#1E1E21" />
+        <SolidColorBrush x:Key="OrbitDividerBrush" Color="#3A3A40" />
+        <SolidColorBrush x:Key="OrbitHoverBrush" Color="#1AFFFFFF" />
+      </ResourceDictionary>
+    </ResourceDictionary.ThemeDictionaries>
+    <!-- No focus rectangle around the current cell: rows are what you select here. -->
+    <SolidColorBrush x:Key="DataGridCellFocusVisualPrimaryBrush" Color="Transparent" />
+    <SolidColorBrush x:Key="DataGridCellFocusVisualSecondaryBrush" Color="Transparent" />
+    <StreamGeometry x:Key="CaretRight">M6,4 L10,8 L6,12</StreamGeometry>
+    <StreamGeometry x:Key="FolderIcon">M1.5,4 A1,1 0 0 1 2.5,3 H6 L7.5,4.5 H13.5 A1,1 0 0 1 14.5,5.5 V12.5 A1,1 0 0 1 13.5,13.5 H2.5 A1,1 0 0 1 1.5,12.5 Z</StreamGeometry>
+    <StreamGeometry x:Key="FileIcon">M3.5,1.5 H9.5 L12.5,4.5 V14.5 H3.5 Z M9.5,1.5 V4.5 H12.5</StreamGeometry>
+    <StreamGeometry x:Key="HomeIcon">M2,7.5 L8,2 L14,7.5 M3.5,6.5 V14 H6.5 V10 H9.5 V14 H12.5 V6.5</StreamGeometry>
+    <StreamGeometry x:Key="DesktopIcon">M1.5,2.5 H14.5 V11 H1.5 Z M6,14 H10 M8,11 V14</StreamGeometry>
+    <StreamGeometry x:Key="DocumentsIcon">M3.5,1.5 H9.5 L12.5,4.5 V14.5 H3.5 Z M5.5,7.5 H10.5 M5.5,10 H10.5 M5.5,12.5 H8.5</StreamGeometry>
+    <StreamGeometry x:Key="DownloadsIcon">M8,1.5 V10 M4.5,6.5 L8,10 L11.5,6.5 M2,12 V14.5 H14 V12</StreamGeometry>
+    <StreamGeometry x:Key="DiskIcon">M1.5,9 L3,3.5 H13 L14.5,9 V13 H1.5 Z M1.5,9 H14.5 M11.5,11 H12.5</StreamGeometry>
+    <StreamGeometry x:Key="BackIcon">M10,3 L5,8 L10,13</StreamGeometry>
+    <StreamGeometry x:Key="ForwardIcon">M6,3 L11,8 L6,13</StreamGeometry>
+    <StreamGeometry x:Key="UpIcon">M3,10 L8,5 L13,10</StreamGeometry>
+    <StreamGeometry x:Key="RefreshIcon">M13,8 A5,5 0 1 1 11.5,4.5 M12,1.5 V5 H8.5</StreamGeometry>
+    <StreamGeometry x:Key="PlusIcon">M8,3 V13 M3,8 H13</StreamGeometry>
+    </ResourceDictionary>
+  </Styles.Resources>
+
+  <!-- Outline icons: stroke, no fill. -->
+  <Style Selector="Path.icon">
+    <Setter Property="Stroke" Value="{DynamicResource TextControlForeground}" />
+    <Setter Property="StrokeThickness" Value="1.3" />
+    <Setter Property="StrokeLineCap" Value="Round" />
+    <Setter Property="StrokeJoin" Value="Round" />
+    <Setter Property="Width" Value="16" />
+    <Setter Property="Height" Value="16" />
+    <Setter Property="Stretch" Value="None" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Path.accent">
+    <Setter Property="Stroke" Value="{DynamicResource OrbitAccentBrush}" />
+  </Style>
+
+  <!-- Sidebar rows -->
+  <Style Selector="Border.row">
+    <Setter Property="Padding" Value="8,4" />
+    <Setter Property="Margin" Value="6,1" />
+    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Border.row:pointerover">
+    <Setter Property="Background" Value="{DynamicResource OrbitHoverBrush}" />
+  </Style>
+  <Style Selector="Border.row.selected">
+    <Setter Property="Background" Value="{DynamicResource OrbitAccentSoftBrush}" />
+  </Style>
+
+  <!-- Section headers: caret first, then the title. -->
+  <Style Selector="ToggleButton.section">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="4,2" />
+    <Setter Property="Margin" Value="6,10,0,2" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
+  </Style>
+  <Style Selector="ToggleButton.section /template/ ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="ToggleButton.section Path.caret">
+    <Setter Property="RenderTransform" Value="rotate(0deg)" />
+  </Style>
+  <Style Selector="ToggleButton.section:checked Path.caret">
+    <Setter Property="RenderTransform" Value="rotate(90deg)" />
+  </Style>
+  <Style Selector="ToggleButton.section:checked /template/ ContentPresenter, ToggleButton.section:pointerover /template/ ContentPresenter, ToggleButton.section:pressed /template/ ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource TextControlForeground}" />
+  </Style>
+
+  <!-- Small flat buttons (toolbar, + New tag) -->
+  <Style Selector="Button.flat">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="6,4" />
+  </Style>
+
+  <Style Selector="Button.flat:disabled /template/ ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="Button.flat:disabled">
+    <Setter Property="Opacity" Value="0.35" />
+  </Style>
+  <Style Selector="Button.flat:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource OrbitHoverBrush}" />
+  </Style>
+
+  <!-- All / Any switch -->
+  <Style Selector="RadioButton.seg">
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="bd" Background="Transparent" CornerRadius="4" Padding="7,1">
+          <ContentPresenter Content="{TemplateBinding Content}" FontSize="11" />
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="RadioButton.seg:checked /template/ Border#bd">
+    <Setter Property="Background" Value="{DynamicResource OrbitAccentBrush}" />
+  </Style>
+  <Style Selector="RadioButton.seg:checked">
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+
+  <Style Selector="DataGrid">
+    <Setter Property="GridLinesVisibility" Value="None" />
+  </Style>
+  <Style Selector="DataGridColumnHeader">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="DataGridRow:selected /template/ Rectangle#BackgroundRectangle">
+    <Setter Property="Fill" Value="{DynamicResource OrbitAccentBrush}" />
+    <Setter Property="Opacity" Value="0.25" />
+  </Style>
+</Styles>
