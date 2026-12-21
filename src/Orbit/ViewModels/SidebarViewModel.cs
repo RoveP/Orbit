@@ -156,11 +156,7 @@ public sealed class SidebarViewModel : ObservableObject, IDisposable
 
     public void LoadTags()
     {
-        var order = App.Settings.TagOrder;
-        var fresh = App.Tags.GetTags()
-            .OrderBy(t => { var i = order.IndexOf(t.Id); return i < 0 ? int.MaxValue : i; })
-            .ThenBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase)
-            .ToList();
+        var fresh = Services.TagSort.Sorted(App.Tags.GetTags(), t => t.Id, t => t.Name).ToList();
         var byId = Tags.ToDictionary(t => t.Id);
         // Update in place so the sidebar selection survives.
         for (var i = Tags.Count - 1; i >= 0; i--)
@@ -187,7 +183,8 @@ public sealed class SidebarViewModel : ObservableObject, IDisposable
         ids.Insert(to, sourceId);
         App.Settings.TagOrder = ids;
         App.Settings.Save();
-        LoadTags();
+        // Every window: sidebars, item rows and the Home page all show tags in this order.
+        Services.AppEvents.RaiseTagsChanged();
     }
 
     public void Dispose()

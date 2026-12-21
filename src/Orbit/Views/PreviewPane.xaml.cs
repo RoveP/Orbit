@@ -175,7 +175,7 @@ public partial class PreviewPane : UserControl
     {
         Message("\uE8B3", $"{sel.Count:N0} items selected");
         NameText.Text = $"{sel.Count:N0} items";
-        var tags = sel.SelectMany(i => i.Tags).GroupBy(t => t.Id).Select(g => g.First()).OrderBy(t => t.Name).ToList();
+        var tags = Services.TagSort.Sorted(sel.SelectMany(i => i.Tags).GroupBy(t => t.Id).Select(g => g.First()), t => t.Id, t => t.Name).ToList();
         TagChips.ItemsSource = tags;
         TagChips.Visibility = tags.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         var files = sel.Where(i => !i.IsDirectory).ToList();

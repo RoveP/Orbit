@@ -24,7 +24,11 @@ Installs to `%LOCALAPPDATA%\Programs\Orbit` (and removes an old TagExplorer inst
   **Match All/Any** switches between "has every tag" and "has any tag". **Alt+click** hides items with a tag.
 - **Manage:** right-click a tag in the sidebar to rename, recolor or delete it.
 - Tags are stored per file id, so they follow files and folders through renames and moves on the same drive, and survive
-  apps that save by replacing the file. Moving to another drive is a copy + delete, so tags don't follow.
+  apps that save by replacing the file. Copies made in Orbit (paste, drag, duplicates, moves to another drive) get the same
+  tags, including tagged items inside copied folders.
+- **Archives keep tags:** *Compress to ZIP / 7z* stores the tags in the archive (a zip's comment; a small hidden
+  `.orbit-tags.json` entry in a 7z), and extracting with Orbit puts them back. Tags missing on this computer are created.
+- **Order:** tags appear in the order you drag them into in the sidebar, everywhere (file list, preview, Home, Tags menu).
 
 ## Search with tags
 
@@ -51,7 +55,8 @@ the rest), undo/redo (Ctrl+Z/Ctrl+Y: rename, move, copy, delete to Recycle Bin, 
 with thumbnails (View button, Ctrl+mouse wheel, Ctrl+Shift+1/2/3/6), multiple windows (Ctrl+N), two panes (Ctrl+\\, F6), breadcrumbs and typed
 paths (Ctrl+L; text that isn't a path searches the PC), instant search in the current folder (Ctrl+F), back/forward/up
 (incl. mouse buttons), cut/copy/paste interoperable with Windows Explorer, drag and drop, inline rename (F2),
-recycle/permanent delete, new folder, quick-access pins, hidden files (Ctrl+H), sorting, properties (also for several items at
+recycle/permanent delete, new folder, new file of any type (right-click → *New file*, Ctrl+Alt+N: type the name and
+extension), quick-access pins, hidden files (Ctrl+H), sorting, properties (also for several items at
 once), Windows' own context
 menu (**Show more options** or Shift+right-click), Open in Terminal. All windows update together, including changes made
 by `tagx`. Session (tabs, panes, size) is restored on start.

@@ -36,7 +36,7 @@ public static class TagMenu
     private static void Fill(MenuItem root, Window owner, IReadOnlyList<ItemViewModel> items)
     {
         var paths = items.Where(i => !i.IsMissing).Select(i => i.FullPath).ToList();
-        var tags = App.Tags.GetTags();
+        var tags = Services.TagSort.Sorted(App.Tags.GetTags(), t => t.Id, t => t.Name).ToList();
 
         foreach (var tag in tags)
         {

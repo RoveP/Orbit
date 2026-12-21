@@ -44,7 +44,7 @@ public static partial class Archives
         foreach (var e in raw)
         {
             var p = Normalize(e.Path);
-            if (p.Length == 0) continue;
+            if (p.Length == 0 || p.Equals(TagCarry.ManifestName, StringComparison.OrdinalIgnoreCase)) continue; // Orbit's tag list
             map[p] = e with { Path = p };
             for (var parent = System.IO.Path.GetDirectoryName(p); !string.IsNullOrEmpty(parent); parent = System.IO.Path.GetDirectoryName(parent))
                 map.TryAdd(parent, new ArchiveEntry(parent, true, -1, archiveTime));
@@ -92,7 +92,9 @@ public static partial class Archives
     /// Extracts <paramref name="entries"/> (all when null) into <paramref name="destDir"/>, relative to <paramref name="fromInner"/>:
     /// extracting "docs\a.txt" from inside "docs" gives destDir\a.txt. Returns the top-level paths created.
     /// </summary>
-    public static List<string> Extract(string archive, IReadOnlyCollection<string>? entries, string destDir, string fromInner = "")
+    /// <remarks>Tags saved in the archive by Orbit are put back on what's extracted, unless <paramref name="applyTags"/> is false
+    /// (temporary copies for opening or previewing).</remarks>
+    public static List<string> Extract(string archive, IReadOnlyCollection<string>? entries, string destDir, string fromInner = "", bool applyTags = true)
     {
         Directory.CreateDirectory(destDir);
         var before = new HashSet<string>(Directory.EnumerateFileSystemEntries(destDir), StringComparer.OrdinalIgnoreCase);
@@ -100,12 +102,43 @@ public static partial class Archives
         if (IsZip(archive)) ExtractZip(archive, entries, destDir, prefix);
         else
         {
-            var args = new List<string> { "-xf", archive, "-C", destDir };
+            var args = new List<string> { "-xf", archive, "-C", destDir, "--exclude", TagCarry.ManifestName };
             if (fromInner.Length > 0) args.Add("--strip-components=" + fromInner.Split('\\').Length);
             if (entries != null) args.AddRange(entries.Select(e => e.Replace('\\', '/')));
             RunTar(args);
         }
+        if (applyTags && ReadTagManifest(archive) is { } manifest)
+            TagCarry.ApplyManifest(manifest, destDir, fromInner, entries);
         return Directory.EnumerateFileSystemEntries(destDir).Where(p => !before.Contains(p)).ToList();
+    }
+
+    /// <summary>The tag list Orbit saved in the archive when it made it: a zip's comment, or a hidden entry in a 7z.</summary>
+    public static string? ReadTagManifest(string archive)
+    {
+        try
+        {
+            if (IsZip(archive))
+            {
+                using var zip = ZipFile.OpenRead(archive);
+                if (zip.Comment.StartsWith(TagCarry.CommentPrefix, StringComparison.Ordinal)) return zip.Comment[TagCarry.CommentPrefix.Length..];
+                if (zip.GetEntry(TagCarry.ManifestName) is { } entry)
+                {
+                    using var r = new StreamReader(entry.Open(), Encoding.UTF8);
+                    return r.ReadToEnd();
+                }
+                return null;
+            }
+            if (!ListTar(archive).Any(e => Normalize(e.Path).Equals(TagCarry.ManifestName, StringComparison.OrdinalIgnoreCase))) return null;
+            var tmp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Orbit", "tags-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tmp);
+            try
+            {
+                RunTar(["-xf", archive, "-C", tmp, TagCarry.ManifestName]);
+                return File.ReadAllText(System.IO.Path.Combine(tmp, TagCarry.ManifestName), Encoding.UTF8);
+            }
+            finally { try { Directory.Delete(tmp, true); } catch { } }
+        }
+        catch { return null; } // no tags is better than a failed extract
     }
 
     private static void ExtractZip(string archive, IReadOnlyCollection<string>? entries, string destDir, string prefix)
@@ -115,6 +148,7 @@ public static partial class Archives
         foreach (var e in zip.Entries)
         {
             var p = Normalize(e.FullName);
+            if (p.Equals(TagCarry.ManifestName, StringComparison.OrdinalIgnoreCase)) continue;
             if (entries != null && !entries.Any(sel => p.Equals(sel, StringComparison.OrdinalIgnoreCase) || p.StartsWith(sel + "\\", StringComparison.OrdinalIgnoreCase))) continue;
             if (!p.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
             var target = System.IO.Path.GetFullPath(System.IO.Path.Combine(destDir, p[prefix.Length..]));
@@ -162,7 +196,7 @@ public static partial class Archives
         var dest = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Orbit", "Archives", hash, fromInner);
         Directory.CreateDirectory(dest);
         var missing = entries.Where(e => !Path.Exists(System.IO.Path.Combine(dest, System.IO.Path.GetFileName(e)))).ToList();
-        if (missing.Count > 0) Extract(archive, missing, dest, fromInner);
+        if (missing.Count > 0) Extract(archive, missing, dest, fromInner, applyTags: false); // throwaway copies: keep them out of the tag database
         return entries.Select(e => System.IO.Path.Combine(dest, System.IO.Path.GetFileName(e))).Where(Path.Exists).ToList();
     }
 
@@ -176,20 +210,43 @@ public static partial class Archives
         var baseName = paths.Count == 1 ? System.IO.Path.GetFileNameWithoutExtension(first) : System.IO.Path.GetFileName(folder.TrimEnd('\\'));
         if (string.IsNullOrEmpty(baseName)) baseName = "Archive";
         var dest = Shell.UniqueName(folder, baseName + "." + format);
-        if (format == "zip") CompressZip(paths, dest);
+        var manifest = TagCarry.BuildManifest(paths); // tags travel inside the archive, so extracting brings them back
+        if (format == "zip") CompressZip(paths, dest, manifest);
         else
         {
             var args = new List<string> { "--format", "7zip", "-cf", dest };
             foreach (var p in paths) { args.Add("-C"); args.Add(System.IO.Path.GetDirectoryName(p.TrimEnd('\\'))!); args.Add(System.IO.Path.GetFileName(p.TrimEnd('\\'))); }
-            RunTar(args);
+            string? tmp = null;
+            if (manifest != null)
+            {
+                // 7z has no comment: store the list as a small entry, which Orbit hides when browsing the archive.
+                tmp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Orbit", "tags-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(tmp);
+                File.WriteAllText(System.IO.Path.Combine(tmp, TagCarry.ManifestName), manifest, new UTF8Encoding(false));
+                args.AddRange(["-C", tmp, TagCarry.ManifestName]);
+            }
+            try { RunTar(args); }
+            finally { if (tmp != null) try { Directory.Delete(tmp, true); } catch { } }
         }
         return dest;
     }
 
-    private static void CompressZip(IReadOnlyList<string> paths, string dest)
+    private static void CompressZip(IReadOnlyList<string> paths, string dest, string? manifest)
     {
         using var fs = new FileStream(dest, FileMode.CreateNew);
-        using var zip = new ZipArchive(fs, ZipArchiveMode.Create);
+        // UTF-8 names and comment, so tag names outside ASCII survive.
+        using var zip = new ZipArchive(fs, ZipArchiveMode.Create, leaveOpen: false, entryNameEncoding: Encoding.UTF8);
+        if (manifest != null)
+        {
+            // In the zip's comment, invisible to other tools; a tag list too long for a comment (64 KB) becomes an entry.
+            var comment = TagCarry.CommentPrefix + manifest;
+            if (Encoding.UTF8.GetByteCount(comment) < 60_000) zip.Comment = comment;
+            else
+            {
+                using var w = new StreamWriter(zip.CreateEntry(TagCarry.ManifestName).Open(), new UTF8Encoding(false));
+                w.Write(manifest);
+            }
+        }
         foreach (var p in paths.Select(x => x.TrimEnd('\\')))
         {
             var name = System.IO.Path.GetFileName(p);

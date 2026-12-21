@@ -909,7 +909,7 @@ public partial class MainWindow : Window
                 if (n < pane.Tabs.Count) pane.SelectedTab = pane.Tabs[n];
                 break;
             }
-            case Key.N when ctrl && !shift: App.OpenWindow((ActiveTab?.Current as FolderLocation)?.Path); break;
+            case Key.N when ctrl && !shift && !Keyboard.Modifiers.HasFlag(ModifierKeys.Alt): App.OpenWindow((ActiveTab?.Current as FolderLocation)?.Path); break;
             case Key.L when ctrl: ActivePane.FocusAddress(); break;
             case Key.D when alt: ActivePane.FocusAddress(); break;
             case Key.F or Key.E when ctrl && !shift: ActivePane.FocusSearch(); break;

@@ -373,6 +373,56 @@ internal static class TestHooks
                 a.CloseTab(paneA, newTab!);
                 await Task.Delay(300);
 
+                // 12c. Tags follow copies: into another folder, a duplicate in the same folder, and tagged items inside a copied folder.
+                string[] TagNames(string p) => App.Tags.GetTagIds(p).Select(id => App.Tags.GetTag(id)!.Name).OrderBy(n => n).ToArray();
+                var budget = Path.Combine(folder, "budget-2027.xlsx");
+                var budgetTags = string.Join(",", TagNames(budget));
+                await Undo.CopyOrMoveAsync([budget], website, move: false, a);
+                Check($"copy keeps tags ({budgetTags} → {string.Join(",", TagNames(Path.Combine(website, "budget-2027.xlsx")))})",
+                      budgetTags.Length > 0 && string.Join(",", TagNames(Path.Combine(website, "budget-2027.xlsx"))) == budgetTags);
+                await Undo.UndoAsync(a);
+                await Undo.CopyOrMoveAsync([budget], folder, move: false, a); // Windows names it "budget-2027 - Copy.xlsx"
+                var dup = Directory.EnumerateFiles(folder, "budget-2027*.xlsx").FirstOrDefault(p => !p.Equals(budget, StringComparison.OrdinalIgnoreCase));
+                Check($"duplicate in the same folder keeps tags ({Path.GetFileName(dup)})", dup != null && string.Join(",", TagNames(dup)) == budgetTags);
+                await Undo.UndoAsync(a);
+                var brief = Path.Combine(website, "brief.docx");
+                Undo.ChangeTag([brief], personal, add: true);
+                var mobile = Path.Combine(folder, "Mobile app");
+                await Undo.CopyOrMoveAsync([website], mobile, move: false, a);
+                Check("copied folder keeps its tags and its contents' tags",
+                      TagNames(Path.Combine(mobile, "Website")).SequenceEqual(TagNames(website)) && TagNames(Path.Combine(mobile, "Website", "brief.docx")).Contains("Personal"));
+                await Undo.UndoAsync(a);
+
+                // 12d. Tags show in the sidebar's order, in every list.
+                var sidebarA = (ViewModels.SidebarViewModel)a.DataContext;
+                var budgetItem = Item(paneA, "budget-2027.xlsx")!;
+                var byName = string.Join(",", budgetItem.Tags.Select(t => t.Name));
+                sidebarA.MoveTag(App.Tags.FindTag("Work")!.Id, App.Tags.FindTag("Urgent")!.Id); // Work above Urgent
+                await Task.Delay(800);
+                var reordered = string.Join(",", Item(paneA, "budget-2027.xlsx")!.Tags.Select(t => t.Name));
+                Check($"item tags follow the sidebar order ({byName} → {reordered})", byName == "Urgent,Work" && reordered == "Work,Urgent");
+                sidebarA.MoveTag(App.Tags.FindTag("Urgent")!.Id, App.Tags.FindTag("Work")!.Id);
+                await Task.Delay(500);
+
+                // 12e. New file: any extension (typed while renaming), or a preset type; undo removes it while empty.
+                await paneA.NewFile();
+                var nfile = Item(paneA, "New file");
+                Check("new file starts renaming as \"New file\"", nfile is { IsRenaming: true });
+                if (nfile != null)
+                {
+                    nfile.EditName = "scratch.md";
+                    typeof(Views.PaneView).GetMethod("CommitRename", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                        .Invoke(paneA, [nfile]);
+                }
+                Check("new file named with any extension", File.Exists(Path.Combine(folder, "scratch.md")));
+                await Undo.UndoAsync(a);
+                Check("undo new file (renamed) removes it", !File.Exists(Path.Combine(folder, "scratch.md")));
+                await paneA.NewFile(".json");
+                if (Item(paneA, "New file.json") is { IsRenaming: true } nj) nj.IsRenaming = false;
+                Check("new file with a preset extension", File.Exists(Path.Combine(folder, "New file.json")));
+                await Undo.UndoAsync(a);
+                Check("undo new file removes it", !File.Exists(Path.Combine(folder, "New file.json")));
+
                 // 13. Archives: zip and 7z made, browsed as folders, extracted.
                 var scratch = Path.Combine(Path.GetTempPath(), "Orbit.selftest." + Environment.ProcessId);
                 Directory.CreateDirectory(scratch);
@@ -380,6 +430,10 @@ internal static class TestHooks
                 {
                     var src = Path.Combine(scratch, "Website");
                     CopyDir(website, src);
+                    // Tags (one with a non-ASCII name) that should travel inside the archives.
+                    var aerlig = App.Tags.CreateTag("Ærlig", "teal");
+                    App.Tags.AddTag([src], personal);
+                    App.Tags.AddTag([Path.Combine(src, "brief.docx")], aerlig.Id);
                     var zip = Services.Archives.Compress([src], "zip");
                     var sevenZ = Services.Archives.Compress([src], "7z");
                     Check("zip and 7z created", File.Exists(zip) && File.Exists(sevenZ));
@@ -400,6 +454,21 @@ internal static class TestHooks
                     Check("smart extract avoids clobbering (" + string.Join(",", smart.Select(Path.GetFileName)) + ")", smart.Count == 1 && Path.GetFileName(smart[0]).StartsWith("Website ("));
                     var temp = Services.Archives.ExtractToTemp(zip, [@"Website\brief.docx"], "Website");
                     Check("single file extracted for opening/preview", temp.Count == 1 && File.Exists(temp[0]));
+
+                    // Tags inside the archives come back when extracting (not for throwaway temp copies).
+                    Check("zip and 7z don't list Orbit's tag file", !Services.Archives.List(zip).Concat(Services.Archives.List(sevenZ))
+                        .Any(e => e.Name.Equals(Services.TagCarry.ManifestName, StringComparison.OrdinalIgnoreCase)));
+                    var fromZip = Path.Combine(smart.FirstOrDefault() ?? "", "Website"); // "Website" existed, so it went into "Website (2)"
+                    Check($"zip extract restores tags ({string.Join(",", TagNames(fromZip))} / {string.Join(",", TagNames(Path.Combine(fromZip, "brief.docx")))})",
+                          TagNames(fromZip).Contains("Personal") && TagNames(Path.Combine(fromZip, "brief.docx")).Contains("Ærlig"));
+                    Check("7z extract restores tags", TagNames(Path.Combine(outDir, "Website")).Contains("Personal")
+                                                      && TagNames(Path.Combine(outDir, "Website", "brief.docx")).Contains("Ærlig"));
+                    Check("7z extract leaves no tag file behind", !File.Exists(Path.Combine(outDir, Services.TagCarry.ManifestName)));
+                    Check("temp copies for opening stay untagged", App.Tags.GetTagIds(temp[0]).Length == 0);
+                    var partOut = Path.Combine(scratch, "part");
+                    Services.Archives.Extract(zip, [@"Website\brief.docx"], partOut, "Website");
+                    Check("extracting one file from inside a folder keeps its tag", TagNames(Path.Combine(partOut, "brief.docx")).Contains("Ærlig"));
+                    App.Tags.DeleteTag(aerlig.Id);
                 }
                 finally { try { Directory.Delete(scratch, true); } catch { } }
                 paneA.Tab!.Navigate(new ViewModels.FolderLocation(folder));
