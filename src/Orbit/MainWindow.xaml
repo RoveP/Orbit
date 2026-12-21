@@ -87,10 +87,18 @@
                             <TextBlock Text="{Binding MatchLabel}" FontWeight="SemiBold" FontSize="11.5" />
                         </StackPanel>
                     </Button>
-                    <TextBlock Style="{StaticResource SectionHeader}" Text="Tags" Margin="14,0,0,0" VerticalAlignment="Center" />
+                    <Grid Margin="14,0,4,0" VerticalAlignment="Center">
+                        <TextBlock x:Name="TagsHeader" Text="Tags" FontSize="11.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"
+                                   Cursor="IBeam" ToolTip="Filter tags" MouseLeftButtonUp="TagsHeader_Click" />
+                        <Border x:Name="TagSearchBorder" Style="{StaticResource FieldBorder}" Height="26" Visibility="Collapsed">
+                            <TextBox x:Name="TagSearchBox" Style="{StaticResource PlainTextBox}" Padding="7,0"
+                                     ToolTip="Filter tags (Esc to close)" TextChanged="TagSearch_TextChanged" KeyDown="TagSearch_KeyDown" />
+                        </Border>
+                    </Grid>
                 </DockPanel>
                 <ListBox x:Name="TagList" Style="{StaticResource NavList}" ItemsSource="{Binding Tags}" SelectionMode="Extended"
-                         SelectionChanged="TagList_SelectionChanged" PreviewMouseDown="TagList_PreviewMouseDown"
+                         SelectionChanged="TagList_SelectionChanged" PreviewMouseDown="TagList_PreviewMouseDown" PreviewMouseMove="TagList_PreviewMouseMove"
                          ContextMenuOpening="TagList_ContextMenuOpening"
                          AllowDrop="True" DragOver="TagList_DragOver" Drop="TagList_Drop">
                     <ListBox.ContextMenu><ContextMenu /></ListBox.ContextMenu>
@@ -99,7 +107,8 @@
                             <DockPanel>
                                 <TextBlock DockPanel.Dock="Right" Text="{Binding Count}" FontSize="11.5" VerticalAlignment="Center" Margin="6,0,2,0"
                                            Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-                                <Ellipse Width="10" Height="10" Fill="{Binding Brush}" Stroke="{x:Static vm:TagBrushes.DotStroke}" StrokeThickness="1" Margin="5,0,0,0" VerticalAlignment="Center" />
+                                <TextBlock FontFamily="Segoe UI Symbol, Segoe Fluent Icons, Segoe MDL2 Assets" Text="{Binding Icon}" Foreground="{Binding Brush}" FontSize="15"
+                                           Width="24" TextAlignment="Center" Margin="2,0,0,0" VerticalAlignment="Center" />
                                 <TextBlock Text="{Binding Name}" Margin="13,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                             </DockPanel>
                         </DataTemplate>

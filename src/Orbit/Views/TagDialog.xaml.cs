@@ -6,18 +6,19 @@ using Orbit.ViewModels;
 
 namespace Orbit.Views;
 
-/// <summary>Small dialog: tag name + color swatches. Used for "Create new tag" and "Edit tag".</summary>
+/// <summary>Small dialog: tag name, icon and color. Used for "Create new tag" and "Edit tag".</summary>
 public partial class TagDialog : Window
 {
     private readonly long? _editingId;
 
     public string TagName => NameBox.Text.Trim();
     public string TagColor { get; private set; } = TagPalette.Colors[8].Hex;
+    public string TagIcon { get; private set; } = "●";
 
     /// <summary>The rainbow swatch that opens the any-color picker.</summary>
     public RadioButton CustomSwatch { get; private set; } = null!;
 
-    private TagDialog(Window owner, string heading, string okText, string name, string? color, long? editingId)
+    private TagDialog(Window owner, string heading, string okText, string name, string? color, string? icon, long? editingId)
     {
         InitializeComponent();
         Owner = owner;
@@ -27,6 +28,28 @@ public partial class TagDialog : Window
         OkButton.Content = okText;
         NameBox.Text = name;
         TagColor = color ?? SuggestColor();
+        TagIcon = icon ?? "●";
+
+        var icons = new (string Glyph, string Name)[]
+        {
+            ("●", "Orb"), ("👥", "Team / group"), ("★", "Feature"), ("⬢", "Repository"),
+            ("\uE943", "Code"), ("▰", "Folder"), ("▮", "File"), ("⬟", "Project"), ("✹", "Bug"),
+            ("◆", "Tag"), ("♥", "Favorite"), ("⚑", "Flag"), ("!", "Important"),
+            ("▲", "Priority"), ("✓", "Done"), ("✚", "Health"), ("⚡", "Quick"),
+            ("✦", "Sparkle"), ("☁", "Cloud"), ("⌂", "Home"), ("✉", "Mail"),
+            ("✎", "Writing"), ("♬", "Music"), ("$", "Finance"), ("∞", "Ongoing"),
+            ("?", "Question"), ("■", "Square"), ("☀", "Sun"), ("⬣", "Hexagon")
+        };
+        foreach (var (glyph, label) in icons)
+        {
+            var rb = new RadioButton
+            {
+                Style = (Style)FindResource("TagIconChoice"), Content = glyph, ToolTip = label,
+                GroupName = "icon", IsChecked = glyph == TagIcon,
+            };
+            rb.Checked += (_, _) => TagIcon = glyph;
+            Icons.Children.Add(rb);
+        }
 
         // The palette, then any custom colors already used by tags, then the custom-color swatch.
         var colors = TagPalette.Colors.ToList();
@@ -78,19 +101,20 @@ public partial class TagDialog : Window
     /// <summary>Asks for a new tag and creates it. Returns the tag, or null if cancelled.</summary>
     public static Tag? CreateNew(Window owner, string initialName = "")
     {
-        var d = new TagDialog(owner, "New tag", "Create", initialName, null, null);
+        var d = new TagDialog(owner, "New tag", "Create", initialName, null, null, null);
         if (d.ShowDialog() != true) return null;
-        return App.Tags.CreateTag(d.TagName, d.TagColor);
+        return App.Tags.CreateTag(d.TagName, d.TagColor, d.TagIcon);
     }
 
-    /// <summary>Edits name and color of an existing tag. Returns true if changed.</summary>
+    /// <summary>Edits name, icon and color of an existing tag. Returns true if changed.</summary>
     public static bool Edit(Window owner, Tag tag, bool customColor = false)
     {
-        var d = new TagDialog(owner, "Edit tag", "Save", tag.Name, tag.Color, tag.Id);
+        var d = new TagDialog(owner, "Edit tag", "Save", tag.Name, tag.Color, tag.Icon, tag.Id);
         if (customColor) d.CustomSwatch.IsChecked = true;
         if (d.ShowDialog() != true) return false;
         if (d.TagName != tag.Name) App.Tags.RenameTag(tag.Id, d.TagName);
         if (!d.TagColor.Equals(tag.Color, StringComparison.OrdinalIgnoreCase)) App.Tags.SetTagColor(tag.Id, d.TagColor);
+        if (d.TagIcon != tag.Icon) App.Tags.SetTagIcon(tag.Id, d.TagIcon);
         return true;
     }
 

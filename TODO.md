@@ -1,0 +1,6 @@
+- I should be able to expand and collapse left menu sections.
+- I want to remove the top section (see image). Instead just show "LOGO Orbit" to the left of the first tab.
+- Instead of the hardcoded purple color we now use for background, accent color etc, it should follow the Windows personalization colors.
+- Should be able to right click in a folder to add new file with any file extension.
+- When dragging tags to reorder, should visually show the row being moved. Same goes when moving files or folders.
+- When copying, zipping, cutting, pasting etc a file/folder, the tags should duplicate as well.

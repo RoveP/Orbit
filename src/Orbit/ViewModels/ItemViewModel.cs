@@ -4,7 +4,7 @@ using Orbit.Services;
 
 namespace Orbit.ViewModels;
 
-public sealed record TagChip(long Id, string Name, Brush Brush)
+public sealed record TagChip(long Id, string Name, string Icon, Brush Brush)
 {
     /// <summary>Color for the chip's tinted background and outline: very dark (or very light) colors use gray so the pill still shows.</summary>
     public Brush Tint => TagBrushes.Tint(Brush);
@@ -139,9 +139,9 @@ public class ItemViewModel : ObservableObject
         if (ids.Length == 0) { if (_tags.Count > 0) Tags = []; return; }
         var chips = new List<TagChip>(ids.Length);
         foreach (var id in ids)
-            if (App.Tags.GetTag(id) is { } t) chips.Add(new TagChip(t.Id, t.Name, TagBrushes.For(t.Color)));
+            if (App.Tags.GetTag(id) is { } t) chips.Add(new TagChip(t.Id, t.Name, t.Icon, TagBrushes.For(t.Color)));
         chips.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase));
-        if (!chips.Select(c => (c.Id, c.Name, c.Brush)).SequenceEqual(_tags.Select(c => (c.Id, c.Name, c.Brush))))
+        if (!chips.Select(c => (c.Id, c.Name, c.Icon, c.Brush)).SequenceEqual(_tags.Select(c => (c.Id, c.Name, c.Icon, c.Brush))))
             Tags = chips;
     }
 

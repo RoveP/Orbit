@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Input;
 using Orbit.Core;
 using Orbit.Services;
@@ -18,6 +19,8 @@ public partial class MainWindow : Window
     private bool _syncingTags;
     private readonly Stack<Location> _closedTabs = new();
     private bool _skipSessionSave;
+    private Point _tagDragStart;
+    private TagViewModel? _draggedTag;
 
     public DateTime LastActivated { get; private set; } = DateTime.Now;
     public bool IsDualPane => _panes.Count > 1;
@@ -564,6 +567,11 @@ public partial class MainWindow : Window
     private void TagList_PreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
         if (ItemsControl.ContainerFromElement(TagList, e.OriginalSource as DependencyObject) is not ListBoxItem { Content: TagViewModel t }) return;
+        if (e.ChangedButton == MouseButton.Left)
+        {
+            _tagDragStart = e.GetPosition(TagList);
+            _draggedTag = t;
+        }
         if (e.ChangedButton == MouseButton.Middle)
         {
             ActivePane.Vm?.AddTab(new TagLocation([t.Id], TagMatch.All, []), select: false);
@@ -580,6 +588,43 @@ public partial class MainWindow : Window
             // Already selected (e.g. came back to a folder): clicking again should still open the tag view.
             ActiveTab?.Navigate(new TagLocation([t.Id], _sidebar.MatchAll ? TagMatch.All : TagMatch.Any, []));
         }
+    }
+
+    private void TagList_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed || _draggedTag == null) return;
+        var p = e.GetPosition(TagList);
+        if (Math.Abs(p.X - _tagDragStart.X) < SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(p.Y - _tagDragStart.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+        var data = new DataObject("Orbit.TagOrder", _draggedTag.Id);
+        DragDrop.DoDragDrop(TagList, data, DragDropEffects.Move);
+        _draggedTag = null;
+    }
+
+    private void TagsHeader_Click(object sender, MouseButtonEventArgs e)
+    {
+        TagsHeader.Visibility = Visibility.Collapsed;
+        TagSearchBorder.Visibility = Visibility.Visible;
+        TagSearchBox.Focus();
+        e.Handled = true;
+    }
+
+    private void TagSearch_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        var text = TagSearchBox.Text.Trim();
+        var view = CollectionViewSource.GetDefaultView(TagList.ItemsSource);
+        view.Filter = item => text.Length == 0 || item is TagViewModel tag &&
+            tag.Name.Contains(text, StringComparison.CurrentCultureIgnoreCase);
+        view.Refresh();
+    }
+
+    private void TagSearch_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape) return;
+        TagSearchBox.Clear();
+        TagSearchBorder.Visibility = Visibility.Collapsed;
+        TagsHeader.Visibility = Visibility.Visible;
+        e.Handled = true;
     }
 
     private void ExcludeTag(TagViewModel t)
@@ -616,7 +661,7 @@ public partial class MainWindow : Window
         Add("Open in new window", "\uE8A7", () => App.OpenWindow(null).ShowTag(t.Id));
         Add("Hide items with this tag", "\uE8D8", () => ExcludeTag(t)).ToolTip = "Alt+click";
         m.Items.Add(new Separator());
-        Add("Edit name and color…", "\uE70F", () => { if (TagDialog.Edit(this, t.Tag)) AppEvents.RaiseTagsChanged(); });
+        Add("Edit name, icon and color…", "\uE70F", () => { if (TagDialog.Edit(this, t.Tag)) AppEvents.RaiseTagsChanged(); });
         var colors = new MenuItem { Header = "Color", Icon = TagMenu.Glyph("\uE790") };
         foreach (var (name, hex) in TagPalette.Colors)
         {
@@ -654,13 +699,20 @@ public partial class MainWindow : Window
     private void TagList_DragOver(object sender, DragEventArgs e)
     {
         var onTag = ItemsControl.ContainerFromElement(TagList, e.OriginalSource as DependencyObject) is ListBoxItem { Content: TagViewModel };
-        e.Effects = onTag && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Link : DragDropEffects.None;
+        e.Effects = onTag && e.Data.GetDataPresent("Orbit.TagOrder") ? DragDropEffects.Move
+            : onTag && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Link : DragDropEffects.None;
         e.Handled = true;
     }
 
     private void TagList_Drop(object sender, DragEventArgs e)
     {
         if (ItemsControl.ContainerFromElement(TagList, e.OriginalSource as DependencyObject) is not ListBoxItem { Content: TagViewModel t }) return;
+        if (e.Data.GetData("Orbit.TagOrder") is long sourceId)
+        {
+            _sidebar.MoveTag(sourceId, t.Id);
+            e.Handled = true;
+            return;
+        }
         if (e.Data.GetData(DataFormats.FileDrop) is not string[] files) return;
         e.Handled = true;
         try

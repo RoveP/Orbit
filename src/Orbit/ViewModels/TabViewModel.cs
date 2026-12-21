@@ -6,6 +6,7 @@ using Orbit.Services;
 namespace Orbit.ViewModels;
 
 public sealed record Crumb(string Name, Location Target);
+public sealed record TagTabIcon(string Icon, System.Windows.Media.Brush Brush);
 
 public enum SortColumn { Name, Tags, Modified, Type, Size, Location }
 public enum GroupBy { None, Name, Type, Modified, Size, Tags, Location }
@@ -137,17 +138,17 @@ public sealed class TabViewModel : ObservableObject, IDisposable
     public string Title { get => _title; private set => Set(ref _title, value); }
     public string Glyph { get => _glyph; private set => Set(ref _glyph, value); }
 
-    private IReadOnlyList<System.Windows.Media.Brush> _tagColors = [];
+    private IReadOnlyList<TagTabIcon> _tagIcons = [];
     private string? _iconSource;
 
-    /// <summary>For a tag tab: the colors of its tags, shown as dots like in the sidebar.</summary>
-    public IReadOnlyList<System.Windows.Media.Brush> TagColors
+    /// <summary>For a tag tab: its tags' selected icons and colors.</summary>
+    public IReadOnlyList<TagTabIcon> TagIcons
     {
-        get => _tagColors;
-        private set { _tagColors = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasTagColors)); OnPropertyChanged(nameof(ShowGlyph)); }
+        get => _tagIcons;
+        private set { _tagIcons = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasTagIcons)); OnPropertyChanged(nameof(ShowGlyph)); }
     }
 
-    public bool HasTagColors => _tagColors.Count > 0;
+    public bool HasTagIcons => _tagIcons.Count > 0;
 
     /// <summary>Windows' icon for the place (the same one the sidebar shows), loaded when the tab is drawn.</summary>
     public System.Windows.Media.ImageSource? Icon
@@ -165,12 +166,12 @@ public sealed class TabViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>The plain glyph: no tag colors, and Windows has no icon for the place (not while it's still loading).</summary>
-    public bool ShowGlyph => !HasTagColors && (_iconSource == null || (Services.Thumbnails.IsShellIconLoaded(_iconSource) && Icon == null));
+    public bool ShowGlyph => !HasTagIcons && (_iconSource == null || (Services.Thumbnails.IsShellIconLoaded(_iconSource) && Icon == null));
 
-    private void SetIcon(string? source, IReadOnlyList<System.Windows.Media.Brush>? colors = null)
+    private void SetIcon(string? source, IReadOnlyList<TagTabIcon>? tagIcons = null)
     {
         _iconSource = source;
-        TagColors = colors ?? [];
+        TagIcons = tagIcons ?? [];
         OnPropertyChanged(nameof(Icon));
         OnPropertyChanged(nameof(ShowGlyph));
     }
@@ -349,7 +350,8 @@ public sealed class TabViewModel : ObservableObject, IDisposable
                 Title = names.Count == 0 ? "Tags" : string.Join(sep, names);
                 if (t.Exclude.Length > 0) Title += " − " + string.Join(", ", t.Exclude.Select(id => App.Tags.GetTag(id)?.Name ?? "?"));
                 Glyph = "\uE8EC";
-                SetIcon(null, t.Include.Select(id => App.Tags.GetTag(id)?.Color).OfType<string>().Select(ViewModels.TagBrushes.For).ToList());
+                SetIcon(null, t.Include.Select(id => App.Tags.GetTag(id)).OfType<Tag>()
+                    .Select(tag => new TagTabIcon(tag.Icon, TagBrushes.For(tag.Color))).ToList());
                 Crumbs = [new Crumb("Tags", t), new Crumb(Title, t)];
                 SetupWatcher(null);
                 break;

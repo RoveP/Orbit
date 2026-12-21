@@ -2,7 +2,7 @@ using Microsoft.Data.Sqlite;
 
 namespace Orbit.Core;
 
-public sealed record Tag(long Id, string Name, string Color, int Count);
+public sealed record Tag(long Id, string Name, string Color, string Icon, int Count);
 
 public enum TagMatch { All, Any }
 
@@ -81,6 +81,20 @@ public sealed class TagStore : IDisposable
                 PRIMARY KEY(item_id, tag_id));
             CREATE INDEX IF NOT EXISTS ix_item_tags_tag ON item_tags(tag_id);
             """);
+        var hasIcon = false;
+        using (var cmd = Cmd("PRAGMA table_info(tags)"))
+        using (var r = cmd.ExecuteReader())
+            while (r.Read()) hasIcon |= r.GetString(1).Equals("icon", StringComparison.OrdinalIgnoreCase);
+        if (!hasIcon) Exec("ALTER TABLE tags ADD COLUMN icon TEXT NOT NULL DEFAULT '●'");
+        // The first icon-picker draft used outline glyphs from Segoe Fluent Icons. Convert them to the
+        // filled Unicode symbols used now, so tags edited with that build keep their meaning.
+        foreach (var (oldIcon, newIcon) in new[]
+        {
+            ("♟", "👥"), ("\uE716", "👥"), ("</>", "\uE943"), ("\uE734", "★"), ("\uE8B7", "▰"),
+            ("\uE8A5", "▮"), ("\uE7BA", "✹"), ("\uE7C1", "⚑"), ("\uE8EC", "◆"),
+            ("\uEB51", "♥"), ("\uE945", "!"), ("\uE753", "☁")
+        })
+            Exec("UPDATE tags SET icon=@new WHERE icon=@old", ("@new", newIcon), ("@old", oldIcon));
     }
 
     public void Dispose() => _db.Dispose();
@@ -105,9 +119,9 @@ public sealed class TagStore : IDisposable
     {
         if (!_dirty) return;
         var tags = new Dictionary<long, Tag>();
-        using (var cmd = Cmd("SELECT t.id, t.name, t.color, (SELECT COUNT(*) FROM item_tags it WHERE it.tag_id = t.id) FROM tags t"))
+        using (var cmd = Cmd("SELECT t.id, t.name, t.color, t.icon, (SELECT COUNT(*) FROM item_tags it WHERE it.tag_id = t.id) FROM tags t"))
         using (var r = cmd.ExecuteReader())
-            while (r.Read()) tags[r.GetInt64(0)] = new Tag(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetInt32(3));
+            while (r.Read()) tags[r.GetInt64(0)] = new Tag(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetInt32(4));
 
         var byKey = new Dictionary<FileKey, long[]>();
         var byPath = new Dictionary<string, (long, FileKey, long[])>(StringComparer.OrdinalIgnoreCase);
@@ -141,7 +155,7 @@ public sealed class TagStore : IDisposable
     }
 
     /// <summary>Creates a tag, or returns the existing tag with that name.</summary>
-    public Tag CreateTag(string name, string? color = null)
+    public Tag CreateTag(string name, string? color = null, string icon = "●")
     {
         name = name.Trim();
         if (name.Length == 0) throw new ArgumentException("Tag name cannot be empty.");
@@ -150,10 +164,10 @@ public sealed class TagStore : IDisposable
             var existing = FindTag(name);
             if (existing != null) return existing;
             color = TagPalette.Parse(color) ?? NextColor();
-            using var cmd = Cmd("INSERT INTO tags(name, color) VALUES(@n, @c) RETURNING id", ("@n", name), ("@c", color));
+            using var cmd = Cmd("INSERT INTO tags(name, color, icon) VALUES(@n, @c, @i) RETURNING id", ("@n", name), ("@c", color), ("@i", icon));
             var id = (long)cmd.ExecuteScalar()!;
             Touched();
-            return new Tag(id, name, color, 0);
+            return new Tag(id, name, color, icon, 0);
         }
     }
 
@@ -180,6 +194,12 @@ public sealed class TagStore : IDisposable
     {
         var hex = TagPalette.Parse(color) ?? throw new ArgumentException($"Unknown color '{color}'.");
         lock (_lock) { Exec("UPDATE tags SET color=@c WHERE id=@id", ("@c", hex), ("@id", id)); Touched(); }
+    }
+
+    public void SetTagIcon(long id, string icon)
+    {
+        if (string.IsNullOrWhiteSpace(icon)) icon = "●";
+        lock (_lock) { Exec("UPDATE tags SET icon=@i WHERE id=@id", ("@i", icon), ("@id", id)); Touched(); }
     }
 
     public void DeleteTag(long id)

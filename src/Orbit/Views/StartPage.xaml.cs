@@ -9,8 +9,7 @@ using Orbit.ViewModels;
 
 namespace Orbit.Views;
 
-public sealed record StartCard(string Name, string Sub, string Glyph, Location Target, string GlyphColor = "#E8B84A");
-public sealed record StartTag(long Id, string Name, string Color, int Count);
+public sealed record StartTag(long Id, string Name, string Color, string Icon, int Count);
 public sealed record StartRecent(string Path, string Name, string Folder, string When, ImageSource? Icon);
 
 /// <summary>The Home page: quick access (pinned and cloud folders), tags, recent files and drives.</summary>
@@ -57,19 +56,20 @@ public partial class StartPage : UserControl
 
     private void LoadPinned()
     {
-        var cards = new List<StartCard>();
+        var cards = new List<NavEntry>();
         foreach (var p in App.Settings.Pinned.Where(Directory.Exists))
-            cards.Add(new StartCard(Path.GetFileName(p.TrimEnd('\\')) is { Length: > 0 } n ? n : p, p, "\uE8B7", new FolderLocation(p)));
+            cards.Add(new NavEntry(Path.GetFileName(p.TrimEnd('\\')) is { Length: > 0 } n ? n : p,
+                SidebarViewModel.GlyphFor(p), new FolderLocation(p), true));
         foreach (var r in Cloud.Roots)
-            cards.Add(new StartCard(r.Name, r.Path, "\uE753", new FolderLocation(r.Path), "#3A96DD"));
-        cards.Add(new StartCard(Environment.UserName, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "\uE77B",
-            new FolderLocation(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), "#9A9A9A"));
+            cards.Add(new NavEntry(r.Name, "\uE753", new FolderLocation(r.Path)));
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        cards.Add(new NavEntry(Environment.UserName, "\uE77B", new FolderLocation(home)));
         Pinned.ItemsSource = cards;
     }
 
     private void LoadTags()
     {
-        var tags = App.Tags.GetTags().Select(t => new StartTag(t.Id, t.Name, t.Color, t.Count)).ToList();
+        var tags = App.Tags.GetTags().Select(t => new StartTag(t.Id, t.Name, t.Color, t.Icon, t.Count)).ToList();
         TagCards.ItemsSource = tags;
         var vis = tags.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         TagsHeader.Visibility = vis;
@@ -102,12 +102,12 @@ public partial class StartPage : UserControl
 
     private void Card_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { DataContext: StartCard c }) NavigateRequested?.Invoke(c.Target, TargetFor(null));
+        if (sender is FrameworkElement { DataContext: NavEntry c }) NavigateRequested?.Invoke(c.Target, TargetFor(null));
     }
 
     private void Card_MiddleClick(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton != MouseButton.Middle || sender is not FrameworkElement { DataContext: StartCard c }) return;
+        if (e.ChangedButton != MouseButton.Middle || sender is not FrameworkElement { DataContext: NavEntry c }) return;
         NavigateRequested?.Invoke(c.Target, OpenTarget.BackgroundTab);
         e.Handled = true;
     }

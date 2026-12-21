@@ -11,6 +11,7 @@ public sealed class AppSettings
     public bool BackgroundHintShown { get; set; }
     public double SidebarWidth { get; set; } = 250;
     public List<string> Pinned { get; set; } = [];
+    public List<long> TagOrder { get; set; } = [];
     /// <summary>Open tabs per pane, as serialized locations.</summary>
     public List<List<string>> PaneTabs { get; set; } = [];
     public List<int> PaneSelectedTab { get; set; } = [];
