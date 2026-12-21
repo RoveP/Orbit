@@ -192,7 +192,8 @@ public partial class PaneView : UserControl
     private MainWindow? Main => Window.GetWindow(this) as MainWindow;
     private List<ItemViewModel> Selected => List.SelectedItems.Cast<ItemViewModel>().ToList();
     private List<string> SelectedPaths => Selected.Where(i => !i.IsMissing).Select(i => i.FullPath).ToList();
-    private bool IsFileOpsLocation => Tab?.Current is not HomeLocation and not ArchiveLocation;
+    private bool IsFileOpsLocation => Tab?.Current is not HomeLocation and not ArchiveLocation and not RecycleBinLocation;
+    private bool InRecycleBin => Tab?.Current is RecycleBinLocation;
 
     /// <summary>Height of the tabs, address bar and command bar; the window lines the sidebar up below it.</summary>
     public double HeaderHeight => IsLoaded ? ListArea.TranslatePoint(new Point(0, 0), this).Y - ListArea.Margin.Top : 0;
@@ -276,6 +277,7 @@ public partial class PaneView : UserControl
     {
         var t = Tab;
         LocationColumn.Width = t?.ShowLocationColumn == true ? 260 : 0;
+        ModifiedHeader.Content = t?.Current is RecycleBinLocation ? "Date deleted" : "Date modified";
         if (t == null || t.IsLoading || t.HasError || t.Items.Count > 0) { EmptyText.Visibility = Visibility.Collapsed; return; }
         EmptyText.Text = t.Current switch
         {
@@ -285,6 +287,7 @@ public partial class PaneView : UserControl
             FolderLocation when t.IsSearching => "No results in this folder.",
             StartLocation when t.IsSearching => "No results.",
             StartLocation => "",
+            RecycleBinLocation => "The Recycle Bin is empty.",
             _ => "This folder is empty.",
         };
         EmptyText.Visibility = Visibility.Visible;
@@ -296,6 +299,12 @@ public partial class PaneView : UserControl
     public void Open(ItemViewModel item, OpenTarget target = OpenTarget.Here)
     {
         if (item.IsMissing) return;
+        if (item is RecycledItemViewModel)
+        {
+            // Files open as they are (read only, like Explorer's preview); folders have to be restored first.
+            if (!item.IsDirectory) Shell.Open(item.FullPath);
+            return;
+        }
         Location loc;
         if (Tab?.Current is ArchiveLocation a)
         {
@@ -740,7 +749,7 @@ public partial class PaneView : UserControl
         menu.IsOpen = true;
     }
 
-    private static string ColumnName(SortColumn c) => c == SortColumn.Modified ? "Date modified" : c.ToString();
+    private string ColumnName(SortColumn c) => c == SortColumn.Modified ? (InRecycleBin ? "Date deleted" : "Date modified") : c.ToString();
 
     private void More_Click(object sender, RoutedEventArgs e) => Main?.ShowMoreMenu((UIElement)sender);
 
@@ -781,6 +790,8 @@ public partial class PaneView : UserControl
             case Key.Enter: OpenSelection(ctrl ? OpenTarget.BackgroundTab : OpenTarget.Here); break;
             case Key.Back: Tab?.GoBack(); break;
             case Key.F2: StartRename(); break;
+            case Key.Delete when InRecycleBin: DeleteRecycledForever(); break;
+            case Key.R when ctrl && InRecycleBin: RestoreRecycled(); break;
             case Key.Delete: _ = DeleteSelection(permanent: shift); break;
             case Key.C when ctrl && shift: CopyPaths(); break;
             case Key.C when ctrl: Copy(cut: false); break;
@@ -966,7 +977,11 @@ public partial class PaneView : UserControl
     private void Copy_Click(object sender, RoutedEventArgs e) => Copy(cut: false);
     private void Paste_Click(object sender, RoutedEventArgs e) => _ = Paste(null);
     private void Rename_Click(object sender, RoutedEventArgs e) => StartRename();
-    private void Delete_Click(object sender, RoutedEventArgs e) => _ = DeleteSelection(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
+    private void Delete_Click(object sender, RoutedEventArgs e)
+    {
+        if (InRecycleBin) DeleteRecycledForever();
+        else _ = DeleteSelection(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
+    }
 
     // ---------- tagging ----------
 
@@ -1034,7 +1049,8 @@ public partial class PaneView : UserControl
             return;
         }
 
-        List.ContextMenu = Tab.Current is ArchiveLocation arc
+        List.ContextMenu = InRecycleBin ? (sel.Count > 0 ? BuildRecycledItemMenu(sel) : BuildRecycleBinBackgroundMenu())
+            : Tab.Current is ArchiveLocation arc
             ? (sel.Count > 0 ? BuildArchiveItemMenu(arc, sel) : BuildArchiveBackgroundMenu(arc))
             : sel.Count > 0 ? BuildItemMenu(sel, screen) : BuildBackgroundMenu(screen);
         if (List.ContextMenu.Items.Count == 0) e.Handled = true;
@@ -1144,6 +1160,84 @@ public partial class PaneView : UserControl
         return m;
     }
 
+    // ---------- Recycle Bin ----------
+
+    private List<RecycledItemViewModel> SelectedRecycled => Selected.OfType<RecycledItemViewModel>().ToList();
+
+    private ContextMenu BuildRecycledItemMenu(List<ItemViewModel> sel)
+    {
+        var m = new ContextMenu();
+        Add(m, "Restore", "\uE777", RestoreRecycled, "Ctrl+R").FontWeight = FontWeights.SemiBold;
+        if (sel.Count == 1 && !sel[0].IsDirectory) Add(m, "Open", "\uE8E5", () => OpenSelection(), "Enter");
+        m.Items.Add(new Separator());
+        m.Items.Add(TagMenu.Build(Main!, sel));
+        m.Items.Add(new Separator());
+        Add(m, "Delete permanently", "\uE74D", DeleteRecycledForever, "Del");
+        m.Items.Add(new Separator());
+        Add(m, "Refresh", "\uE72C", () => Tab?.Refresh(), "F5");
+        if (Tab?.Items.Count > 0) Add(m, "Empty Recycle Bin", "\uE74D", EmptyRecycleBin);
+        return m;
+    }
+
+    private ContextMenu BuildRecycleBinBackgroundMenu()
+    {
+        var m = new ContextMenu();
+        Add(m, "Refresh", "\uE72C", () => Tab?.Refresh(), "F5");
+        if (Tab?.Items.Count > 0) Add(m, "Empty Recycle Bin", "\uE74D", EmptyRecycleBin);
+        return m;
+    }
+
+    /// <summary>Puts the selected items back where they were deleted from; then shows where they went.</summary>
+    public void RestoreRecycled()
+    {
+        var sel = SelectedRecycled;
+        if (sel.Count == 0 || Main == null) return;
+        var failed = new List<string>();
+        var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var r in sel)
+        {
+            try { folders.Add(Path.GetDirectoryName(RecycleBinItems.Restore(r.Item))!); }
+            catch (Exception ex) { failed.Add($"{r.Name}: {ex.Message}"); }
+        }
+        AppEvents.RaiseFoldersChanged(folders);
+        AppEvents.RaiseTagsChanged(); // restored items count towards their tags again
+        Tab?.Refresh();
+        if (failed.Count > 0) MessageBox.Show(Main, "Couldn't restore:\n" + string.Join("\n", failed), "Restore", MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+
+    private void DeleteRecycledForever()
+    {
+        var sel = SelectedRecycled;
+        if (sel.Count == 0 || Main == null) return;
+        var what = sel.Count == 1 ? $"\"{sel[0].Name}\"" : $"these {sel.Count} items";
+        if (!App.IsTestRun && MessageBox.Show(Main, $"Delete {what} permanently? This can't be undone.", "Delete permanently",
+                MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
+        var index = List.SelectedIndex;
+        var failed = new List<string>();
+        foreach (var r in sel)
+        {
+            try { RecycleBinItems.DeleteForever(r.Item); }
+            catch (Exception ex) { failed.Add($"{r.Name}: {ex.Message}"); }
+        }
+        _ = RefreshAndSelect(index);
+        if (failed.Count > 0) MessageBox.Show(Main, "Couldn't delete:\n" + string.Join("\n", failed), "Delete", MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+
+    private async Task RefreshAndSelect(int index)
+    {
+        if (Tab == null) return;
+        await Tab.RefreshAsync();
+        if (List.Items.Count > 0) { List.SelectedIndex = Math.Min(Math.Max(index, 0), List.Items.Count - 1); FocusList(); }
+    }
+
+    /// <summary>Empties the Recycle Bin on every drive (Windows asks first).</summary>
+    public void EmptyRecycleBin()
+    {
+        if (Main == null) return;
+        RecycleBinItems.Empty(new System.Windows.Interop.WindowInteropHelper(Main).Handle);
+        Tab?.Refresh();
+    }
+
     // ---------- command palette ----------
 
     /// <summary>What this pane offers the command palette, given its location and selection.</summary>
@@ -1156,6 +1250,8 @@ public partial class PaneView : UserControl
         const string F = "File", V = "View", N = "Go";
 
         yield return new("Open", "\uE8E5", () => OpenSelection(), "Enter", F, any);
+        yield return new("Restore from Recycle Bin", "\uE777", RestoreRecycled, "Ctrl+R", F, any && InRecycleBin);
+        yield return new("Empty Recycle Bin", "\uE74D", EmptyRecycleBin, null, F, InRecycleBin);
         yield return new("Open in new tab", "\uEC6C", () => OpenSelection(OpenTarget.BackgroundTab), "Ctrl+Enter", F, sel.Any(i => i.IsDirectory));
         yield return new("Open in the other pane", "\uE89F", () => OpenSelection(OpenTarget.OtherPane), null, F, sel.Any(i => i.IsDirectory));
         yield return new("New folder", "\uE8F4", () => _ = NewFolder(), "Ctrl+Shift+N", F, files);
@@ -1324,7 +1420,7 @@ public partial class PaneView : UserControl
         {
             // Empty space: start a box selection (not on scroll bars or column headers).
             if (e.OriginalSource is DependencyObject o && (FindParent<ScrollBar>(o) != null || FindParent<GridViewColumnHeader>(o) != null)) return;
-            if (e.ClickCount != 1 || Tab?.Current is HomeLocation) return;
+            if (e.ClickCount != 1 || Tab?.Current is HomeLocation) return; // box selection works in the Recycle Bin too
             _marquee = new Marquee(List, e.GetPosition(List), Keyboard.Modifiers.HasFlag(ModifierKeys.Control));
             List.Focus();
             List.CaptureMouse();
@@ -1378,7 +1474,7 @@ public partial class PaneView : UserControl
         if (Math.Abs(p.X - _dragStart.X) < SystemParameters.MinimumHorizontalDragDistance &&
             Math.Abs(p.Y - _dragStart.Y) < SystemParameters.MinimumVerticalDragDistance) return;
         var paths = SelectedPaths;
-        if (paths.Count == 0 || Tab?.Current is HomeLocation) return;
+        if (paths.Count == 0 || Tab?.Current is HomeLocation or RecycleBinLocation) return;
         _pendingSingleSelect = null;
         _dragItem = null;
         if (Tab?.Current is ArchiveLocation arc)

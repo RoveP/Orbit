@@ -11,6 +11,8 @@ namespace Orbit.ViewModels;
 ///   type:folder  type:file
 ///   size:>10mb  size:&lt;500kb  size:1mb-5mb
 ///   dm:today  dm:thisweek  dm:lastmonth  dm:2026  dm:2026-12  dm:&gt;2026-12-01   (also modified:)
+///   content:invoice  content:"due date"   the file's text contains it (also text:); Everything reads the files, so keep
+///                   it to a folder or narrow it with other terms
 /// Everything understands ext:, size: and dm: itself, so only the tag terms are taken out before searching there.
 /// </summary>
 public sealed class SearchFilter
@@ -25,11 +27,13 @@ public sealed class SearchFilter
     public List<long> Tags { get; } = [];
     public List<long> NotTags { get; } = [];
     public List<string> UnknownTags { get; } = [];
+    /// <summary>Text the file must contain (content: / text:).</summary>
+    public List<string> Contents { get; } = [];
     /// <summary>The query without tag terms, for Everything.</summary>
     public string EverythingQuery { get; private set; } = "";
 
     public bool HasTagTerms => Tags.Count > 0 || NotTags.Count > 0 || UnknownTags.Count > 0;
-    public bool IsEmpty => Words.Count == 0 && Extensions.Count == 0 && MinSize == null && MaxSize == null && From == null && To == null && FoldersOnly == null && !HasTagTerms;
+    public bool IsEmpty => Words.Count == 0 && Contents.Count == 0 && Extensions.Count == 0 && MinSize == null && MaxSize == null && From == null && To == null && FoldersOnly == null && !HasTagTerms;
 
     public static SearchFilter Parse(string text)
     {
@@ -62,6 +66,11 @@ public sealed class SearchFilter
                     // Everything's own spelling
                     rest.Add(f.FoldersOnly == true ? "folder:" : "file:");
                     continue;
+                case "content" or "text":
+                    if (value.Length == 0) continue;
+                    f.Contents.Add(value);
+                    rest.Add("content:" + (value.Contains(' ') ? $"\"{value}\"" : value));
+                    continue;
                 case "folder" when value.Length == 0: f.FoldersOnly = true; break;
                 case "file" when value.Length == 0: f.FoldersOnly = false; break;
                 case "size":
@@ -91,6 +100,7 @@ public sealed class SearchFilter
         if (MaxSize is { } max && (i.IsDirectory || i.Size > max)) return false;
         if (From is { } from && i.Modified < from) return false;
         if (To is { } to && i.Modified >= to) return false;
+        if (Contents.Count > 0 && (i.IsDirectory || !Contents.All(c => FileText.Contains(i.FullPath, c)))) return false;
         return MatchesTags(i);
     }
 

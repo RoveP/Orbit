@@ -92,7 +92,7 @@ public class ItemViewModel : ObservableObject
         OnPropertyChanged(nameof(Size));
         OnPropertyChanged(nameof(SizeText));
     }
-    public string Location => Path.GetDirectoryName(_entry.FullPath.TrimEnd('\\')) ?? "";
+    public virtual string Location => Path.GetDirectoryName(_entry.FullPath.TrimEnd('\\')) ?? "";
     private CloudState? _cloud;
     public CloudState Cloud => _cloud ??= IsMissing ? CloudState.None : Services.Cloud.StateOf(_entry.FullPath, _entry.Attributes);
     public string CloudGlyph => Services.Cloud.Badge(Cloud).Glyph;

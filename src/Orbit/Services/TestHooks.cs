@@ -19,6 +19,11 @@ internal static class TestHooks
           try
           {
             await Task.Delay(1200);
+            if (Environment.GetEnvironmentVariable("ORBIT_SHOT_GO") is { Length: > 0 } go)
+            {
+                FindChild<Views.PaneView>(win)!.Tab!.Navigate(ViewModels.Location.Parse(go));
+                await Task.Delay(1500);
+            }
             if (Environment.GetEnvironmentVariable("ORBIT_SHOT_TAGS") is { Length: > 0 } tags)
             {
                 var list = (ListBox)win.FindName("TagList");
@@ -109,6 +114,13 @@ internal static class TestHooks
                 await Task.Delay(500);
             }
             Save((FrameworkElement)win.Content, file);
+            if (Environment.GetEnvironmentVariable("ORBIT_SHOT_RESTORE") == "1")
+            {
+                // Restore what ORBIT_SHOT_SELECTNAME selected, then take a second shot ("-after") of the bin.
+                FindChild<Views.PaneView>(win)!.RestoreRecycled();
+                await Task.Delay(1500);
+                Save((FrameworkElement)win.Content, Path.ChangeExtension(file, null) + "-after.png");
+            }
             if (Environment.GetEnvironmentVariable("ORBIT_SHOT_TOOLTIP") == "1")
             {
                 // Open a toolbar button's tooltip the way WPF does (as the button's ToolTip value) and render it.

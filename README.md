@@ -48,6 +48,7 @@ The search box (and the address bar, for the whole PC) takes plain words plus:
 | `type:folder`, `type:file` | folders or files only |
 | `size:>10mb`, `size:1mb-5mb` | size |
 | `dm:today`, `dm:thisweek`, `dm:lastmonth`, `dm:2026-12`, `dm:>2026-12-01` | date modified |
+| `content:invoice`, `content:"due date"` | the file's text contains it (also `text:`). Everything reads the files, so it's slower: use it in a folder or with other terms |
 
 `tag:Work ext:pdf dm:thisyear` in a folder finds this year's Work PDFs anywhere below it. Inside a tag view the same terms filter
 what's shown.
@@ -61,7 +62,8 @@ highlighting, a folder's photos as a grid or else its contents, Windows' thumbna
 with thumbnails (View button, Ctrl+mouse wheel, Ctrl+Shift+1/2/3/6), multiple windows (Ctrl+N), two panes (Ctrl+\\, F6), breadcrumbs and typed
 paths (Ctrl+L; text that isn't a path searches the PC), instant search in the current folder (Ctrl+F), back/forward/up
 (incl. mouse buttons), cut/copy/paste interoperable with Windows Explorer, drag and drop (the dragged rows travel with the mouse), inline rename (F2),
-recycle/permanent delete, new folder, new file of any type (right-click → *New file*, Ctrl+Alt+N: type the name and
+recycle/permanent delete, a Recycle Bin view (in Quick access: original location, date deleted and tags; restore with
+Ctrl+R, delete permanently, empty; restored items keep their tags), new folder, new file of any type (right-click → *New file*, Ctrl+Alt+N: type the name and
 extension), quick-access pins, hidden files (Ctrl+H), sorting, properties (also for several items at
 once), Windows' own context
 menu (**Show more options** or Shift+right-click), Open in Terminal. All windows update together, including changes made

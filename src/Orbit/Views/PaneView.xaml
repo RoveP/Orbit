@@ -271,7 +271,7 @@
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
                             <GridViewColumn Width="150">
-                                <GridViewColumnHeader Content="Date modified" Tag="Modified" Click="Header_Click" />
+                                <GridViewColumnHeader x:Name="ModifiedHeader" Content="Date modified" Tag="Modified" Click="Header_Click" />
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate DataType="vm:ItemViewModel">
                                         <TextBlock Text="{Binding ModifiedText}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />

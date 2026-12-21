@@ -75,6 +75,7 @@ public sealed class TabViewModel : ObservableObject, IDisposable
         ArchiveLocation a => "a:" + a.Archive.ToLowerInvariant(),
         HomeLocation => "home",
         StartLocation => "start",
+        RecycleBinLocation => "recyclebin",
         _ => null,
     };
 
@@ -183,13 +184,13 @@ public sealed class TabViewModel : ObservableObject, IDisposable
     public bool CanGoForward => _forward.Count > 0;
     public bool CanGoUp => _current is FolderLocation or TagLocation or SearchLocation or ArchiveLocation;
     /// <summary>Views filtered in memory by the search box (the rest search with Everything).</summary>
-    private bool FiltersLocally => _current is TagLocation or HomeLocation or ArchiveLocation;
+    private bool FiltersLocally => _current is TagLocation or HomeLocation or ArchiveLocation or RecycleBinLocation;
     public string? FolderPath => (_current as FolderLocation)?.Path;
     public bool IsFolder => _current is FolderLocation;
     public bool IsSearching => _current is FolderLocation or StartLocation && _searchText.Trim().Length > 0;
     /// <summary>The Home page is showing (not search results typed on it).</summary>
     public bool IsStartPage => _current is StartLocation && _searchText.Trim().Length == 0;
-    public bool ShowLocationColumn => _current is TagLocation or SearchLocation || IsSearching;
+    public bool ShowLocationColumn => _current is TagLocation or SearchLocation or RecycleBinLocation || IsSearching;
     public string AddressText => _current switch
     {
         FolderLocation f => f.Path,
@@ -204,6 +205,7 @@ public sealed class TabViewModel : ObservableObject, IDisposable
         TagLocation => "Filter  ·  ext:pdf  dm:thisweek  tag:…",
         ArchiveLocation a => "Filter " + Path.GetFileName(a.Archive),
         StartLocation => "Search this PC  ·  tag:Work ext:pdf",
+        RecycleBinLocation => "Filter the Recycle Bin  ·  ext:pdf  tag:…",
         _ => "Search this PC",
     };
 
@@ -388,6 +390,13 @@ public sealed class TabViewModel : ObservableObject, IDisposable
                 Crumbs = [new Crumb("This PC", new HomeLocation()), new Crumb("Search results", s)];
                 SetupWatcher(null);
                 break;
+            case RecycleBinLocation:
+                Title = "Recycle Bin";
+                Glyph = "\uE74D";
+                SetIcon("::{645FF040-5081-101B-9F08-00AA002F954E}");
+                Crumbs = [new Crumb("Recycle Bin", new RecycleBinLocation())];
+                SetupWatcher(null);
+                break;
             case StartLocation:
                 Title = "Home";
                 Glyph = "\uE80F";
@@ -448,7 +457,7 @@ public sealed class TabViewModel : ObservableObject, IDisposable
         {
             if (folders.Contains(f.Path.TrimEnd('\\'))) _ = LoadAsync(preserve: true);
         }
-        else if (_current is TagLocation or SearchLocation || IsSearching) QueueRefresh();
+        else if (_current is TagLocation or SearchLocation or RecycleBinLocation || IsSearching) QueueRefresh();
     }
 
     // ---------- loading ----------
@@ -541,6 +550,8 @@ public sealed class TabViewModel : ObservableObject, IDisposable
             }
             case SearchLocation s:
                 return Search(SearchFilter.Parse(s.Query), null, ct);
+            case RecycleBinLocation:
+                return (RecycleBinItems.List().Select(RecycledItemViewModel.From).OfType<ItemViewModel>().ToList(), null);
             case ArchiveLocation a:
             {
                 var list = new List<ItemViewModel>();
@@ -580,6 +591,10 @@ public sealed class TabViewModel : ObservableObject, IDisposable
             }
             return (list, null);
         }
+        // content: makes Everything read files. With nothing else to go on it would read every file on the PC.
+        if (filter.Contents.Count > 0 && scope == null && filter.Words.Count == 0 && filter.Extensions.Count == 0 && filter.MinSize == null
+            && filter.MaxSize == null && filter.From == null && filter.To == null)
+            return ([], "searching inside files needs a folder, or something to narrow it, like ext:txt or dm:thisyear");
         var query = (scope == null ? "" : $"\"{scope}\" ") + filter.EverythingQuery;
         var (items, note) = EverythingSearch(query, ct);
         if (filter.HasTagTerms) items = items.Where(filter.MatchesTags).ToList();
@@ -723,6 +738,24 @@ public sealed class TabViewModel : ObservableObject, IDisposable
         _searchDebounce.Stop();
         AppEvents.TagsChanged -= OnTagsChanged;
         AppEvents.FoldersChanged -= OnFoldersChanged;
+    }
+}
+
+/// <summary>
+/// Something in the Recycle Bin. Shown under its original name, with the folder it was deleted from as its location and
+/// the time it was deleted as its date. Its path is the $R item Windows keeps, which still has the file id, so its tags show.
+/// </summary>
+public sealed class RecycledItemViewModel(FileEntry e, RecycledItem item) : ItemViewModel(e)
+{
+    public RecycledItem Item { get; } = item;
+    public override string Location => Path.GetDirectoryName(Item.OriginalPath) ?? "";
+
+    public static RecycledItemViewModel? From(RecycledItem item)
+    {
+        if (FileIdentity.GetEntry(item.Path) is not { } e) return null;
+        var vm = new RecycledItemViewModel(e with { Name = Path.GetFileName(item.OriginalPath), Modified = item.Deleted }, item);
+        vm.RefreshTags();
+        return vm;
     }
 }
 

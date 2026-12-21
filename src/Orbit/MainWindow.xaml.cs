@@ -381,6 +381,7 @@ public partial class MainWindow : Window
         QuickList.SelectedItem = _sidebar.QuickAccess.FirstOrDefault(n =>
             (n.Target is HomeLocation && tab?.Current is HomeLocation) ||
             (n.Target is StartLocation && tab?.Current is StartLocation) ||
+            (n.Target is RecycleBinLocation && tab?.Current is RecycleBinLocation) ||
             (n.Path != null && folder != null && n.Path.TrimEnd('\\').Equals(folder, StringComparison.OrdinalIgnoreCase)));
         DriveList.SelectedItem = QuickList.SelectedItem == null
             ? _sidebar.Drives.FirstOrDefault(n => n.Path != null && folder != null && n.Path.TrimEnd('\\').Equals(folder, StringComparison.OrdinalIgnoreCase))
@@ -866,6 +867,7 @@ public partial class MainWindow : Window
 
         yield return new("Home", "\uE80F", () => ActiveTab?.Navigate(new StartLocation()), null, G);
         yield return new("This PC", "\uE7F8", () => ActiveTab?.Navigate(new HomeLocation()), null, G);
+        yield return new("Recycle Bin", "\uE74D", () => ActiveTab?.Navigate(new RecycleBinLocation()), null, G);
         foreach (var n in _sidebar.QuickAccess.Concat(_sidebar.CloudFolders).Concat(_sidebar.Drives))
             if (n.Target is FolderLocation fl) yield return new("Go to " + n.Name, n.Glyph, () => ActiveTab?.Navigate(fl), null, G);
     }

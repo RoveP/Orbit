@@ -11,6 +11,7 @@ public abstract record Location
     {
         if (string.IsNullOrWhiteSpace(s) || s == "start:") return new StartLocation();
         if (s == "home:") return new HomeLocation();
+        if (s == "recyclebin:") return new RecycleBinLocation();
         if (s.StartsWith("tags:"))
         {
             // tags:<all|any>:<include ids>:<exclude ids>
@@ -69,4 +70,10 @@ public sealed record ArchiveLocation(string Archive, string Inner) : Location
 public sealed record SearchLocation(string Query) : Location
 {
     public override string Serialize() => "search:" + Query;
+}
+
+/// <summary>The Recycle Bin: what you deleted, where from and when, to restore or delete for good.</summary>
+public sealed record RecycleBinLocation : Location
+{
+    public override string Serialize() => "recyclebin:";
 }
