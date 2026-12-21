@@ -34,6 +34,17 @@
                 <Image x:Name="ImageView" Visibility="Collapsed" Stretch="Uniform" StretchDirection="DownOnly"
                        RenderOptions.BitmapScalingMode="HighQuality" />
 
+                <!-- Folder: its photos as a grid, else a list of what's in it -->
+                <ScrollViewer x:Name="FolderScroll" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                              SizeChanged="FolderScroll_SizeChanged">
+                    <StackPanel>
+                        <UniformGrid x:Name="PhotoGrid" Columns="3" />
+                        <TextBlock x:Name="PhotoMore" Visibility="Collapsed" Margin="4,8,0,2" FontSize="12"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <StackPanel x:Name="FolderList" />
+                    </StackPanel>
+                </ScrollViewer>
+
                 <!-- PDF pages -->
                 <ScrollViewer x:Name="PdfScroll" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                               ScrollChanged="PdfScroll_ScrollChanged">

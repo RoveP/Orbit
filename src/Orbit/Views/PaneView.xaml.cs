@@ -1356,7 +1356,11 @@ public partial class PaneView : UserControl
             return;
         }
         var data = new DataObject(DataFormats.FileDrop, paths.ToArray());
-        DragDrop.DoDragDrop(List, data, DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link);
+        // The row under the mouse travels with it (with a count when several are selected).
+        var row = ItemsControl.ContainerFromElement(List, Mouse.DirectlyOver as DependencyObject) as FrameworkElement
+                  ?? List.ItemContainerGenerator.ContainerFromItem(List.SelectedItem) as FrameworkElement;
+        using (DragGhost.Start(row, List, paths.Count))
+            DragDrop.DoDragDrop(List, data, DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link);
     }
 
     /// <summary>Folder a drop lands in: the folder under the mouse, else the current folder.</summary>

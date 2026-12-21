@@ -284,9 +284,14 @@ internal static class TestHooks
 
                 await Undo.RecycleAsync([notes], a);
                 Check("recycled", !File.Exists(notes));
+                var workId = App.Tags.FindTag("Work")!.Id;
+                Check("recycled items don't show when filtering by tag",
+                      !App.Tags.Query([workId], Core.TagMatch.Any).Any(r => r.LastKnownPath.EndsWith("meeting-notes.txt", StringComparison.OrdinalIgnoreCase)));
                 await Undo.UndoAsync(a);
                 Check("undo delete restores from Recycle Bin", File.Exists(notes));
-                Check("tag survived delete + restore", App.Tags.GetTagIds(notes).Contains(App.Tags.FindTag("Work")!.Id));
+                Check("tag survived delete + restore", App.Tags.GetTagIds(notes).Contains(workId));
+                Check("restored item shows when filtering by tag again",
+                      App.Tags.Query([workId], Core.TagMatch.Any).Any(r => r.LastKnownPath.Equals(notes, StringComparison.OrdinalIgnoreCase)));
 
                 // 9. Tabs: move to the other pane, split, tear off into a new window.
                 var vmA = paneA.Vm!;
@@ -313,8 +318,9 @@ internal static class TestHooks
                 await Task.Delay(300);
                 Check("close all tabs in a pane closes the pane", !a.IsDualPane);
 
-                // 10. Preview pane follows the selection.
-                a.TogglePreview();
+                // 10. Preview pane: on by default, follows the selection; folders show their photos or their contents.
+                Check("preview pane is on by default", a.IsPreviewVisible);
+                if (!a.IsPreviewVisible) a.TogglePreview();
                 listA = FindAll<ListView>(paneA).First(l => l.IsVisible);
                 listA.SelectedItems.Clear();
                 listA.SelectedItem = Item(paneA, "meeting-notes.txt");
@@ -322,7 +328,76 @@ internal static class TestHooks
                 var preview = a.Preview;
                 var nameText = (TextBlock)preview.FindName("NameText");
                 Check("preview shows the selected file", nameText.Text == "meeting-notes.txt");
-                a.TogglePreview();
+
+                var photosDir = Path.Combine(folder, "Holiday photos");
+                Directory.CreateDirectory(photosDir);
+                foreach (var (name, color) in new[] { ("beach.png", Colors.SkyBlue), ("sunset.png", Colors.Coral), ("forest.png", Colors.SeaGreen) })
+                {
+                    var px = new byte[64 * 64 * 4];
+                    for (var i = 0; i < px.Length; i += 4) { px[i] = color.B; px[i + 1] = color.G; px[i + 2] = color.R; px[i + 3] = 255; }
+                    var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                    enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(
+                        System.Windows.Media.Imaging.BitmapSource.Create(64, 64, 96, 96, PixelFormats.Bgra32, null, px, 64 * 4)));
+                    using var fs = File.Create(Path.Combine(photosDir, name));
+                    enc.Save(fs);
+                }
+                File.WriteAllText(Path.Combine(photosDir, "captions.txt"), "x");
+                await Task.Delay(1500); // the folder watcher adds it
+                listA.SelectedItems.Clear();
+                listA.SelectedItem = Item(paneA, "Holiday photos");
+                await Task.Delay(2000);
+                var photoGrid = (System.Windows.Controls.Primitives.UniformGrid)preview.FindName("PhotoGrid");
+                var loaded = photoGrid.Children.OfType<Border>().Count(b => b.Child is Image { Source: not null });
+                Check($"folder preview shows its photos ({photoGrid.Children.Count} tiles, {loaded} loaded)", photoGrid.Children.Count == 3 && loaded == 3);
+                var docsDir = Path.Combine(folder, "Plain docs");
+                Directory.CreateDirectory(docsDir);
+                File.WriteAllText(Path.Combine(docsDir, "a.txt"), "a");
+                File.WriteAllText(Path.Combine(docsDir, "b.md"), "b");
+                for (var tries = 0; tries < 8 && nameText.Text != "Plain docs"; tries++) // the folder may still be refreshing after the photos were added
+                {
+                    listA = FindAll<ListView>(paneA).First(l => l.IsVisible);
+                    listA.SelectedItems.Clear();
+                    listA.SelectedItem = Item(paneA, "Plain docs");
+                    await Task.Delay(800);
+                }
+                await Task.Delay(700);
+                var folderList = (StackPanel)preview.FindName("FolderList");
+                Check($"folder without photos lists its contents ({folderList.Children.Count} rows)", photoGrid.Children.Count == 0 && folderList.Children.Count == 2);
+                if (Environment.GetEnvironmentVariable("ORBIT_SELFTEST_PHOTOSHOT") is { Length: > 0 } photoShot)
+                {
+                    listA.SelectedItems.Clear();
+                    listA.SelectedItem = Item(paneA, "Holiday photos");
+                    await Task.Delay(2000);
+                    Save((FrameworkElement)a.Content, photoShot);
+                }
+                listA.SelectedItems.Clear();
+                Directory.Delete(photosDir, true);
+                Directory.Delete(docsDir, true);
+                await Task.Delay(1000);
+
+                // 10b. Two-tone icons use the Windows accent color.
+                var duo = FindAll<Views.DuoIcon>(paneA).First();
+                var accent = (SolidColorBrush)a.FindResource("AccentTextFillColorPrimaryBrush");
+                Check($"icons use the Windows accent ({(duo.Accent as SolidColorBrush)?.Color} = {accent.Color})",
+                      (duo.Accent as SolidColorBrush)?.Color == accent.Color && accent.Color != (Color)ColorConverter.ConvertFromString("#9B6BE0"));
+
+                // 10c. Dragging shows the row under the mouse.
+                var tagRow = (FrameworkElement)a.TagList.ItemContainerGenerator.ContainerFromIndex(0);
+                var layer = System.Windows.Documents.AdornerLayer.GetAdornerLayer((UIElement)a.Content);
+                using (var ghost = Views.DragGhost.Start(tagRow, a.TagList))
+                    Check("dragging a tag shows a ghost of its row", ghost != null && layer?.GetAdorners((UIElement)a.Content)?.OfType<Views.DragGhost>().Any() == true);
+                listA = FindAll<ListView>(paneA).First(l => l.IsVisible);
+                var fileRow = (FrameworkElement)listA.ItemContainerGenerator.ContainerFromItem(Item(paneA, "meeting-notes.txt"));
+                using (var fileGhost = Views.DragGhost.Start(fileRow, listA, 3))
+                {
+                    var card = fileGhost?.Card;
+                    Check($"a long file row's ghost is kept short ({fileRow.ActualWidth:0} → {card?.Width:0})", card != null && card.Width <= 360 && fileRow.ActualWidth > 360);
+                    if (card is Grid g && g.Children.OfType<Image>().FirstOrDefault()?.Source is BitmapSource gb && Environment.GetEnvironmentVariable("ORBIT_SELFTEST_GHOSTSHOT") is { Length: > 0 } ghostShot) { var ge = new PngBitmapEncoder(); ge.Frames.Add(BitmapFrame.Create(gb)); using var gs = File.Create(ghostShot); ge.Save(gs); }
+                }
+                Check("the ghost goes away after the drag", layer?.GetAdorners((UIElement)a.Content)?.OfType<Views.DragGhost>().Any() != true);
+                Views.InsertionLine.Show(tagRow, below: true);
+                Check("reordering shows where the tag will land", System.Windows.Documents.AdornerLayer.GetAdornerLayer(tagRow)?.GetAdorners(tagRow)?.OfType<Views.InsertionLine>().Any() == true);
+                Views.InsertionLine.Hide();
 
                 // 11. Properties for several items opens Windows' dialog.
                 Shell.ShowProperties([notes, Path.Combine(folder, "roadmap.xlsx")]);

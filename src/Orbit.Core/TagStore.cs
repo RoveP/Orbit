@@ -119,7 +119,7 @@ public sealed class TagStore : IDisposable
     {
         if (!_dirty) return;
         var tags = new Dictionary<long, Tag>();
-        using (var cmd = Cmd("SELECT t.id, t.name, t.color, t.icon, (SELECT COUNT(*) FROM item_tags it WHERE it.tag_id = t.id) FROM tags t"))
+        using (var cmd = Cmd("SELECT t.id, t.name, t.color, t.icon, (SELECT COUNT(*) FROM item_tags it JOIN items i ON i.id = it.item_id WHERE it.tag_id = t.id AND i.path NOT LIKE '%\\$Recycle.Bin\\%') FROM tags t"))
         using (var r = cmd.ExecuteReader())
             while (r.Read()) tags[r.GetInt64(0)] = new Tag(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetInt32(4));
 
@@ -476,8 +476,13 @@ public sealed class TagStore : IDisposable
                 tx.Commit();
                 Touched();
             }
-        return results.ToList();
+        // Recycled items keep their file id, so they resolve to C:\$Recycle.Bin\...: leave them out, but keep their tags for
+        // when they're restored.
+        return results.Where(r => !IsInRecycleBin(r.LastKnownPath)).ToList();
     }
+
+    /// <summary>True for paths inside a drive's Recycle Bin (X:\$Recycle.Bin\...).</summary>
+    public static bool IsInRecycleBin(string path) => path.Contains(@"\$Recycle.Bin\", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Removes items whose files no longer exist. Items on drives that are not connected are kept.</summary>
     public int Prune()

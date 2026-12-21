@@ -33,7 +33,7 @@
                             <StackPanel Orientation="Horizontal">
                                 <Grid Width="20" Height="20">
                                     <Image Source="{Binding Image}" Width="18" Height="18" RenderOptions.BitmapScalingMode="HighQuality" />
-                                    <TextBlock Style="{StaticResource Glyph}" Text="{Binding Glyph}" FontSize="15" HorizontalAlignment="Center" Foreground="{StaticResource DuoAccentBrush}"
+                                    <TextBlock Style="{StaticResource Glyph}" Text="{Binding Glyph}" FontSize="15" HorizontalAlignment="Center" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
                                                Visibility="{Binding ShowGlyph, Converter={StaticResource Vis}}" />
                                 </Grid>
                                 <TextBlock Text="{Binding Name}" Margin="8,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
@@ -54,7 +54,7 @@
                             <StackPanel Orientation="Horizontal">
                                 <Grid Width="20" Height="20">
                                     <Image Source="{Binding Image}" Width="18" Height="18" RenderOptions.BitmapScalingMode="HighQuality" />
-                                    <TextBlock Style="{StaticResource Glyph}" Text="{Binding Glyph}" FontSize="15" HorizontalAlignment="Center" Foreground="{StaticResource DuoAccentBrush}"
+                                    <TextBlock Style="{StaticResource Glyph}" Text="{Binding Glyph}" FontSize="15" HorizontalAlignment="Center" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
                                                Visibility="{Binding ShowGlyph, Converter={StaticResource Vis}}" />
                                 </Grid>
                                 <TextBlock Text="{Binding Name}" Margin="8,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
@@ -74,7 +74,7 @@
                             <StackPanel Orientation="Horizontal">
                                 <Grid Width="20" Height="20">
                                     <Image Source="{Binding Image}" Width="18" Height="18" RenderOptions.BitmapScalingMode="HighQuality" />
-                                    <TextBlock Style="{StaticResource Glyph}" Text="{Binding Glyph}" FontSize="15" HorizontalAlignment="Center" Foreground="{StaticResource DuoAccentBrush}"
+                                    <TextBlock Style="{StaticResource Glyph}" Text="{Binding Glyph}" FontSize="15" HorizontalAlignment="Center" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
                                                Visibility="{Binding ShowGlyph, Converter={StaticResource Vis}}" />
                                 </Grid>
                                 <TextBlock Text="{Binding Name}" Margin="8,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
@@ -111,7 +111,7 @@
                 <ListBox x:Name="TagList" Style="{StaticResource NavList}" ItemsSource="{Binding Tags}" SelectionMode="Extended"
                          SelectionChanged="TagList_SelectionChanged" PreviewMouseDown="TagList_PreviewMouseDown" PreviewMouseMove="TagList_PreviewMouseMove"
                          ContextMenuOpening="TagList_ContextMenuOpening"
-                         AllowDrop="True" DragOver="TagList_DragOver" Drop="TagList_Drop">
+                         AllowDrop="True" DragOver="TagList_DragOver" Drop="TagList_Drop" DragLeave="TagList_DragLeave">
                     <ListBox.ContextMenu><ContextMenu /></ListBox.ContextMenu>
                     <ListBox.ItemTemplate>
                         <DataTemplate DataType="vm:TagViewModel">

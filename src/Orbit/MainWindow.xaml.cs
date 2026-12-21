@@ -597,7 +597,12 @@ public partial class MainWindow : Window
         if (Math.Abs(p.X - _tagDragStart.X) < SystemParameters.MinimumHorizontalDragDistance &&
             Math.Abs(p.Y - _tagDragStart.Y) < SystemParameters.MinimumVerticalDragDistance) return;
         var data = new DataObject("Orbit.TagOrder", _draggedTag.Id);
-        DragDrop.DoDragDrop(TagList, data, DragDropEffects.Move);
+        var row = TagList.ItemContainerGenerator.ContainerFromItem(_draggedTag) as FrameworkElement;
+        try
+        {
+            using (DragGhost.Start(row, TagList)) DragDrop.DoDragDrop(TagList, data, DragDropEffects.Move);
+        }
+        finally { InsertionLine.Hide(); }
         _draggedTag = null;
     }
 
@@ -700,14 +705,26 @@ public partial class MainWindow : Window
 
     private void TagList_DragOver(object sender, DragEventArgs e)
     {
-        var onTag = ItemsControl.ContainerFromElement(TagList, e.OriginalSource as DependencyObject) is ListBoxItem { Content: TagViewModel };
-        e.Effects = onTag && e.Data.GetDataPresent("Orbit.TagOrder") ? DragDropEffects.Move
+        var row = ItemsControl.ContainerFromElement(TagList, e.OriginalSource as DependencyObject) as ListBoxItem;
+        var onTag = row is { Content: TagViewModel };
+        var reorder = onTag && e.Data.GetData("Orbit.TagOrder") is long;
+        e.Effects = reorder ? DragDropEffects.Move
             : onTag && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Link : DragDropEffects.None;
+        if (reorder && e.Data.GetData("Orbit.TagOrder") is long sourceId && row!.Content is TagViewModel target && target.Id != sourceId)
+        {
+            // Where it will land: moving down puts it after the target row, moving up before it (see MoveTag).
+            var ids = _sidebar.Tags.Select(t => t.Id).ToList();
+            InsertionLine.Show(row, below: ids.IndexOf(sourceId) < ids.IndexOf(target.Id));
+        }
+        else InsertionLine.Hide();
         e.Handled = true;
     }
 
+    private void TagList_DragLeave(object sender, DragEventArgs e) => InsertionLine.Hide();
+
     private void TagList_Drop(object sender, DragEventArgs e)
     {
+        InsertionLine.Hide();
         if (ItemsControl.ContainerFromElement(TagList, e.OriginalSource as DependencyObject) is not ListBoxItem { Content: TagViewModel t }) return;
         if (e.Data.GetData("Orbit.TagOrder") is long sourceId)
         {

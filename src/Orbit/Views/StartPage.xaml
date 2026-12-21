@@ -61,7 +61,7 @@
                     <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE711;" FontSize="11" Width="28" Height="28"
                             ToolTip="Hide until next time" Click="HideBanner_Click" Margin="6,0,0,0" />
                     <Button DockPanel.Dock="Right" Content="Use Orbit" Style="{DynamicResource AccentButtonStyle}" Padding="16,5" Click="MakeDefault_Click" />
-                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE73E;" FontSize="18" Foreground="{StaticResource DuoAccentBrush}" Margin="0,0,14,0" />
+                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE73E;" FontSize="18" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" Margin="0,0,14,0" />
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="Make Orbit your file explorer" FontWeight="SemiBold" FontSize="13.5" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                         <TextBlock Text="Folders, drives and Win+E will open here instead of Windows Explorer. You can switch back any time."
@@ -79,7 +79,7 @@
                                 <Grid Width="28" Height="24">
                                     <Image Source="{Binding Image}" Width="22" Height="22" RenderOptions.BitmapScalingMode="HighQuality" />
                                     <TextBlock Style="{StaticResource Glyph}" Text="{Binding Glyph}" FontSize="20" HorizontalAlignment="Center"
-                                               Foreground="{DynamicResource DuoAccentBrush}" Visibility="{Binding ShowGlyph, Converter={StaticResource Vis}}" />
+                                               Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" Visibility="{Binding ShowGlyph, Converter={StaticResource Vis}}" />
                                 </Grid>
                                 <StackPanel Margin="8,0,0,0">
                                     <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontSize="13" />

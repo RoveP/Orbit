@@ -146,13 +146,13 @@
                 <DockPanel>
                     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
                         <Button Style="{StaticResource CommandButton}" Click="Sort_Click" ToolTip="Sort">
-                            <StackPanel Orientation="Horizontal"><v:DuoIcon Kind="sort" Accent="{StaticResource DuoAccentBrush}" Margin="0,0,7,0" /><TextBlock Text="Sort" /></StackPanel>
+                            <StackPanel Orientation="Horizontal"><v:DuoIcon Kind="sort" Accent="{DynamicResource AccentTextFillColorPrimaryBrush}" Margin="0,0,7,0" /><TextBlock Text="Sort" /></StackPanel>
                         </Button>
                         <Button Style="{StaticResource CommandButton}" Click="View_Click" ToolTip="View (Ctrl+mouse wheel changes the size)">
-                            <StackPanel Orientation="Horizontal"><v:DuoIcon x:Name="ViewIcon" Kind="details" Accent="{StaticResource DuoAccentBrush}" Margin="0,0,7,0" /><TextBlock Text="View" /></StackPanel>
+                            <StackPanel Orientation="Horizontal"><v:DuoIcon x:Name="ViewIcon" Kind="details" Accent="{DynamicResource AccentTextFillColorPrimaryBrush}" Margin="0,0,7,0" /><TextBlock Text="View" /></StackPanel>
                         </Button>
                         <ToggleButton x:Name="PreviewToggle" Style="{StaticResource CommandToggle}" Click="PreviewToggle_Click" ToolTip="Preview pane (Alt+P)">
-                            <StackPanel Orientation="Horizontal"><v:DuoIcon Kind="preview" Accent="{StaticResource DuoAccentBrush}" Margin="0,0,7,0" /><TextBlock Text="Preview" /></StackPanel>
+                            <StackPanel Orientation="Horizontal"><v:DuoIcon Kind="preview" Accent="{DynamicResource AccentTextFillColorPrimaryBrush}" Margin="0,0,7,0" /><TextBlock Text="Preview" /></StackPanel>
                         </ToggleButton>
                         <Button Style="{StaticResource CommandButton}" Click="More_Click" ToolTip="More">
                             <TextBlock Style="{StaticResource Glyph}" Text="&#xE712;" />
@@ -160,17 +160,17 @@
                     </StackPanel>
                     <StackPanel Orientation="Horizontal">
                         <Button Style="{StaticResource CommandButton}" Click="NewFolder_Click" ToolTip="New folder (Ctrl+Shift+N)" IsEnabled="{Binding SelectedTab.IsFolder}">
-                            <StackPanel Orientation="Horizontal"><v:DuoIcon Kind="newfolder" Accent="{StaticResource DuoAccentBrush}" Margin="0,0,7,0" /><TextBlock Text="New folder" /></StackPanel>
+                            <StackPanel Orientation="Horizontal"><v:DuoIcon Kind="newfolder" Accent="{DynamicResource AccentTextFillColorPrimaryBrush}" Margin="0,0,7,0" /><TextBlock Text="New folder" /></StackPanel>
                         </Button>
                         <Rectangle Width="1" Height="18" Fill="{DynamicResource DividerStrokeColorDefaultBrush}" Margin="4,0" />
-                        <Button Style="{StaticResource IconButton}" ToolTip="Cut (Ctrl+X)" Click="Cut_Click"><v:DuoIcon Kind="cut" Accent="{StaticResource DuoAccentBrush}" /></Button>
-                        <Button Style="{StaticResource IconButton}" ToolTip="Copy (Ctrl+C)" Click="Copy_Click"><v:DuoIcon Kind="copy" Accent="{StaticResource DuoAccentBrush}" /></Button>
-                        <Button Style="{StaticResource IconButton}" ToolTip="Paste (Ctrl+V)" Click="Paste_Click" IsEnabled="{Binding SelectedTab.IsFolder}"><v:DuoIcon Kind="paste" Accent="{StaticResource DuoAccentBrush}" /></Button>
-                        <Button Style="{StaticResource IconButton}" ToolTip="Rename (F2)" Click="Rename_Click"><v:DuoIcon Kind="rename" Accent="{StaticResource DuoAccentBrush}" /></Button>
-                        <Button Style="{StaticResource IconButton}" ToolTip="Delete (Del)" Click="Delete_Click"><v:DuoIcon Kind="delete" Accent="{StaticResource DuoAccentBrush}" /></Button>
+                        <Button Style="{StaticResource IconButton}" ToolTip="Cut (Ctrl+X)" Click="Cut_Click"><v:DuoIcon Kind="cut" Accent="{DynamicResource AccentTextFillColorPrimaryBrush}" /></Button>
+                        <Button Style="{StaticResource IconButton}" ToolTip="Copy (Ctrl+C)" Click="Copy_Click"><v:DuoIcon Kind="copy" Accent="{DynamicResource AccentTextFillColorPrimaryBrush}" /></Button>
+                        <Button Style="{StaticResource IconButton}" ToolTip="Paste (Ctrl+V)" Click="Paste_Click" IsEnabled="{Binding SelectedTab.IsFolder}"><v:DuoIcon Kind="paste" Accent="{DynamicResource AccentTextFillColorPrimaryBrush}" /></Button>
+                        <Button Style="{StaticResource IconButton}" ToolTip="Rename (F2)" Click="Rename_Click"><v:DuoIcon Kind="rename" Accent="{DynamicResource AccentTextFillColorPrimaryBrush}" /></Button>
+                        <Button Style="{StaticResource IconButton}" ToolTip="Delete (Del)" Click="Delete_Click"><v:DuoIcon Kind="delete" Accent="{DynamicResource AccentTextFillColorPrimaryBrush}" /></Button>
                         <Rectangle Width="1" Height="18" Fill="{DynamicResource DividerStrokeColorDefaultBrush}" Margin="4,0" />
                         <Button Style="{StaticResource CommandButton}" Click="TagButton_Click" ToolTip="Tag the selection (Ctrl+G)">
-                            <StackPanel Orientation="Horizontal"><v:DuoIcon Kind="tag" Accent="{StaticResource DuoAccentBrush}" Margin="0,0,7,0" /><TextBlock Text="Tag" /></StackPanel>
+                            <StackPanel Orientation="Horizontal"><v:DuoIcon Kind="tag" Accent="{DynamicResource AccentTextFillColorPrimaryBrush}" Margin="0,0,7,0" /><TextBlock Text="Tag" /></StackPanel>
                         </Button>
                     </StackPanel>
                 </DockPanel>

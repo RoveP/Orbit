@@ -3,8 +3,8 @@
                     xmlns:vm="clr-namespace:Orbit.ViewModels"
                     xmlns:v="clr-namespace:Orbit.Views">
 
-    <!-- Purple from the app icon: the second color in two-tone icons -->
-    <SolidColorBrush x:Key="DuoAccentBrush" Color="#9B6BE0" />
+    <!-- Two-tone icons use AccentTextFillColorPrimaryBrush for their second color: the Windows accent color (Settings >
+         Personalization > Colors), in the shade made for drawing on this theme. It changes with Windows, while Orbit runs. -->
     <v:BoolToVisibility x:Key="Vis" />
     <v:BoolToVisibility x:Key="NotVis" Invert="True" />
 

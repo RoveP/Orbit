@@ -1,6 +1,7 @@
 # Orbit
 
-A Windows file explorer built around tags. WPF on .NET 9, Everything for search, SQLite for tags.
+A Windows file explorer built around tags. WPF on .NET 9, Everything for search, SQLite for tags. It takes its accent color
+from Windows (Settings → Personalization → Colors) and follows changes while running.
 
 Orbit used to be called TagExplorer; legacy user data is migrated automatically on first run. Tags and settings live in
 `%LOCALAPPDATA%\Orbit` (copied from `%LOCALAPPDATA%\TagExplorer` on first run, which is kept as a backup).
@@ -29,6 +30,7 @@ Installs to `%LOCALAPPDATA%\Programs\Orbit` (and removes an old TagExplorer inst
 - **Archives keep tags:** *Compress to ZIP / 7z* stores the tags in the archive (a zip's comment; a small hidden
   `.orbit-tags.json` entry in a 7z), and extracting with Orbit puts them back. Tags missing on this computer are created.
 - **Order:** tags appear in the order you drag them into in the sidebar, everywhere (file list, preview, Home, Tags menu).
+  While dragging, a line shows where the tag will land.
 
 ## Search with tags
 
@@ -50,11 +52,11 @@ what's shown.
 
 Tabs (Ctrl+T/W, Ctrl+Shift+T, middle-click; right-click a tab to duplicate, close others/to the right/all, move to the other
 pane or a new window; drag tabs to reorder, onto the other pane, onto a pane's left/right edge to split, or out of the window to
-tear them off), preview pane (Alt+P: images, video and audio, PDFs, code and text with highlighting, Windows' thumbnails for
-the rest), undo/redo (Ctrl+Z/Ctrl+Y: rename, move, copy, delete to Recycle Bin, new folder, tagging), details or icon views
+tear them off), preview pane (on by default, Alt+P hides it; follows the selection: images, video and audio, PDFs, code and text with
+highlighting, a folder's photos as a grid or else its contents, Windows' thumbnails for the rest), undo/redo (Ctrl+Z/Ctrl+Y: rename, move, copy, delete to Recycle Bin, new folder, tagging), details or icon views
 with thumbnails (View button, Ctrl+mouse wheel, Ctrl+Shift+1/2/3/6), multiple windows (Ctrl+N), two panes (Ctrl+\\, F6), breadcrumbs and typed
 paths (Ctrl+L; text that isn't a path searches the PC), instant search in the current folder (Ctrl+F), back/forward/up
-(incl. mouse buttons), cut/copy/paste interoperable with Windows Explorer, drag and drop, inline rename (F2),
+(incl. mouse buttons), cut/copy/paste interoperable with Windows Explorer, drag and drop (the dragged rows travel with the mouse), inline rename (F2),
 recycle/permanent delete, new folder, new file of any type (right-click → *New file*, Ctrl+Alt+N: type the name and
 extension), quick-access pins, hidden files (Ctrl+H), sorting, properties (also for several items at
 once), Windows' own context

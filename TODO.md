@@ -1,8 +1,5 @@
 - I want to be able to upload available tag icons into a folder in the project. Prefill it with the existing icons, but let me add new ones too.
 - I want to remove the top section (see image). Instead just show "LOGO Orbit" to the left of the first tab.
-- Instead of the hardcoded purple color we now use for background, accent color etc, it should follow the Windows personalization colors.
-- When dragging tags to reorder, should visually show the row being moved. Same goes when moving files or folders.
 - Investigate whether we can rewrite the entire application to work on Windows and Mac.
-- Selecting a folder or file should automatically preview the contents. If a folder contains photos, the photos should be previewed in he sidebar. 
 - Implement Git integrations?
 - Investigate new features.
