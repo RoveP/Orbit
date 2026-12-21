@@ -1,5 +1,6 @@
 - I want to be able to upload available tag icons into a folder in the project. Prefill it with the existing icons, but let me add new ones too.
 - On the Home page, the Tags section, the text, icon, and number in the tag badge are misaligned.
+- The carets in the left side menu are misaligned.
 - I want to remove the top section (see image). Instead just show "LOGO Orbit" to the left of the first tab.
 - Instead of the hardcoded purple color we now use for background, accent color etc, it should follow the Windows personalization colors.
 - Should be able to right click in a folder to add new file with any file extension.
