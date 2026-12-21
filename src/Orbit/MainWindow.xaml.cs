@@ -81,6 +81,33 @@ public partial class MainWindow : Window
         Activated += (_, _) => LastActivated = DateTime.Now;
         Closing += OnClosing;
         Loaded += (_, _) => _activePane?.FocusList();
+        SourceInitialized += (_, _) => UpdateTitleBar();
+        StateChanged += (_, _) => UpdateTitleBar();
+        DpiChanged += (_, _) => Dispatcher.BeginInvoke(UpdateTitleBar, System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    // ---------- title bar ----------
+
+    private double _captionButtons = 138; // Windows 11 at 100%, until DWM tells us
+
+    /// <summary>
+    /// The tab row is the title bar: it's the drag area, the first pane shows the Orbit icon, the last keeps room for
+    /// Windows' minimize/maximize/close. Maximized windows reach past the screen by the resize border, so pad that back in.
+    /// </summary>
+    private void UpdateTitleBar()
+    {
+        if (_panes.Count == 0) return;
+        var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(this);
+        if (hwnd != IntPtr.Zero && NativeTitleBar.CaptionButtonBounds(hwnd) is { } b && b.Width > 0)
+            _captionButtons = b.Width / dpi.DpiScaleX;
+        var pad = WindowState == WindowState.Maximized ? NativeTitleBar.MaximizedOverhang(dpi.DpiScaleX) : 0;
+        var m = new Thickness(pad, pad, pad, pad);
+        if (RootGrid.Margin != m) RootGrid.Margin = m;
+        for (var i = 0; i < _panes.Count; i++)
+            _panes[i].View.SetTitleBar(first: i == 0, captionButtons: i == _panes.Count - 1 ? _captionButtons : 0);
+        var caption = Math.Max(30, _panes[0].View.TabRowBottom);
+        if (Math.Abs(Chrome.CaptionHeight - caption) > 0.5) Chrome.CaptionHeight = caption;
     }
 
     private static Location SafeParse(string s)
@@ -143,6 +170,7 @@ public partial class MainWindow : Window
     private void UpdateChrome()
     {
         if (_panes.Count == 0 || PanesGrid.ColumnDefinitions.Count < 3) return;
+        UpdateTitleBar(); // panes added or removed change which one has the icon and the window buttons
         var header = _panes[0].View.HeaderHeight;
         var lead = SidebarColumn.ActualWidth + SidebarSplitterColumn.ActualWidth;
         var previewOn = PreviewHost.Visibility == Visibility.Visible;

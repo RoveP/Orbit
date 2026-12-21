@@ -13,7 +13,7 @@ public partial class TagDialog : Window
 
     public string TagName => NameBox.Text.Trim();
     public string TagColor { get; private set; } = TagPalette.Colors[8].Hex;
-    public string TagIcon { get; private set; } = "●";
+    public string TagIcon { get; private set; } = Services.TagIcons.Default;
 
     /// <summary>The rainbow swatch that opens the any-color picker.</summary>
     public RadioButton CustomSwatch { get; private set; } = null!;
@@ -28,26 +28,21 @@ public partial class TagDialog : Window
         OkButton.Content = okText;
         NameBox.Text = name;
         TagColor = color ?? SuggestColor();
-        TagIcon = icon ?? "●";
+        TagIcon = Services.TagIcons.Normalize(icon); // old symbols ("●"…) become icon names
 
-        var icons = new (string Glyph, string Name)[]
+        // Every icon in the TagIcons folders (see Services.TagIcons), drawn in the text color.
+        Services.TagIcons.Reload(); // pick up icons added since Orbit started
+        foreach (var ic in Services.TagIcons.All)
         {
-            ("●", "Orb"), ("👥", "Team / group"), ("★", "Feature"), ("⬢", "Repository"),
-            ("\uE943", "Code"), ("▰", "Folder"), ("▮", "File"), ("⬟", "Project"), ("✹", "Bug"),
-            ("◆", "Tag"), ("♥", "Favorite"), ("⚑", "Flag"), ("!", "Important"),
-            ("▲", "Priority"), ("✓", "Done"), ("✚", "Health"), ("⚡", "Quick"),
-            ("✦", "Sparkle"), ("☁", "Cloud"), ("⌂", "Home"), ("✉", "Mail"),
-            ("✎", "Writing"), ("♬", "Music"), ("$", "Finance"), ("∞", "Ongoing"),
-            ("?", "Question"), ("■", "Square"), ("☀", "Sun"), ("⬣", "Hexagon")
-        };
-        foreach (var (glyph, label) in icons)
-        {
+            var glyph = new TagGlyph { Icon = ic.Key, Width = 18, Height = 18 };
+            glyph.SetResourceReference(TagGlyph.FillProperty, "TextFillColorPrimaryBrush");
             var rb = new RadioButton
             {
-                Style = (Style)FindResource("TagIconChoice"), Content = glyph, ToolTip = label,
-                GroupName = "icon", IsChecked = glyph == TagIcon,
+                Style = (Style)FindResource("TagIconChoice"), Content = glyph, ToolTip = ic.Title,
+                GroupName = "icon", IsChecked = ic.Key == TagIcon,
             };
-            rb.Checked += (_, _) => TagIcon = glyph;
+            var key = ic.Key;
+            rb.Checked += (_, _) => TagIcon = key;
             Icons.Children.Add(rb);
         }
 

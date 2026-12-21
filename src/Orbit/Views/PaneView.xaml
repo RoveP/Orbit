@@ -21,9 +21,14 @@
                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" />
 
             <!-- Tab strip -->
-            <Grid Grid.Row="0" Margin="6,6,6,0">
+            <!-- Also the window's title bar (no Windows title bar above it): empty space drags the window. The first pane
+                 shows the Orbit icon; the last leaves room on the right for Windows' own minimize/maximize/close (SetTitleBar). -->
+            <Grid x:Name="TabRow" Grid.Row="0" Margin="6,6,6,0">
             <DockPanel x:Name="TabHeader" LastChildFill="False" SizeChanged="TabHeader_SizeChanged">
-                <ListBox x:Name="TabStrip" ItemsSource="{Binding Tabs}" SelectedItem="{Binding SelectedTab}"
+                <Image x:Name="AppIcon" DockPanel.Dock="Left" Source="/app.ico" Width="18" Height="18" Margin="8,0,10,0"
+                       VerticalAlignment="Center" Visibility="Collapsed" RenderOptions.BitmapScalingMode="HighQuality"
+                       WindowChrome.IsHitTestVisibleInChrome="True" MouseLeftButtonDown="AppIcon_MouseLeftButtonDown" ToolTip="Orbit" />
+                <ListBox x:Name="TabStrip" WindowChrome.IsHitTestVisibleInChrome="True" ItemsSource="{Binding Tabs}" SelectedItem="{Binding SelectedTab}"
                          ItemContainerStyle="{StaticResource TabItemStyle}" Background="Transparent" BorderThickness="0"
                          ScrollViewer.HorizontalScrollBarVisibility="Hidden" ScrollViewer.VerticalScrollBarVisibility="Disabled"
                          PreviewMouseDown="TabStrip_PreviewMouseDown" AllowDrop="True" DragOver="TabStrip_DragOver" Padding="0"
@@ -56,9 +61,8 @@
                                         <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
-                                                <TextBlock FontFamily="Segoe UI Symbol, Segoe Fluent Icons, Segoe MDL2 Assets"
-                                                           Text="{Binding Icon}" Foreground="{Binding Brush}" FontSize="12" Width="22"
-                                                           TextAlignment="Center" Margin="0,0,-3,0" />
+                                                <v:TagGlyph
+                                                           Icon="{Binding Icon}" Fill="{Binding Brush}" Height="15" Width="22" Margin="0,0,-3,0" />
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
@@ -69,7 +73,8 @@
                     </ListBox.ItemTemplate>
                 </ListBox>
                 <Button DockPanel.Dock="Left" Style="{StaticResource IconButton}" Content="&#xE710;" ToolTip="New tab (Ctrl+T)"
-                        Click="NewTab_Click" Height="30" Width="30" FontSize="12" Margin="4,0,0,0" x:Name="NewTabButton" />
+                        Click="NewTab_Click" Height="30" Width="30" FontSize="12" Margin="4,0,0,0" x:Name="NewTabButton"
+                        WindowChrome.IsHitTestVisibleInChrome="True" />
             </DockPanel>
             <!-- Where a dragged tab will land -->
             <Canvas x:Name="TabMarkerCanvas" IsHitTestVisible="False">
@@ -371,8 +376,7 @@
                                     </ItemsControl.ItemsPanel>
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <TextBlock FontFamily="Segoe UI Symbol, Segoe Fluent Icons, Segoe MDL2 Assets" Text="{Binding Icon}" Foreground="{Binding Brush}" FontSize="11"
-                                                       Width="22" Margin="1,0" TextAlignment="Center" ToolTip="{Binding Name}" />
+                                            <v:TagGlyph Icon="{Binding Icon}" Fill="{Binding Brush}" Height="14" Width="22" Margin="1,0" ToolTip="{Binding Name}" />
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>

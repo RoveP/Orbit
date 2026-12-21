@@ -27,6 +27,8 @@
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
     <Resource Include="app.ico" />
+    <!-- Tag icons: SVG files, one per icon, copied next to Orbit.exe (see Services/TagIcons.cs) -->
+    <None Include="TagIcons\*.svg" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="..\Orbit.Core\Orbit.Core.csproj" />
   </ItemGroup>
 

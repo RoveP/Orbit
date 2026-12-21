@@ -8,6 +8,10 @@ Orbit used to be called TagExplorer; legacy user data is migrated automatically 
 
 The app icon's source is `assets/icon-source.png`; `tools/make-icon.ps1` rebuilds `src/Orbit/app.ico` from it.
 
+**Tag icons** are SVG files in `src/Orbit/TagIcons` (24×24 viewBox, filled `<path>` elements, `fill-rule="evenodd"` for
+holes). `07-folder.svg` is the icon `folder`; the number sets its place in the icon picker and the `<title>` is its tooltip.
+Add a file there and rebuild, or drop one in `%LOCALAPPDATA%\Orbit\TagIcons` to use it without rebuilding.
+
 ## Install
 
 ```powershell

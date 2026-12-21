@@ -426,8 +426,42 @@ public partial class PaneView : UserControl
     private void TabStrip_DragLeave(object sender, DragEventArgs e) => TabMarker.Visibility = Visibility.Collapsed;
 
     /// <summary>Tabs take the room they need, leaving space for the + button right after the last one.</summary>
-    private void TabHeader_SizeChanged(object sender, SizeChangedEventArgs e) =>
-        TabStrip.MaxWidth = Math.Max(0, TabHeader.ActualWidth - NewTabButton.Width - NewTabButton.Margin.Left);
+    private void TabHeader_SizeChanged(object sender, SizeChangedEventArgs e) => FitTabStrip();
+
+    /// <summary>Tabs get the row minus the icon, the new-tab button and a gap that's always free for dragging the window.</summary>
+    private void FitTabStrip()
+    {
+        var icon = AppIcon.Visibility == Visibility.Visible ? AppIcon.Width + AppIcon.Margin.Left + AppIcon.Margin.Right : 0;
+        TabStrip.MaxWidth = Math.Max(0, TabHeader.ActualWidth - icon - NewTabButton.Width - NewTabButton.Margin.Left - DragGap);
+    }
+
+    private const double DragGap = 40;
+
+    /// <summary>
+    /// This pane's part in the title bar: <paramref name="first"/> shows the Orbit icon; <paramref name="captionButtons"/> is the
+    /// width kept free on the right for Windows' minimize/maximize/close (0 except in the rightmost pane).
+    /// </summary>
+    public void SetTitleBar(bool first, double captionButtons)
+    {
+        AppIcon.Visibility = first ? Visibility.Visible : Visibility.Collapsed;
+        var m = new Thickness(first ? 2 : 6, 6, 6 + captionButtons, 0);
+        if (TabRow.Margin != m) TabRow.Margin = m;
+        FitTabStrip();
+    }
+
+    /// <summary>Bottom of the tab row: the height of the window's title bar area.</summary>
+    public double TabRowBottom => TabRow.Margin.Top + TabRow.ActualHeight;
+
+    private void AppIcon_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        // Like a title bar icon: click shows the window menu (move, size, minimize...), double-click closes.
+        if (Main == null) return;
+        if (e.ClickCount == 2) { Main.Close(); return; }
+        var p = AppIcon.PointToScreen(new Point(0, AppIcon.ActualHeight + 4));
+        var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(AppIcon);
+        SystemCommands.ShowSystemMenu(Main, new Point(p.X / dpi.DpiScaleX, p.Y / dpi.DpiScaleY));
+        e.Handled = true;
+    }
 
     /// <summary>Index a dropped tab goes to: before the first tab whose middle is right of the mouse.</summary>
     private int TabInsertIndex(DragEventArgs e)

@@ -136,7 +136,7 @@ public static class TagCarry
         {
             if (tagIds.TryGetValue(name, out var id)) return id;
             var info = m.Tags?.FirstOrDefault(t => t.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-            id = (App.Tags.FindTag(name) ?? App.Tags.CreateTag(name, info?.Color, info?.Icon ?? "●")).Id;
+            id = (App.Tags.FindTag(name) ?? App.Tags.CreateTag(name, info?.Color, info?.Icon ?? TagIcons.Default)).Id;
             return tagIds[name] = id;
         }
 

@@ -1,5 +1,3 @@
-- I want to be able to upload available tag icons into a folder in the project. Prefill it with the existing icons, but let me add new ones too.
-- I want to remove the top section (see image). Instead just show "LOGO Orbit" to the left of the first tab.
 - Investigate whether we can rewrite the entire application to work on Windows and Mac.
 - Implement Git integrations?
 - Investigate new features.
