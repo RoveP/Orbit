@@ -12,6 +12,12 @@ public sealed class AppSettings
     public double SidebarWidth { get; set; } = 250;
     public List<string> Pinned { get; set; } = [];
     public List<long> TagOrder { get; set; } = [];
+    /// <summary>Order of attributes in the sidebar (drag to reorder); ones not listed come after, by name.</summary>
+    public List<long> AttributeOrder { get; set; } = [];
+    /// <summary>Attributes folded shut in the sidebar.</summary>
+    public List<long> CollapsedAttributes { get; set; } = [];
+    /// <summary>Details list: every value in one Attributes column, instead of a column per attribute.</summary>
+    public bool TagsInOneColumn { get; set; }
     public bool QuickAccessExpanded { get; set; } = true;
     public bool CloudExpanded { get; set; } = true;
     public bool DrivesExpanded { get; set; } = true;
@@ -81,4 +87,4 @@ public sealed class AppSettings
     }
 }
 
-public sealed record FolderView(int IconSize, SortColumn Sort, bool Descending, SortColumn? ThenBy, bool ThenDescending, GroupBy Group);
+public sealed record FolderView(int IconSize, SortColumn Sort, bool Descending, SortColumn? ThenBy, bool ThenDescending, GroupBy Group, long? GroupAttribute = null, long? SortAttribute = null);

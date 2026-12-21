@@ -10,6 +10,9 @@ public sealed class TagViewModel(Tag tag) : ObservableObject
     public Tag Tag { get; private set; } = tag;
     public long Id => Tag.Id;
     public string Name => Tag.Name;
+    public string FullName => Tag.FullName;
+    /// <summary>A value of an attribute: shown indented under it.</summary>
+    public bool IsValue => Tag.AttributeId != null;
     public string Color => Tag.Color;
     public string Icon => Tag.Icon;
     public Brush Brush => TagBrushes.For(Tag.Color);
@@ -20,6 +23,43 @@ public sealed class TagViewModel(Tag tag) : ObservableObject
         if (t == Tag) return;
         Tag = t;
         OnPropertyChanged(null);
+    }
+}
+
+/// <summary>An attribute's row in the sidebar: folds its values open and shut; selecting it shows items with any of them.</summary>
+public sealed class AttributeViewModel(TagAttribute attribute) : ObservableObject
+{
+    private bool _expanded = !App.Settings.CollapsedAttributes.Contains(attribute.Id);
+    public TagAttribute Attribute { get; private set; } = attribute;
+    public long Id => Attribute.Id;
+    public string Name => Attribute.Name;
+    public string Icon => Attribute.Icon;
+    /// <summary>Its values' ids, filled in by the sidebar.</summary>
+    public long[] ValueIds { get; set; } = [];
+    public int ValueCount => ValueIds.Length;
+
+    public bool IsExpanded
+    {
+        get => _expanded;
+        set
+        {
+            if (!Set(ref _expanded, value)) return;
+            var list = App.Settings.CollapsedAttributes.Where(id => id != Id).ToList();
+            if (!value) list.Add(Id);
+            App.Settings.CollapsedAttributes = list;
+            App.Settings.Save();
+            OnPropertyChanged(nameof(Chevron));
+        }
+    }
+
+    public string Chevron => _expanded ? "\uE70D" : "\uE76C";
+
+    public void Update(TagAttribute a, long[] values)
+    {
+        var changed = a != Attribute || !values.SequenceEqual(ValueIds);
+        Attribute = a;
+        ValueIds = values;
+        if (changed) OnPropertyChanged(null);
     }
 }
 
@@ -75,7 +115,14 @@ public sealed class SidebarViewModel : ObservableObject, IDisposable
     public ObservableCollection<NavEntry> Drives { get; } = [];
     public ObservableCollection<NavEntry> CloudFolders { get; } = [];
     public bool HasCloudFolders => CloudFolders.Count > 0;
-    public ObservableCollection<TagViewModel> Tags { get; } = [];
+    /// <summary>The tag rows: each attribute (<see cref="AttributeViewModel"/>) with its values below it while open, then the plain tags.</summary>
+    public ObservableCollection<object> Tags { get; } = [];
+    public IEnumerable<TagViewModel> TagRows => Tags.OfType<TagViewModel>();
+    public IEnumerable<AttributeViewModel> AttributeRows => Tags.OfType<AttributeViewModel>();
+    /// <summary>True when there are no tags or attributes at all.</summary>
+    public bool IsEmpty => Tags.Count == 0;
+    /// <summary>Every tag, whether its attribute is open or not.</summary>
+    public int TagCount { get; private set; }
 
     /// <summary>True: items with ALL selected tags. False: items with ANY of them.</summary>
     public bool MatchAll
@@ -157,26 +204,50 @@ public sealed class SidebarViewModel : ObservableObject, IDisposable
 
     public void LoadTags()
     {
-        var fresh = Services.TagSort.Sorted(App.Tags.GetTags(), t => t.Id, t => t.Name).ToList();
-        var byId = Tags.ToDictionary(t => t.Id);
+        var tags = App.Tags.GetTags();
+        TagCount = tags.Count;
+        var attrs = Services.TagSort.SortedAttributes(App.Tags.GetAttributes()).ToList();
+        var oldTags = Tags.OfType<TagViewModel>().ToDictionary(t => t.Id);
+        var oldAttrs = Tags.OfType<AttributeViewModel>().ToDictionary(a => a.Id);
+        var rows = new List<object>();
+        foreach (var a in attrs)
+        {
+            var values = Services.TagSort.Sorted(tags.Where(t => t.AttributeId == a.Id), t => t.Id, t => t.Name).ToList();
+            var avm = oldAttrs.GetValueOrDefault(a.Id) ?? new AttributeViewModel(a);
+            avm.Update(a, values.Select(v => v.Id).ToArray());
+            rows.Add(avm);
+            if (avm.IsExpanded) rows.AddRange(values.Select(v => Row(v)));
+        }
+
+        TagViewModel Row(Tag t)
+        {
+            if (oldTags.TryGetValue(t.Id, out var vm)) { vm.Update(t); return vm; }
+            return new TagViewModel(t);
+        }
+
         // Update in place so the sidebar selection survives.
         for (var i = Tags.Count - 1; i >= 0; i--)
-            if (fresh.All(f => f.Id != Tags[i].Id)) Tags.RemoveAt(i);
-        for (var i = 0; i < fresh.Count; i++)
+            if (!rows.Contains(Tags[i])) Tags.RemoveAt(i);
+        for (var i = 0; i < rows.Count; i++)
         {
-            if (byId.TryGetValue(fresh[i].Id, out var vm))
-            {
-                vm.Update(fresh[i]);
-                var cur = Tags.IndexOf(vm);
-                if (cur != i) Tags.Move(cur, i);
-            }
-            else Tags.Insert(i, new TagViewModel(fresh[i]));
+            var cur = Tags.IndexOf(rows[i]);
+            if (cur < 0) Tags.Insert(i, rows[i]);
+            else if (cur != i) Tags.Move(cur, i);
         }
+        OnPropertyChanged(nameof(IsEmpty));
     }
 
+    /// <summary>Opens or folds an attribute's values in the sidebar.</summary>
+    public void ToggleAttribute(AttributeViewModel a)
+    {
+        a.IsExpanded = !a.IsExpanded;
+        LoadTags();
+    }
+
+    /// <summary>Reorders values (only within their attribute).</summary>
     public void MoveTag(long sourceId, long targetId)
     {
-        var ids = Tags.Select(t => t.Id).ToList();
+        var ids = Services.TagSort.Sorted(App.Tags.GetTags(), t => t.Id, t => t.Name).Select(t => t.Id).ToList();
         var from = ids.IndexOf(sourceId);
         var to = ids.IndexOf(targetId);
         if (from < 0 || to < 0 || from == to) return;
@@ -188,6 +259,18 @@ public sealed class SidebarViewModel : ObservableObject, IDisposable
         Services.AppEvents.RaiseTagsChanged();
     }
 
+    public void MoveAttribute(long sourceId, long targetId)
+    {
+        var ids = Services.TagSort.SortedAttributes(App.Tags.GetAttributes()).Select(a => a.Id).ToList();
+        var from = ids.IndexOf(sourceId);
+        var to = ids.IndexOf(targetId);
+        if (from < 0 || to < 0 || from == to) return;
+        ids.RemoveAt(from);
+        ids.Insert(to, sourceId);
+        App.Settings.AttributeOrder = ids;
+        App.Settings.Save();
+        Services.AppEvents.RaiseTagsChanged();
+    }
     public void Dispose()
     {
         AppEvents.TagsChanged -= LoadTags;

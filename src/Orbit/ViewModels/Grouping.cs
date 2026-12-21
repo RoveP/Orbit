@@ -7,19 +7,30 @@ public static class Grouping
     {
         GroupBy.None => "(None)",
         GroupBy.Modified => "Date modified",
+        GroupBy.Tags => "First attribute value",
         _ => g.ToString(),
     };
 
-    public static (int Order, string Name) KeyOf(ItemViewModel i, GroupBy g) => g switch
+    public static (int Order, string Name) KeyOf(ItemViewModel i, GroupBy g, long? attribute = null) => g switch
     {
+        GroupBy.Attribute => ByAttribute(i, attribute),
         GroupBy.Name => ByName(i.Name),
         GroupBy.Type => (i.IsDirectory ? 0 : 1, i.TypeName),
         GroupBy.Modified => ByDate(i.Modified),
         GroupBy.Size => BySize(i),
-        GroupBy.Tags => i.Tags.Count == 0 ? (1, "No tags") : (0, i.Tags[0].Name), // Tags are already in sidebar order
+        GroupBy.Tags => i.Tags.Count == 0 ? (1, "No attributes") : (0, i.Tags[0].FullName), // Tags are already in sidebar order
         GroupBy.Location => (0, i.Location),
         _ => (0, ""),
     };
+
+    /// <summary>The item's values of the attribute ("Red", or "Red, Blue" when it has several), or "No Squad".</summary>
+    private static (int, string) ByAttribute(ItemViewModel i, long? attribute)
+    {
+        var attr = attribute is { } a ? App.Tags.GetAttribute(a) : null;
+        if (attr == null) return (1, "No attribute");
+        var values = i.Tags.Where(c => App.Tags.GetTag(c.Id)?.AttributeId == attr.Id).Select(c => c.Name).ToList(); // already in sidebar order
+        return values.Count == 0 ? (1, "No " + attr.Name) : (0, string.Join(", ", values));
+    }
 
     private static (int, string) ByName(string name)
     {

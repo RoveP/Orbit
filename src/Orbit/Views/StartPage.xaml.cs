@@ -9,7 +9,11 @@ using Orbit.ViewModels;
 
 namespace Orbit.Views;
 
-public sealed record StartTag(long Id, string Name, string Color, string Icon, int Count);
+/// <summary>A tag card on the Home page; a value shows its attribute first, dimmed ("Squad  Red").</summary>
+public sealed record StartTag(long Id, string Name, string Color, string Icon, int Count, string? Attribute = null)
+{
+    public string AttributePrefix => Attribute == null ? "" : Attribute + "  ";
+}
 public sealed record StartRecent(string Path, string Name, string Folder, string When, ImageSource? Icon);
 
 /// <summary>The Home page: quick access (pinned and cloud folders), tags, recent files and drives.</summary>
@@ -69,7 +73,7 @@ public partial class StartPage : UserControl
 
     private void LoadTags()
     {
-        var tags = Services.TagSort.Sorted(App.Tags.GetTags(), t => t.Id, t => t.Name).Select(t => new StartTag(t.Id, t.Name, t.Color, t.Icon, t.Count)).ToList();
+        var tags = Services.TagSort.Sorted(App.Tags.GetTags(), t => t.Id, t => t.Name).Select(t => new StartTag(t.Id, t.Name, t.Color, t.Icon, t.Count, t.AttributeName)).ToList();
         TagCards.ItemsSource = tags;
         var vis = tags.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         TagsHeader.Visibility = vis;

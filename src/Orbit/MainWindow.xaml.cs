@@ -20,7 +20,7 @@ public partial class MainWindow : Window
     private readonly Stack<Location> _closedTabs = new();
     private bool _skipSessionSave;
     private Point _tagDragStart;
-    private TagViewModel? _draggedTag;
+    private object? _draggedTag; // a TagViewModel or an AttributeViewModel
 
     public DateTime LastActivated { get; private set; } = DateTime.Now;
     public bool IsDualPane => _panes.Count > 1;
@@ -371,7 +371,7 @@ public partial class MainWindow : Window
             TagList.SelectedItems.Clear();
             if (tab?.Current is TagLocation t)
             {
-                foreach (var vm in _sidebar.Tags.Where(x => t.Include.Contains(x.Id))) TagList.SelectedItems.Add(vm);
+                SelectTagRows(t);
                 _sidebar.MatchAll = t.Match == TagMatch.All;
             }
         }
@@ -580,42 +580,71 @@ public partial class MainWindow : Window
 
     private void UpdateTagHints()
     {
-        NoTagsHint.Visibility = _sidebar.Tags.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        TagHint.Visibility = _sidebar.Tags.Count is > 0 and < 4 ? Visibility.Visible : Visibility.Collapsed;
+        NoTagsHint.Visibility = _sidebar.IsEmpty ? Visibility.Visible : Visibility.Collapsed;
+        TagHint.Visibility = _sidebar.TagCount is > 0 and < 4 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>What the sidebar selection shows: the selected values, and the selected attributes (any of their values).</summary>
+    private TagLocation SelectedLocation(long[] exclude) => new(
+        TagList.SelectedItems.OfType<TagViewModel>().Select(t => t.Id).Distinct().ToArray(),
+        _sidebar.MatchAll ? TagMatch.All : TagMatch.Any, exclude,
+        TagList.SelectedItems.OfType<AttributeViewModel>().Select(a => a.Id).Distinct().ToArray());
+
+    /// <summary>Selects the sidebar rows of a view's attributes and values.</summary>
+    private void SelectTagRows(TagLocation t)
+    {
+        foreach (var a in _sidebar.AttributeRows.Where(a => t.AnyOf.Contains(a.Id))) TagList.SelectedItems.Add(a);
+        foreach (var vm in _sidebar.TagRows.Where(x => t.Include.Contains(x.Id))) TagList.SelectedItems.Add(vm);
     }
 
     private void TagList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_syncingTags || ActiveTab == null) return;
-        var ids = TagList.SelectedItems.Cast<TagViewModel>().Select(t => t.Id).ToArray();
-        var exclude = ActiveTab.Current is TagLocation cur ? cur.Exclude.Where(x => !ids.Contains(x)).ToArray() : [];
-        if (ids.Length == 0 && exclude.Length == 0 && ActiveTab.Current is not TagLocation) return;
-        ActiveTab.Navigate(new TagLocation(ids, _sidebar.MatchAll ? TagMatch.All : TagMatch.Any, exclude));
+        var loc = SelectedLocation([]);
+        var exclude = ActiveTab.Current is TagLocation cur ? cur.Exclude.Where(x => !loc.Include.Contains(x)).ToArray() : [];
+        loc = loc with { Exclude = exclude };
+        if (loc.IsEmpty && ActiveTab.Current is not TagLocation) return;
+        ActiveTab.Navigate(loc);
     }
+
+    /// <summary>A view of one sidebar row: a value, or any value of an attribute.</summary>
+    private static TagLocation LocationOf(object row, TagMatch match = TagMatch.All) => row switch
+    {
+        AttributeViewModel a => new TagLocation([], match, [], [a.Id]),
+        TagViewModel t => new TagLocation([t.Id], match, []),
+        _ => new TagLocation([], match, []),
+    };
 
     private void TagList_PreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (ItemsControl.ContainerFromElement(TagList, e.OriginalSource as DependencyObject) is not ListBoxItem { Content: TagViewModel t }) return;
+        if (ItemsControl.ContainerFromElement(TagList, e.OriginalSource as DependencyObject) is not ListBoxItem { Content: { } row }) return;
+        // The chevron folds the attribute open or shut without selecting it.
+        if (row is AttributeViewModel attr && e.OriginalSource is FrameworkElement { Name: "AttributeChevron" } && e.ChangedButton == MouseButton.Left)
+        {
+            _sidebar.ToggleAttribute(attr);
+            e.Handled = true;
+            return;
+        }
         if (e.ChangedButton == MouseButton.Left)
         {
             _tagDragStart = e.GetPosition(TagList);
-            _draggedTag = t;
+            _draggedTag = row;
         }
         if (e.ChangedButton == MouseButton.Middle)
         {
-            ActivePane.Vm?.AddTab(new TagLocation([t.Id], TagMatch.All, []), select: false);
+            ActivePane.Vm?.AddTab(LocationOf(row), select: false);
             e.Handled = true;
         }
-        else if (e.ChangedButton == MouseButton.Left && Keyboard.Modifiers.HasFlag(ModifierKeys.Alt))
+        else if (e.ChangedButton == MouseButton.Left && Keyboard.Modifiers.HasFlag(ModifierKeys.Alt) && row is TagViewModel tag)
         {
-            ExcludeTag(t);
+            ExcludeTag(tag);
             e.Handled = true;
         }
         else if (e.ChangedButton == MouseButton.Left && Keyboard.Modifiers == ModifierKeys.None && ActiveTab?.Current is not TagLocation
-                 && TagList.SelectedItems.Count == 1 && TagList.SelectedItem == t)
+                 && TagList.SelectedItems.Count == 1 && TagList.SelectedItem == row)
         {
             // Already selected (e.g. came back to a folder): clicking again should still open the tag view.
-            ActiveTab?.Navigate(new TagLocation([t.Id], _sidebar.MatchAll ? TagMatch.All : TagMatch.Any, []));
+            ActiveTab?.Navigate(LocationOf(row, _sidebar.MatchAll ? TagMatch.All : TagMatch.Any));
         }
     }
 
@@ -625,7 +654,7 @@ public partial class MainWindow : Window
         var p = e.GetPosition(TagList);
         if (Math.Abs(p.X - _tagDragStart.X) < SystemParameters.MinimumHorizontalDragDistance &&
             Math.Abs(p.Y - _tagDragStart.Y) < SystemParameters.MinimumVerticalDragDistance) return;
-        var data = new DataObject("Orbit.TagOrder", _draggedTag.Id);
+        var data = _draggedTag is AttributeViewModel a ? new DataObject("Orbit.AttributeOrder", a.Id) : new DataObject("Orbit.TagOrder", ((TagViewModel)_draggedTag).Id);
         var row = TagList.ItemContainerGenerator.ContainerFromItem(_draggedTag) as FrameworkElement;
         try
         {
@@ -649,8 +678,14 @@ public partial class MainWindow : Window
     {
         var text = TagSearchBox.Text.Trim();
         var view = CollectionViewSource.GetDefaultView(TagList.ItemsSource);
-        view.Filter = item => text.Length == 0 || item is TagViewModel tag &&
-            tag.Name.Contains(text, StringComparison.CurrentCultureIgnoreCase);
+        bool Has(string s) => s.Contains(text, StringComparison.CurrentCultureIgnoreCase);
+        // An attribute shows when its name or one of its values matches; a value when it or its attribute's name does.
+        view.Filter = item => text.Length == 0 || item switch
+        {
+            TagViewModel tag => Has(tag.FullName),
+            AttributeViewModel a => Has(a.Name) || a.ValueIds.Any(id => App.Tags.GetTag(id) is { } v && Has(v.Name)),
+            _ => false,
+        };
         view.Refresh();
     }
 
@@ -669,7 +704,7 @@ public partial class MainWindow : Window
         var cur = ActiveTab.Current as TagLocation;
         var include = (cur?.Include ?? []).Where(x => x != t.Id).ToArray();
         var exclude = (cur?.Exclude ?? []).Append(t.Id).Distinct().ToArray();
-        ActiveTab.Navigate(new TagLocation(include, cur?.Match ?? TagMatch.All, exclude));
+        ActiveTab.Navigate(new TagLocation(include, cur?.Match ?? TagMatch.All, exclude, cur?.AnyOf));
     }
 
     private void Match_Click(object sender, RoutedEventArgs e)
@@ -679,71 +714,200 @@ public partial class MainWindow : Window
             ActiveTab.Replace(t with { Match = _sidebar.MatchAll ? TagMatch.All : TagMatch.Any });
     }
 
-    private void NewTag_Click(object sender, RoutedEventArgs e)
+    private void NewAttribute_Click(object sender, RoutedEventArgs e)
     {
-        if (TagDialog.CreateNew(this) != null) AppEvents.RaiseTagsChanged();
+        if (TagDialog.CreateAttribute(this) != null) AppEvents.RaiseTagsChanged();
     }
 
     private void TagList_ContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
-        if (ItemsControl.ContainerFromElement(TagList, e.OriginalSource as DependencyObject) is not ListBoxItem { Content: TagViewModel t })
+        var row = (ItemsControl.ContainerFromElement(TagList, e.OriginalSource as DependencyObject) as ListBoxItem)?.Content;
+        var m = row switch
         {
-            e.Handled = true;
-            return;
-        }
-        var m = new ContextMenu();
-        MenuItem Add(string h, string glyph, Action a) { var mi = new MenuItem { Header = h, Icon = TagMenu.Glyph(glyph) }; mi.Click += (_, _) => a(); m.Items.Add(mi); return mi; }
-        Add("Open in new tab", "\uEC6C", () => ActivePane.Vm?.AddTab(new TagLocation([t.Id], TagMatch.All, [])));
-        Add("Open in new window", "\uE8A7", () => App.OpenWindow(null).ShowTag(t.Id));
-        Add("Hide items with this tag", "\uE8D8", () => ExcludeTag(t)).ToolTip = "Alt+click";
-        m.Items.Add(new Separator());
-        Add("Edit name, icon and color…", "\uE70F", () => { if (TagDialog.Edit(this, t.Tag)) AppEvents.RaiseTagsChanged(); });
+            TagViewModel t => TagRowMenu(t),
+            AttributeViewModel a => AttributeRowMenu(a),
+            _ => null,
+        };
+        if (m == null) { e.Handled = true; return; }
+        TagList.ContextMenu = m;
+    }
+
+    private static MenuItem AddItem(ItemsControl m, string h, string glyph, Action a)
+    {
+        var mi = new MenuItem { Header = h, Icon = TagMenu.Glyph(glyph) };
+        mi.Click += (_, _) => a();
+        m.Items.Add(mi);
+        return mi;
+    }
+
+    /// <summary>Palette colors (and "Custom color…") as a submenu; <paramref name="set"/> applies one.</summary>
+    private static MenuItem ColorMenu(string current, Action<string> set, Action custom)
+    {
         var colors = new MenuItem { Header = "Color", Icon = TagMenu.Glyph("\uE790") };
         foreach (var (name, hex) in TagPalette.Colors)
         {
             var ci = new MenuItem
             {
                 Header = name,
-                IsChecked = hex.Equals(t.Color, StringComparison.OrdinalIgnoreCase),
+                IsChecked = hex.Equals(current, StringComparison.OrdinalIgnoreCase),
                 Icon = new System.Windows.Shapes.Ellipse { Width = 12, Height = 12, Fill = TagBrushes.For(hex), Stroke = TagBrushes.DotStroke, StrokeThickness = 1 },
             };
-            ci.Click += (_, _) => { App.Tags.SetTagColor(t.Id, hex); AppEvents.RaiseTagsChanged(); };
+            ci.Click += (_, _) => { set(hex); AppEvents.RaiseTagsChanged(); };
             colors.Items.Add(ci);
         }
         colors.Items.Add(new Separator());
-        var custom = new MenuItem { Header = "Custom color…", IsChecked = TagPalette.Parse(t.Color) is { } h && !TagPalette.Colors.Any(c => c.Hex == h) };
-        custom.Click += (_, _) => { if (TagDialog.Edit(this, t.Tag, customColor: true)) AppEvents.RaiseTagsChanged(); };
-        colors.Items.Add(custom);
-        m.Items.Add(colors);
+        var cm = new MenuItem { Header = "Custom color…", IsChecked = TagPalette.Parse(current) is { } h && !TagPalette.Colors.Any(c => c.Hex == h) };
+        cm.Click += (_, _) => custom();
+        colors.Items.Add(cm);
+        return colors;
+    }
+
+    private ContextMenu TagRowMenu(TagViewModel t)
+    {
+        var m = new ContextMenu();
+        AddItem(m, "Open in new tab", "\uEC6C", () => ActivePane.Vm?.AddTab(new TagLocation([t.Id], TagMatch.All, [])));
+        AddItem(m, "Open in new window", "\uE8A7", () => App.OpenWindow(null).ShowTag(t.Id));
+        AddItem(m, "Hide items with this value", "\uE8D8", () => ExcludeTag(t)).ToolTip = "Alt+click";
         m.Items.Add(new Separator());
-        Add("Delete tag…", "\uE74D", () =>
+        AddItem(m, "Edit name and color…", "\uE70F", () => { if (TagDialog.Edit(this, t.Tag)) AppEvents.RaiseTagsChanged(); });
+        m.Items.Add(ColorMenu(t.Color, hex => App.Tags.SetTagColor(t.Id, hex),
+            () => { if (TagDialog.Edit(this, t.Tag, customColor: true)) AppEvents.RaiseTagsChanged(); }));
+
+        // Attribute: move the value to another one.
+        var move = new MenuItem { Header = "Attribute", Icon = TagMenu.Glyph("\uE8FD") };
+        foreach (var a in Services.TagSort.SortedAttributes(App.Tags.GetAttributes()))
+        {
+            var id = a.Id;
+            var mi = new MenuItem
+            {
+                Header = a.Name.Replace("_", "__"),
+                IsChecked = t.Tag.AttributeId == a.Id,
+                Icon = new TagGlyph { Icon = a.Icon, Fill = TagBrushes.AttributeIcon, Width = 16, Height = 16 },
+            };
+            mi.Click += (_, _) => MoveTagTo(t, id);
+            move.Items.Add(mi);
+        }
+        move.Items.Add(new Separator());
+        AddItem(move, "New attribute…", "\uE710", () =>
+        {
+            if (TagDialog.CreateAttribute(this, initialValueName: t.Name) is { } a) MoveTagTo(t, a.Id);
+        });
+        m.Items.Add(move);
+        if (App.Tags.ColonTags().Count > 0)
+            AddItem(m, "Turn \"Key: Value\" values into attributes…", "\uE8AB", ConvertColonTags);
+
+        m.Items.Add(new Separator());
+        AddItem(m, "Delete value…", "\uE74D", () =>
         {
             var msg = t.Count == 0
-                ? $"Delete the tag \"{t.Name}\"?"
-                : $"Delete the tag \"{t.Name}\"?\n\nIt will be removed from {t.Count} item{(t.Count == 1 ? "" : "s")}. The files themselves are not touched. This can't be undone.";
-            if (MessageBox.Show(this, msg, "Delete tag", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
+                ? $"Delete \"{t.FullName}\"?"
+                : $"Delete \"{t.FullName}\"?\n\nIt will be removed from {t.Count} item{(t.Count == 1 ? "" : "s")}. The files themselves are not touched. This can't be undone.";
+            if (MessageBox.Show(this, msg, "Delete value", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
             App.Tags.DeleteTag(t.Id);
             AppEvents.RaiseTagsChanged();
         });
-        TagList.ContextMenu = m;
+        return m;
+    }
+
+    /// <summary>Lists the values named "Key: Value" (old plain tags, now in Tags) and, if you agree, makes each a value of the attribute Key.</summary>
+    public void ConvertColonTags()
+    {
+        var todo = App.Tags.ColonTags();
+        if (todo.Count == 0)
+        {
+            MessageBox.Show(this, "There are no values named like \"Client: Acme\" to turn into attributes.", "Attributes");
+            return;
+        }
+        var lines = todo.GroupBy(x => x.Attribute, StringComparer.OrdinalIgnoreCase)
+            .Select(g => $"  {g.First().Attribute}: {string.Join(", ", g.Select(x => x.Value))}")
+            .Take(15).ToList();
+        if (todo.Select(x => x.Attribute).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 15) lines.Add("  …");
+        var msg = $"Turn {todo.Count} value{(todo.Count == 1 ? "" : "s")} named \"Key: Value\" into attributes?\n\n{string.Join("\n", lines)}\n\n"
+                  + "Each keeps its files and color; the values of an attribute share its icon. The database is backed up first "
+                  + "(tags.db.before-convert).";
+        if (MessageBox.Show(this, msg, "Turn values into attributes", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+        try { App.Tags.ConvertColonTags(); }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Attributes"); }
+        AppEvents.RaiseTagsChanged();
+    }
+
+    private void MoveTagTo(TagViewModel t, long attributeId)
+    {
+        if (t.Tag.AttributeId == attributeId) return;
+        try { App.Tags.SetTagAttribute(t.Id, attributeId); }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Attribute"); return; }
+        AppEvents.RaiseTagsChanged();
+    }
+
+    private ContextMenu AttributeRowMenu(AttributeViewModel a)
+    {
+        var m = new ContextMenu();
+        AddItem(m, "Open in new tab", "\uEC6C", () => ActivePane.Vm?.AddTab(LocationOf(a)));
+        AddItem(m, a.IsExpanded ? "Hide values" : "Show values", a.IsExpanded ? "\uE70E" : "\uE70D", () => _sidebar.ToggleAttribute(a));
+        m.Items.Add(new Separator());
+        AddItem(m, "New value…", "\uE710", () => { if (TagDialog.CreateNew(this, attributeId: a.Id) != null) AppEvents.RaiseTagsChanged(); });
+        AddItem(m, "Edit attribute…", "\uE70F", () => { if (TagDialog.EditAttribute(this, a.Attribute)) AppEvents.RaiseTagsChanged(); });
+        m.Items.Add(new Separator());
+        AddItem(m, "Delete attribute…", "\uE74D", () =>
+        {
+            var values = App.Tags.GetValues(a.Id);
+            var msg = values.Count == 0
+                ? $"Delete the attribute \"{a.Name}\"?"
+                : $"Delete the attribute \"{a.Name}\" and its {values.Count} value{(values.Count == 1 ? "" : "s")} ({string.Join(", ", values.Take(5).Select(v => v.Name))}{(values.Count > 5 ? ", …" : "")})?\n\n"
+                  + "They will be removed from every item. The files themselves are not touched. This can't be undone.\n\n"
+                  + "To keep a value, move it to another attribute first (right-click it → Attribute).";
+            if (MessageBox.Show(this, msg, "Delete attribute", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
+            App.Tags.DeleteAttribute(a.Id);
+            AppEvents.RaiseTagsChanged();
+        });
+        return m;
     }
 
     public void NavigateActive(Location loc) => ActiveTab?.Navigate(loc);
 
     public void ShowTag(long id) => ActiveTab?.Navigate(new TagLocation([id], TagMatch.All, []));
 
+    /// <summary>What a drop on a sidebar row would do.</summary>
+    private enum TagDrop { None, ReorderTag, ReorderAttribute, MoveIntoAttribute, TagFiles }
+
+    private TagDrop DropKind(DragEventArgs e, object? target)
+    {
+        if (e.Data.GetData("Orbit.TagOrder") is long tagId)
+        {
+            var source = App.Tags.GetTag(tagId);
+            return target switch
+            {
+                // A value onto another of the same attribute reorders; onto a value of another attribute, or onto an
+                // attribute row, moves it into that attribute.
+                TagViewModel t when t.Id == tagId => TagDrop.None,
+                TagViewModel t when t.Tag.AttributeId == source?.AttributeId => TagDrop.ReorderTag,
+                TagViewModel { Tag.AttributeId: not null } => TagDrop.MoveIntoAttribute,
+                AttributeViewModel a when a.Id != source?.AttributeId => TagDrop.MoveIntoAttribute,
+                _ => TagDrop.None,
+            };
+        }
+        if (e.Data.GetData("Orbit.AttributeOrder") is long attrId)
+            return target is AttributeViewModel a && a.Id != attrId ? TagDrop.ReorderAttribute : TagDrop.None;
+        return target is TagViewModel && e.Data.GetDataPresent(DataFormats.FileDrop) ? TagDrop.TagFiles : TagDrop.None;
+    }
+
     private void TagList_DragOver(object sender, DragEventArgs e)
     {
         var row = ItemsControl.ContainerFromElement(TagList, e.OriginalSource as DependencyObject) as ListBoxItem;
-        var onTag = row is { Content: TagViewModel };
-        var reorder = onTag && e.Data.GetData("Orbit.TagOrder") is long;
-        e.Effects = reorder ? DragDropEffects.Move
-            : onTag && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Link : DragDropEffects.None;
-        if (reorder && e.Data.GetData("Orbit.TagOrder") is long sourceId && row!.Content is TagViewModel target && target.Id != sourceId)
+        var kind = DropKind(e, row?.Content);
+        e.Effects = kind switch
+        {
+            TagDrop.ReorderTag or TagDrop.ReorderAttribute or TagDrop.MoveIntoAttribute => DragDropEffects.Move,
+            TagDrop.TagFiles => DragDropEffects.Link,
+            _ => DragDropEffects.None,
+        };
+        if (kind is TagDrop.ReorderTag or TagDrop.ReorderAttribute)
         {
             // Where it will land: moving down puts it after the target row, moving up before it (see MoveTag).
-            var ids = _sidebar.Tags.Select(t => t.Id).ToList();
-            InsertionLine.Show(row, below: ids.IndexOf(sourceId) < ids.IndexOf(target.Id));
+            var source = kind == TagDrop.ReorderTag
+                ? (object?)_sidebar.TagRows.FirstOrDefault(t => t.Id == (long)e.Data.GetData("Orbit.TagOrder")!)
+                : _sidebar.AttributeRows.FirstOrDefault(a => a.Id == (long)e.Data.GetData("Orbit.AttributeOrder")!);
+            InsertionLine.Show(row!, below: source != null && _sidebar.Tags.IndexOf(source) < _sidebar.Tags.IndexOf(row!.Content));
         }
         else InsertionLine.Hide();
         e.Handled = true;
@@ -754,20 +918,32 @@ public partial class MainWindow : Window
     private void TagList_Drop(object sender, DragEventArgs e)
     {
         InsertionLine.Hide();
-        if (ItemsControl.ContainerFromElement(TagList, e.OriginalSource as DependencyObject) is not ListBoxItem { Content: TagViewModel t }) return;
-        if (e.Data.GetData("Orbit.TagOrder") is long sourceId)
-        {
-            _sidebar.MoveTag(sourceId, t.Id);
-            e.Handled = true;
-            return;
-        }
-        if (e.Data.GetData(DataFormats.FileDrop) is not string[] files) return;
+        var target = (ItemsControl.ContainerFromElement(TagList, e.OriginalSource as DependencyObject) as ListBoxItem)?.Content;
+        var kind = DropKind(e, target);
+        if (kind == TagDrop.None) return;
         e.Handled = true;
+        switch (kind)
+        {
+            case TagDrop.ReorderTag:
+                _sidebar.MoveTag((long)e.Data.GetData("Orbit.TagOrder")!, ((TagViewModel)target!).Id);
+                return;
+            case TagDrop.ReorderAttribute:
+                _sidebar.MoveAttribute((long)e.Data.GetData("Orbit.AttributeOrder")!, ((AttributeViewModel)target!).Id);
+                return;
+            case TagDrop.MoveIntoAttribute:
+            {
+                var tag = _sidebar.TagRows.FirstOrDefault(t => t.Id == (long)e.Data.GetData("Orbit.TagOrder")!);
+                var attr = target is AttributeViewModel a ? a.Id : ((TagViewModel)target!).Tag.AttributeId;
+                if (tag != null && attr is { } to) MoveTagTo(tag, to);
+                return;
+            }
+        }
+        if (e.Data.GetData(DataFormats.FileDrop) is not string[] files || target is not TagViewModel t) return;
         try
         {
             Undo.ChangeTag(files, t.Id, add: true);
         }
-        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Tag"); }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Attributes"); }
     }
 
     // ---------- menus & commands ----------
@@ -836,7 +1012,7 @@ public partial class MainWindow : Window
 
     private IEnumerable<PaletteCommand> PaletteCommands()
     {
-        const string W = "Window", T = "Tag", G = "Go";
+        const string W = "Window", T = "Attribute", G = "Go";
         var pane = ActivePane;
         var paths = pane.SelectedItems.Where(i => !i.IsMissing).Select(i => i.FullPath).ToList();
         var inArchive = ActiveTab?.Current is ArchiveLocation;
@@ -857,13 +1033,20 @@ public partial class MainWindow : Window
 
         foreach (var tag in App.Tags.GetTags())
         {
-            yield return new("Show tag: " + tag.Name, "\uE8EC", () => ShowTag(tag.Id), null, T);
+            yield return new("Show: " + tag.FullName, "\uE8EC", () => ShowTag(tag.Id), null, T);
             if (paths.Count > 0 && !inArchive)
             {
-                yield return new("Add tag: " + tag.Name, "\uE710", () => Undo.ChangeTag(paths, tag.Id, add: true), null, T);
-                yield return new("Remove tag: " + tag.Name, "\uE738", () => Undo.ChangeTag(paths, tag.Id, add: false), null, T);
+                yield return new("Add value: " + tag.FullName, "\uE710", () => Undo.ChangeTag(paths, tag.Id, add: true), null, T);
+                yield return new("Remove value: " + tag.FullName, "\uE738", () => Undo.ChangeTag(paths, tag.Id, add: false), null, T);
             }
         }
+        foreach (var attr in App.Tags.GetAttributes())
+        {
+            var id = attr.Id;
+            yield return new("Show attribute: " + attr.Name, "\uE8EC", () => ActiveTab?.Navigate(new TagLocation([], TagMatch.All, [], [id])), null, T);
+        }
+        yield return new("New attribute…", "\uE710", () => { if (TagDialog.CreateAttribute(this) != null) AppEvents.RaiseTagsChanged(); }, null, T);
+        yield return new("Turn \"Key: Value\" values into attributes…", "\uE8AB", ConvertColonTags, null, T, App.Tags.ColonTags().Count > 0);
 
         yield return new("Home", "\uE80F", () => ActiveTab?.Navigate(new StartLocation()), null, G);
         yield return new("This PC", "\uE7F8", () => ActiveTab?.Navigate(new HomeLocation()), null, G);

@@ -14,10 +14,10 @@ public abstract record Location
         if (s == "recyclebin:") return new RecycleBinLocation();
         if (s.StartsWith("tags:"))
         {
-            // tags:<all|any>:<include ids>:<exclude ids>
+            // tags:<all|any>:<value ids>:<excluded value ids>[:<attribute ids>]
             var parts = s.Split(':');
             long[] Ids(int i) => parts.Length > i && parts[i].Length > 0 ? parts[i].Split(',').Select(long.Parse).ToArray() : [];
-            return new TagLocation(Ids(2), parts.ElementAtOrDefault(1) == "any" ? TagMatch.Any : TagMatch.All, Ids(3));
+            return new TagLocation(Ids(2), parts.ElementAtOrDefault(1) == "any" ? TagMatch.Any : TagMatch.All, Ids(3), Ids(4));
         }
         if (s.StartsWith("search:")) return new SearchLocation(s[7..]);
         if (s.StartsWith("archive:"))
@@ -48,12 +48,26 @@ public sealed record FolderLocation(string Path) : Location
     public override int GetHashCode() => StringComparer.OrdinalIgnoreCase.GetHashCode(Path.TrimEnd('\\'));
 }
 
-public sealed record TagLocation(long[] Include, TagMatch Match, long[] Exclude) : Location
+/// <summary>
+/// Items by value: each value in <see cref="Include"/>, and any value of each attribute in <see cref="Attributes"/>
+/// (clicking an attribute in the sidebar). Match All needs every one of them, Any at least one. <see cref="Exclude"/> hides values.
+/// </summary>
+public sealed record TagLocation(long[] Include, TagMatch Match, long[] Exclude, long[]? Attributes = null) : Location
 {
+    public long[] AnyOf => Attributes ?? [];
+    public bool IsEmpty => Include.Length == 0 && Exclude.Length == 0 && AnyOf.Length == 0;
+
+    /// <summary>For <see cref="Orbit.Core.TagStore.QueryGroups"/>: one group per value, and one per attribute with all its values.</summary>
+    public IReadOnlyList<IReadOnlyCollection<long>> Groups() =>
+        Include.Select(id => (IReadOnlyCollection<long>)[id])
+            .Concat(AnyOf.Select(a => (IReadOnlyCollection<long>)App.Tags.GetValues(a).Select(v => v.Id).ToList()))
+            .ToList();
+
     public override string Serialize() =>
-        $"tags:{(Match == TagMatch.Any ? "any" : "all")}:{string.Join(",", Include)}:{string.Join(",", Exclude)}";
-    public bool Equals(TagLocation? o) => o != null && Match == o.Match && Include.SequenceEqual(o.Include) && Exclude.SequenceEqual(o.Exclude);
-    public override int GetHashCode() => HashCode.Combine(Match, Include.Length, Exclude.Length);
+        $"tags:{(Match == TagMatch.Any ? "any" : "all")}:{string.Join(",", Include)}:{string.Join(",", Exclude)}"
+        + (AnyOf.Length > 0 ? ":" + string.Join(",", AnyOf) : "");
+    public bool Equals(TagLocation? o) => o != null && Match == o.Match && Include.SequenceEqual(o.Include) && Exclude.SequenceEqual(o.Exclude) && AnyOf.SequenceEqual(o.AnyOf);
+    public override int GetHashCode() => HashCode.Combine(Match, Include.Length, Exclude.Length, AnyOf.Length);
 }
 
 /// <summary>Inside an archive (zip, 7z, rar…): <see cref="Inner"/> is the folder inside it, "" for its root.</summary>

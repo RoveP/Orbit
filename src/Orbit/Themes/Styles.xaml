@@ -188,7 +188,7 @@
 
     <!-- A tag chip: tinted pill with its selected icon -->
     <DataTemplate x:Key="TagChipTemplate">
-        <Grid Margin="0,0,4,0" Height="20" ToolTip="{Binding Name}">
+        <Grid Margin="0,0,4,0" Height="20" ToolTip="{Binding FullName}">
             <Border CornerRadius="10" Background="{Binding Tint}" Opacity="0.16" />
             <Border CornerRadius="10" BorderBrush="{Binding Tint}" BorderThickness="1" Opacity="0.35" />
             <StackPanel Orientation="Horizontal" Margin="7,0,8,0" VerticalAlignment="Center">

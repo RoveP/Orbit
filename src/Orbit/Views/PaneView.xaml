@@ -174,8 +174,8 @@
                         <Button Style="{StaticResource IconButton}" ToolTip="Rename (F2)" Click="Rename_Click"><v:DuoIcon Kind="rename" Accent="{DynamicResource AccentTextFillColorPrimaryBrush}" /></Button>
                         <Button Style="{StaticResource IconButton}" ToolTip="Delete (Del)" Click="Delete_Click"><v:DuoIcon Kind="delete" Accent="{DynamicResource AccentTextFillColorPrimaryBrush}" /></Button>
                         <Rectangle Width="1" Height="18" Fill="{DynamicResource DividerStrokeColorDefaultBrush}" Margin="4,0" />
-                        <Button Style="{StaticResource CommandButton}" Click="TagButton_Click" ToolTip="Tag the selection (Ctrl+G)">
-                            <StackPanel Orientation="Horizontal"><v:DuoIcon Kind="tag" Accent="{DynamicResource AccentTextFillColorPrimaryBrush}" Margin="0,0,7,0" /><TextBlock Text="Tag" /></StackPanel>
+                        <Button Style="{StaticResource CommandButton}" Click="TagButton_Click" ToolTip="Set attributes on the selection (Ctrl+G)">
+                            <StackPanel Orientation="Horizontal"><v:DuoIcon Kind="tag" Accent="{DynamicResource AccentTextFillColorPrimaryBrush}" Margin="0,0,7,0" /><TextBlock Text="Attributes" /></StackPanel>
                         </Button>
                     </StackPanel>
                 </DockPanel>
@@ -220,7 +220,7 @@
                         </ControlTemplate>
                     </ListView.Template>
                     <ListView.View>
-                        <GridView ColumnHeaderContainerStyle="{StaticResource ColumnHeader}">
+                        <GridView x:Name="DetailsGrid" ColumnHeaderContainerStyle="{StaticResource ColumnHeader}">
                             <GridViewColumn Width="320">
                                 <GridViewColumnHeader Content="Name" Tag="Name" Click="Header_Click" />
                                 <GridViewColumn.CellTemplate>
@@ -249,8 +249,8 @@
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
-                            <GridViewColumn Width="200">
-                                <GridViewColumnHeader Content="Tags" Tag="Tags" Click="Header_Click" />
+                            <GridViewColumn x:Name="TagsColumn" Width="200">
+                                <GridViewColumnHeader Content="Attributes" Tag="Tags" Click="Header_Click" />
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate DataType="vm:ItemViewModel">
                                         <ItemsControl ItemsSource="{Binding Tags}" ItemTemplate="{StaticResource TagChipTemplate}" ClipToBounds="True">

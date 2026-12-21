@@ -24,12 +24,32 @@ internal static class TestHooks
                 FindChild<Views.PaneView>(win)!.Tab!.Navigate(ViewModels.Location.Parse(go));
                 await Task.Delay(1500);
             }
+            if (Environment.GetEnvironmentVariable("ORBIT_SHOT_ONECOLUMN") == "1")
+            {
+                App.Settings.TagsInOneColumn = true; // not saved
+                AppEvents.RaiseTagsChanged();
+                await Task.Delay(300);
+            }
+            if (Environment.GetEnvironmentVariable("ORBIT_SHOT_SORTATTR") is { Length: > 0 } sortAttr && App.Tags.FindAttribute(sortAttr) is { } sa)
+            {
+                FindChild<Views.PaneView>(win)!.Tab?.SortByAttribute(sa.Id);
+                await Task.Delay(300);
+            }
+            if (Environment.GetEnvironmentVariable("ORBIT_SHOT_FOLD") is { Length: > 0 } fold)
+            {
+                // Fold these attributes shut in the sidebar, the way the chevron does.
+                var sidebar = (ViewModels.SidebarViewModel)win.DataContext;
+                foreach (var name in fold.Split(','))
+                    if (sidebar.AttributeRows.FirstOrDefault(a => a.Name == name) is { } a) sidebar.ToggleAttribute(a);
+                await Task.Delay(300);
+            }
             if (Environment.GetEnvironmentVariable("ORBIT_SHOT_TAGS") is { Length: > 0 } tags)
             {
                 var list = (ListBox)win.FindName("TagList");
                 foreach (var name in tags.Split(','))
                 {
-                    var vm = list.Items.Cast<ViewModels.TagViewModel>().FirstOrDefault(t => t.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+                    object? vm = list.Items.OfType<ViewModels.TagViewModel>().FirstOrDefault(t => t.Name.Equals(name, StringComparison.OrdinalIgnoreCase) || t.FullName.Equals(name, StringComparison.OrdinalIgnoreCase))
+                        ?? (object?)list.Items.OfType<ViewModels.AttributeViewModel>().FirstOrDefault(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
                     if (vm != null) list.SelectedItems.Add(vm);
                 }
                 await Task.Delay(1200);
@@ -59,6 +79,11 @@ internal static class TestHooks
             if (Enum.TryParse<ViewModels.GroupBy>(Environment.GetEnvironmentVariable("ORBIT_SHOT_GROUP"), out var grp))
             {
                 FindChild<Views.PaneView>(win)!.Tab?.SetGroupBy(grp);
+                await Task.Delay(800);
+            }
+            if (Environment.GetEnvironmentVariable("ORBIT_SHOT_GROUPATTR") is { Length: > 0 } groupAttr && App.Tags.FindAttribute(groupAttr) is { } ga)
+            {
+                FindChild<Views.PaneView>(win)!.Tab?.SetGroupBy(ViewModels.GroupBy.Attribute, ga.Id);
                 await Task.Delay(800);
             }
             if (int.TryParse(Environment.GetEnvironmentVariable("ORBIT_SHOT_VIEW"), out var view))
@@ -114,6 +139,45 @@ internal static class TestHooks
                 await Task.Delay(500);
             }
             Save((FrameworkElement)win.Content, file);
+            if (Environment.GetEnvironmentVariable("ORBIT_SHOT_SIDEBARSTATE") == "1")
+            {
+                // Which sidebar tag rows are selected / focused, and where the sidebar is scrolled.
+                var list = (ListBox)win.FindName("TagList");
+                var rows = list.Items.Cast<object>().Select((o, i) => (o, c: list.ItemContainerGenerator.ContainerFromIndex(i) as ListBoxItem))
+                    .Select(x => $"{(x.o as ViewModels.TagViewModel)?.FullName ?? (x.o as ViewModels.AttributeViewModel)?.Name} selected={x.c?.IsSelected} focused={x.c?.IsKeyboardFocusWithin} mouse={x.c?.IsMouseOver}");
+                File.WriteAllLines(Path.ChangeExtension(file, null) + "-sidebar.txt",
+                    rows.Append($"scroll={((ScrollViewer)win.FindName("Sidebar")).VerticalOffset} focus={System.Windows.Input.Keyboard.FocusedElement}"));
+            }
+            if (Environment.GetEnvironmentVariable("ORBIT_SHOT_TAGMENU") == "1")
+            {
+                // The Tags menu for the selection, as text: "[x]" on all, "[-]" on some, submenus indented.
+                var lv = FindAll<ListView>(win).First(l => l.IsVisible);
+                var menu = Views.TagMenu.BuildStandalone(win, lv.SelectedItems.Cast<ViewModels.ItemViewModel>().ToList());
+                var sb = new System.Text.StringBuilder();
+                void Dump(ItemCollection items, string indent)
+                {
+                    foreach (var o in items)
+                    {
+                        if (o is not MenuItem mi) { sb.AppendLine(indent + "---"); continue; }
+                        var mark = mi.Icon is Panel p && p.Children.OfType<FrameworkElement>().Any(c => c is TextBlock or Border)
+                            ? (p.Children.OfType<TextBlock>().FirstOrDefault()?.Text ?? (p.Children.OfType<Border>().First().Child as TextBlock)?.Text) == "\uE73E" ? "[x] " : "[-] "
+                            : "[ ] ";
+                        sb.AppendLine(indent + mark + mi.Header);
+                        if (mi.Items.Count > 0) Dump(mi.Items, indent + "    ");
+                    }
+                }
+                Dump(menu.Items, "");
+                File.WriteAllText(Path.ChangeExtension(file, null) + "-tagmenu.txt", sb.ToString());
+            }
+            if (Environment.GetEnvironmentVariable("ORBIT_SHOT_DIALOG") is { Length: > 0 } dialogFor)
+            {
+                // Render the tag dialog: "new" (plain), "value:<attribute>" (a new value) or "attribute".
+                var d = Views.TagDialog.ForScreenshot(win, dialogFor);
+                d.Show();
+                await Task.Delay(800);
+                Save((FrameworkElement)d.Content, Path.ChangeExtension(file, null) + "-dialog.png");
+                d.Close();
+            }
             if (Environment.GetEnvironmentVariable("ORBIT_SHOT_RESTORE") == "1")
             {
                 // Restore what ORBIT_SHOT_SELECTNAME selected, then take a second shot ("-after") of the bin.
@@ -179,13 +243,13 @@ internal static class TestHooks
                 listA.SelectedItems.Clear();
                 listA.SelectedItems.Add(Item(paneA, "notes.txt"));
                 var menu = Views.TagMenu.BuildStandalone(a, listA.SelectedItems.Cast<ViewModels.ItemViewModel>().ToList());
-                var work = menu.Items.OfType<MenuItem>().First(m => (string)m.Header == "Work");
+                var work = menu.Items.OfType<MenuItem>().First(m => (string)m.Header == "Tags").Items.OfType<MenuItem>().First(m => (string)m.Header == "Work");
                 work.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
                 await Task.Delay(300);
                 Check("menu tag shows in window A", Item(paneA, "notes.txt")!.Tags.Any(t => t.Name == "Work"));
                 Check("menu tag shows in window B immediately", Item(paneB, "notes.txt")!.Tags.Any(t => t.Name == "Work"));
                 var sidebarB = (ViewModels.SidebarViewModel)b.DataContext;
-                Check("sidebar count updated in window B", sidebarB.Tags.First(t => t.Name == "Work").Count == 4);
+                Check("sidebar count updated in window B", sidebarB.TagRows.First(t => t.Name == "Work").Count == 4);
 
                 // 2. Rename it inline in window A; tag must survive, window B must follow.
                 listA.SelectedItems.Clear();
@@ -219,7 +283,7 @@ internal static class TestHooks
                 }
                 await Task.Delay(2500);
                 Check("external tag change shows in window A", Item(paneA, "roadmap.xlsx")?.Tags.Any(t => t.Name == "Urgent") == true);
-                Check("external tag change shows in B's tag view sidebar", sidebarB.Tags.First(t => t.Name == "Urgent").Count == 3);
+                Check("external tag change shows in B's tag view sidebar", sidebarB.TagRows.First(t => t.Name == "Urgent").Count == 3);
 
                 // 6. Search (Everything) in the current folder.
                 paneA.Tab!.SearchText = "budget";
@@ -241,7 +305,7 @@ internal static class TestHooks
                 Check("Everything text + tag", paneA.Tab.Items.Count == 1 && paneA.Tab.Items[0].Name == "budget-2027.xlsx");
                 paneA.Tab.SearchText = "tag:Nope";
                 await Task.Delay(1500);
-                Check("unknown tag says so", paneA.Tab.Items.Count == 0 && paneA.Tab.StatusText.Contains("no tag called"));
+                Check("unknown tag says so", paneA.Tab.Items.Count == 0 && paneA.Tab.StatusText.Contains("no value called"));
                 b.ShowTag(App.Tags.FindTag("Work")!.Id);
                 await Task.Delay(1200);
                 paneB.Tab!.SearchText = "ext:xlsx";
@@ -600,7 +664,7 @@ internal static class TestHooks
                 await Task.Delay(400);
                 var hits = a.OpenPalette!.Match("group type");
                 Check("palette finds \"Group by: Type\" (" + (hits.FirstOrDefault()?.Name ?? "nothing") + ")", hits.FirstOrDefault()?.Name == "Group by: Type");
-                Check("palette lists tags", a.OpenPalette.Match("show tag work").Any(c => c.Name == "Show tag: Work"));
+                Check("palette lists values", a.OpenPalette.Match("show tags work").Any(c => c.Name == "Show: Tags: Work"));
                 a.OpenPalette.Close();
                 await Task.Delay(200);
 
@@ -615,7 +679,7 @@ internal static class TestHooks
                 await Task.Delay(200);
                 var shownTags = ((ListBox)a.FindName("TagList")).Items.Count;
                 Check($"clicking Tags opens the tag filter and it filters ({shownTags} shown)",
-                      ((Border)a.FindName("TagSearchBorder")).IsVisible && tagsExpander.IsExpanded && shownTags == 1);
+                      ((Border)a.FindName("TagSearchBorder")).IsVisible && tagsExpander.IsExpanded && shownTags == 2); // Tags, and Urgent under it
                 tagBox.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(tagBox)!, Environment.TickCount, System.Windows.Input.Key.Escape)
                     { RoutedEvent = UIElement.KeyDownEvent });
                 Check("Esc closes the tag filter", tagsHeader.IsVisible && tagBox.Text.Length == 0);

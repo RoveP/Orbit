@@ -4,7 +4,8 @@ using Orbit.Services;
 
 namespace Orbit.ViewModels;
 
-public sealed record TagChip(long Id, string Name, string Icon, Brush Brush)
+/// <summary>A tag on an item. <see cref="Name"/> is what the chip shows (for a value, just the value: "Red"); <see cref="FullName"/> its tooltip ("Squad: Red").</summary>
+public sealed record TagChip(long Id, string Name, string Icon, Brush Brush, string FullName, long? AttributeId = null)
 {
     /// <summary>Color for the chip's tinted background and outline: very dark (or very light) colors use gray so the pill still shows.</summary>
     public Brush Tint => TagBrushes.Tint(Brush);
@@ -27,6 +28,9 @@ public static class TagBrushes
         var lum = (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255;
         return lum < 0.18 || lum > 0.92 ? NeutralTint : b;
     }
+
+    /// <summary>An attribute's icon: attributes have no color of their own (their values do), so it's drawn like text.</summary>
+    public static Brush AttributeIcon => System.Windows.Application.Current?.TryFindResource("TextFillColorSecondaryBrush") as Brush ?? Brushes.Gray;
 
     public static Brush For(string hex)
     {
@@ -133,15 +137,18 @@ public class ItemViewModel : ObservableObject
         set => Set(ref _editName, value);
     }
 
+    /// <summary>Sort key for one attribute's column.</summary>
+    public string SortKeyOf(long? attributeId) => string.Join(", ", _tags.Where(c => c.AttributeId == attributeId).Select(c => c.Name));
+
     public void RefreshTags(long[]? knownIds = null)
     {
         var ids = knownIds ?? App.Tags.GetTagIds(_entry);
         if (ids.Length == 0) { if (_tags.Count > 0) Tags = []; return; }
         var chips = new List<TagChip>(ids.Length);
         foreach (var id in ids)
-            if (App.Tags.GetTag(id) is { } t) chips.Add(new TagChip(t.Id, t.Name, t.Icon, TagBrushes.For(t.Color)));
+            if (App.Tags.GetTag(id) is { } t) chips.Add(new TagChip(t.Id, t.Name, t.Icon, TagBrushes.For(t.Color), t.FullName, t.AttributeId));
         chips.Sort((a, b) => Services.TagSort.Compare(a.Id, a.Name, b.Id, b.Name)); // same order as the sidebar
-        if (!chips.Select(c => (c.Id, c.Name, c.Icon, c.Brush)).SequenceEqual(_tags.Select(c => (c.Id, c.Name, c.Icon, c.Brush))))
+        if (!chips.Select(c => (c.Id, c.FullName, c.Icon, c.Brush)).SequenceEqual(_tags.Select(c => (c.Id, c.FullName, c.Icon, c.Brush))))
             Tags = chips;
     }
 
@@ -154,4 +161,26 @@ public class ItemViewModel : ObservableObject
         while (v >= 1024 && u < units.Length - 1) { v /= 1024; u++; }
         return u == 0 ? $"{Math.Ceiling(v):N0} {units[u]}" : $"{v:0.#} {units[u]}";
     }
+}
+
+
+/// <summary>
+/// Picks the chips for one column of the details list: ConverterParameter is an attribute id (its values) or nothing
+/// (every value, for the single Attributes column).
+/// </summary>
+public sealed class ChipsOfConverter : System.Windows.Data.IValueConverter
+{
+    public static readonly ChipsOfConverter Instance = new();
+
+    public object Convert(object value, Type targetType, object? parameter, System.Globalization.CultureInfo culture)
+    {
+        if (value is not IReadOnlyList<TagChip> chips) return Array.Empty<TagChip>();
+        return parameter switch
+        {
+            long id => chips.Where(c => c.AttributeId == id).ToList(),
+            _ => chips,
+        };
+    }
+
+    public object ConvertBack(object value, Type targetType, object? parameter, System.Globalization.CultureInfo culture) => throw new NotSupportedException();
 }

@@ -92,14 +92,16 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
 
-            <TextBlock x:Name="TagsHeader" Style="{StaticResource Header}" Text="Tags" />
+            <TextBlock x:Name="TagsHeader" Style="{StaticResource Header}" Text="Attributes" />
             <ItemsControl x:Name="TagCards" ItemsPanel="{StaticResource Wrap}">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate DataType="v:StartTag">
                         <Button Style="{StaticResource Card}" Padding="12,7" Click="Tag_Click" PreviewMouseDown="Tag_MiddleClick">
                             <StackPanel Orientation="Horizontal">
                                 <v:TagGlyph Icon="{Binding Icon}" Fill="{Binding Color}" Height="20" Width="24" VerticalAlignment="Center" />
-                                <TextBlock Text="{Binding Name}" Margin="8,0,0,0" FontSize="13" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding AttributePrefix}" Margin="8,0,0,0" FontSize="13" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                                <TextBlock Text="{Binding Name}" FontSize="13" VerticalAlignment="Center" />
                                 <TextBlock Text="{Binding Count}" Margin="10,1,0,0" FontSize="12" VerticalAlignment="Center"
                                            Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                             </StackPanel>
