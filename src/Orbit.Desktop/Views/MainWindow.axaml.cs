@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.VisualTree;
@@ -24,7 +25,8 @@ public partial class MainWindow : Window
         Grid.SelectionChanged += (_, _) => { if (_vm != null) _vm.Selection = SelectedItems(); };
         Grid.DoubleTapped += OnGridDoubleTapped;
         Grid.ContextRequested += OnGridContextRequested;
-        Grid.KeyDown += OnGridKeyDown;
+        // Tunnel: the DataGrid handles Enter itself (moves to the next row) before a bubbling handler would see it.
+        Grid.AddHandler(KeyDownEvent, OnGridKeyDown, RoutingStrategies.Tunnel);
     }
 
     protected override void OnDataContextChanged(EventArgs e)
