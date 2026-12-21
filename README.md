@@ -1,6 +1,6 @@
 # Orbit
 
-A Windows file explorer built around tags. WPF on .NET 9, Everything for search, SQLite for tags.
+A Windows file explorer built around tags. WPF on .NET 10, Everything for search, SQLite for tags.
 
 Orbit used to be called TagExplorer; legacy user data is migrated automatically on first run. Tags and settings live in
 `%LOCALAPPDATA%\Orbit` (copied from `%LOCALAPPDATA%\TagExplorer` on first run, which is kept as a backup).
@@ -14,7 +14,7 @@ The app icon's source is `assets/icon-source.png`; `tools/make-icon.ps1` rebuild
 ```
 
 Installs to `%LOCALAPPDATA%\Programs\Orbit` (and removes an old TagExplorer install), puts `tagx` on your PATH, adds a Start menu shortcut and installs the
-`tagx` skill for Claude Code. Needs the .NET 9 desktop runtime and [Everything](https://www.voidtools.com) running (for search).
+`tagx` skill for Claude Code. Needs the .NET 10 desktop runtime and [Everything](https://www.voidtools.com) running (for search).
 
 ## Tags
 

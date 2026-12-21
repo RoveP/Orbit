@@ -1,9 +1,11 @@
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
 
 namespace Orbit.Core;
 
+[SupportedOSPlatform("windows")]
 internal static class Native
 {
     public const uint FILE_READ_ATTRIBUTES = 0x80;

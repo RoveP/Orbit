@@ -17,14 +17,15 @@ tagx - tag files and folders, and find them by tag (shares its database with Orb
   tagx rename <name> <new-name>               Rename a tag
   tagx color <name> <color>                   Change a tag's color
   tagx delete <name>                          Delete a tag (removes it from every item)
-  tagx search <everything query> [--limit N] [--json]
-                                              Search the whole PC with Everything
+  tagx search <query> [--limit N] [--json]
+                                              Search the whole computer (Everything on Windows,
+                                              Spotlight on Mac: words, ext:, type: or a kMDItem query)
   tagx prune                                  Forget items whose files were deleted
   tagx colors                                 List color names
 
 Paths: '-' reads paths from stdin, one per line. '*' and '?' work in the last part of a path.
 Colors: a name from 'tagx colors' or a hex value like #3E63DD.
-Database: %LOCALAPPDATA%\Orbit\tags.db (override with TAGX_DB).
+Database: {0} (override with TAGX_DB).
 """;
 
 var json = new JsonSerializerOptions { WriteIndented = true };
@@ -33,7 +34,8 @@ try
 {
     return Run(args);
 }
-catch (Exception ex) when (ex is ArgumentException or FileNotFoundException or InvalidOperationException or TimeoutException)
+catch (Exception ex) when (ex is ArgumentException or FileNotFoundException or InvalidOperationException or TimeoutException
+                               or PlatformNotSupportedException)
 {
     Console.Error.WriteLine("error: " + ex.Message);
     return 1;
@@ -43,7 +45,7 @@ int Run(string[] argv)
 {
     if (argv.Length == 0 || argv[0] is "-h" or "--help" or "help")
     {
-        Console.WriteLine(Help);
+        Console.WriteLine(Help.Replace("{0}", TagStore.DefaultDbPath));
         return 0;
     }
     var cmd = argv[0].ToLowerInvariant();
@@ -119,12 +121,13 @@ int Run(string[] argv)
             var items = store.Query(include, a.Any ? TagMatch.Any : TagMatch.All, exclude).Where(i => !i.Missing).ToList();
             if (a.Under != null)
             {
-                var root = TagStore.Normalize(a.Under).TrimEnd('\\') + "\\";
-                items = items.Where(i => i.LastKnownPath.StartsWith(root, StringComparison.OrdinalIgnoreCase)).ToList();
+                var root = TagStore.Normalize(a.Under);
+                if (!Path.EndsInDirectorySeparator(root)) root += Path.DirectorySeparatorChar; // "/" and "C:\" already do
+                items = items.Where(i => i.LastKnownPath.StartsWith(root, FileIdentity.PathComparison)).ToList();
             }
             if (a.FilesOnly) items = items.Where(i => !i.Entry!.IsDirectory).ToList();
             if (a.DirsOnly) items = items.Where(i => i.Entry!.IsDirectory).ToList();
-            items = items.OrderBy(i => i.LastKnownPath, StringComparer.OrdinalIgnoreCase).ToList();
+            items = items.OrderBy(i => i.LastKnownPath, FileIdentity.PathComparer).ToList();
             if (a.Json)
                 Print(items.Select(i => new
                 {
@@ -135,7 +138,7 @@ int Run(string[] argv)
                     Tags = i.TagIds.Select(store.GetTag).Where(t => t != null).Select(t => t!.Name).OrderBy(n => n).ToArray(),
                 }));
             else if (items.Count == 0) Console.WriteLine("(nothing found)");
-            else foreach (var i in items) Console.WriteLine(i.LastKnownPath + (i.Entry!.IsDirectory ? "\\" : ""));
+            else foreach (var i in items) Console.WriteLine(i.LastKnownPath + (i.Entry!.IsDirectory ? Path.DirectorySeparatorChar.ToString() : ""));
             return 0;
         }
         case "rename":
@@ -175,9 +178,7 @@ async Task<int> Search(Args a)
 {
     var q = string.Join(" ", a.Positional);
     if (q.Length == 0) throw new ArgumentException("Give a search query.");
-    if (!EverythingClient.IsRunning) throw new InvalidOperationException("Everything is not running.");
-    using var ev = new EverythingClient();
-    var r = await ev.SearchAsync(q, a.Limit);
+    var r = await FileSearch.SearchAsync(q, a.Limit);
     if (a.Json) Print(new { Total = r.TotalCount, Items = r.Items.Select(i => new { Path = i.FullPath, Type = i.IsDirectory ? "folder" : "file", Size = i.IsDirectory ? (long?)null : i.Size, i.Modified }) });
     else
     {

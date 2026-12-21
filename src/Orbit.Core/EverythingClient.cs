@@ -10,7 +10,7 @@ public sealed record EverythingResult(int TotalCount, List<FileEntry> Items)
 }
 
 /// <summary>
-/// Talks to a running Everything (voidtools) instance over its WM_COPYDATA protocol (QUERY2).
+/// Windows only. Talks to a running Everything (voidtools) instance over its WM_COPYDATA protocol (QUERY2).
 /// Owns a hidden message-only window on its own thread to receive replies, so it works from WPF and console apps alike.
 /// </summary>
 public sealed class EverythingClient : IDisposable
@@ -31,10 +31,11 @@ public sealed class EverythingClient : IDisposable
     private WndProc? _proc; // keep delegate alive
     private int _nextId = 0x1000;
 
-    public static bool IsRunning => FindWindowW(IpcClass, null) != IntPtr.Zero;
+    public static bool IsRunning => OperatingSystem.IsWindows() && FindWindowW(IpcClass, null) != IntPtr.Zero;
 
     public EverythingClient()
     {
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Everything only runs on Windows.");
         _thread = new Thread(MessageLoop) { IsBackground = true, Name = "Everything IPC" };
         _thread.SetApartmentState(ApartmentState.STA);
         _thread.Start();

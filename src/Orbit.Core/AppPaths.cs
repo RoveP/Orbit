@@ -1,7 +1,8 @@
 namespace Orbit.Core;
 
 /// <summary>
-/// Where Orbit keeps its data: %LOCALAPPDATA%\Orbit. The app used to be called TagExplorer; the first time anything asks,
+/// Where Orbit keeps its data: %LOCALAPPDATA%\Orbit on Windows, ~/Library/Application Support/Orbit on macOS,
+/// ~/.local/share/Orbit on Linux (.NET's LocalApplicationData on each). The app used to be called TagExplorer; the first time anything asks,
 /// the old %LOCALAPPDATA%\TagExplorer data (tags and settings) is copied over. The old folder is left as it was, as a backup.
 /// </summary>
 public static class AppPaths

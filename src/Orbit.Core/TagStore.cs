@@ -33,7 +33,9 @@ public static class TagPalette
 
 /// <summary>
 /// The tag database. Shared by the app and the tagx command-line tool; safe to use from both at once.
-/// Items are keyed on NTFS file ids so tags follow a file through renames and moves on the same drive.
+/// Items are keyed on file ids (NTFS file id on Windows, inode on macOS/Linux) so tags follow a file through renames
+/// and moves on the same drive. Linux has no lookup by inode, so there a tag view can't find a file that moved since it
+/// was tagged (it still shows its tags when you browse to it).
 /// </summary>
 public sealed class TagStore : IDisposable
 {
@@ -44,7 +46,7 @@ public sealed class TagStore : IDisposable
 
     // In-memory index for fast per-file lookups while listing folders.
     private Dictionary<FileKey, long[]> _byKey = new();
-    private Dictionary<string, (long ItemId, FileKey Key, long[] Tags)> _byPath = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, (long ItemId, FileKey Key, long[] Tags)> _byPath = new(FileIdentity.PathComparer);
     private Dictionary<long, Tag> _tags = new();
 
     public string DbPath { get; }
@@ -124,7 +126,7 @@ public sealed class TagStore : IDisposable
             while (r.Read()) tags[r.GetInt64(0)] = new Tag(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetInt32(4));
 
         var byKey = new Dictionary<FileKey, long[]>();
-        var byPath = new Dictionary<string, (long, FileKey, long[])>(StringComparer.OrdinalIgnoreCase);
+        var byPath = new Dictionary<string, (long, FileKey, long[])>(FileIdentity.PathComparer);
         using (var cmd = Cmd("SELECT i.id, i.volume, i.file_id, i.path, group_concat(it.tag_id) FROM items i JOIN item_tags it ON it.item_id = i.id GROUP BY i.id"))
         using (var r = cmd.ExecuteReader())
             while (r.Read())
@@ -218,7 +220,9 @@ public sealed class TagStore : IDisposable
     {
         var full = Path.GetFullPath(path);
         var root = Path.GetPathRoot(full);
-        return full.Length > (root?.Length ?? 0) ? full.TrimEnd('\\', '/') : full;
+        if (full.Length <= (root?.Length ?? 0)) return full;
+        // On macOS and Linux a backslash is an ordinary character in a file name, so only '/' is trimmed there.
+        return OperatingSystem.IsWindows() ? full.TrimEnd('\\', '/') : full.TrimEnd('/');
     }
 
     /// <summary>Adds a tag to each path. Returns how many items newly got the tag.</summary>
@@ -413,7 +417,7 @@ public sealed class TagStore : IDisposable
             using var tx = Begin();
             foreach (var m in missing)
             {
-                var root = Path.GetPathRoot(m.LastKnownPath);
+                var root = FileIdentity.VolumeRootOf(m.LastKnownPath);
                 if (root == null || !Directory.Exists(root)) continue; // drive offline: keep
                 removed += Exec("DELETE FROM items WHERE id=@id", ("@id", m.ItemId));
             }

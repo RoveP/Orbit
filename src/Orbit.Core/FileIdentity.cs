@@ -4,7 +4,10 @@ using System.Text;
 
 namespace Orbit.Core;
 
-/// <summary>Stable identity of a file or folder: NTFS volume serial + file id. Survives rename and move within a volume.</summary>
+/// <summary>
+/// Stable identity of a file or folder. Windows: NTFS volume serial + file id. macOS and Linux: device number + inode.
+/// Survives rename and move within a volume.
+/// </summary>
 public readonly record struct FileKey(uint Volume, long FileId)
 {
     public bool IsValid => FileId != 0;
@@ -25,9 +28,31 @@ public static class FileIdentity
 {
     private static readonly ConcurrentDictionary<uint, string> VolumeRoots = new();
 
+    /// <summary>How paths compare: case-insensitive on Windows and macOS (their default file systems), exact on Linux.</summary>
+    public static StringComparer PathComparer { get; } = OperatingSystem.IsLinux() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
+
+    public static StringComparison PathComparison { get; } = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+
+    /// <summary>
+    /// The root of the drive or volume a path is on: "C:\" on Windows, "/Volumes/Name" for external volumes on macOS, "/" otherwise.
+    /// Used to tell "file deleted" from "drive not connected".
+    /// </summary>
+    public static string? VolumeRootOf(string path)
+    {
+        if (OperatingSystem.IsWindows()) return Path.GetPathRoot(path);
+        if (OperatingSystem.IsMacOS() && path.StartsWith("/Volumes/", StringComparison.Ordinal))
+        {
+            var end = path.IndexOf('/', "/Volumes/".Length);
+            return end < 0 ? path : path[..end];
+        }
+        return "/";
+    }
+
     /// <summary>Reads the volume serial and file id of a path. Returns default when it cannot (missing, network drive without ids, no access).</summary>
     public static FileKey GetKey(string path)
     {
+        if (!OperatingSystem.IsWindows())
+            return NativeUnix.TryStat(path, out var dev, out var ino) ? new FileKey((uint)dev, (long)ino) : default;
         using var h = Native.CreateFileW(LongPath(path), Native.FILE_READ_ATTRIBUTES, Native.FILE_SHARE_ALL, IntPtr.Zero,
             Native.OPEN_EXISTING, Native.FILE_FLAG_BACKUP_SEMANTICS, IntPtr.Zero);
         if (h.IsInvalid) return default;
@@ -40,6 +65,8 @@ public static class FileIdentity
     public static string? ResolvePath(FileKey key)
     {
         if (!key.IsValid) return null;
+        // Linux has no lookup by inode: moved files are found again by path only.
+        if (!OperatingSystem.IsWindows()) return NativeUnix.MacPathFromId(key.Volume, (ulong)key.FileId);
         var root = GetVolumeRoot(key.Volume);
         if (root == null) return null;
         using var volHandle = Native.CreateFileW(root, Native.FILE_READ_ATTRIBUTES, Native.FILE_SHARE_ALL, IntPtr.Zero,
@@ -61,6 +88,7 @@ public static class FileIdentity
         return StripPrefix(sb.ToString());
     }
 
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     public static string? GetVolumeRoot(uint serial)
     {
         if (VolumeRoots.TryGetValue(serial, out var r) && Directory.Exists(r)) return r;
@@ -98,18 +126,21 @@ public static class FileIdentity
     public static List<FileEntry> ListDirectory(string dir)
     {
         var list = new List<FileEntry>();
-        if (TryListWithIds(dir, list)) return list;
+        if (OperatingSystem.IsWindows() && TryListWithIds(dir, list)) return list;
         list.Clear();
         var di = new DirectoryInfo(dir);
         foreach (var fsi in di.EnumerateFileSystemInfos("*", new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = 0 }))
         {
             var isDir = (fsi.Attributes & FileAttributes.Directory) != 0;
+            // On macOS and Linux one stat per entry gets the inode. On Windows this is the no-ids fallback.
+            var key = OperatingSystem.IsWindows() ? default : GetKey(fsi.FullName);
             list.Add(new FileEntry(fsi.FullName, fsi.Name, isDir, isDir ? -1 : ((FileInfo)fsi).Length,
-                fsi.LastWriteTime, fsi.CreationTime, fsi.Attributes, default));
+                fsi.LastWriteTime, fsi.CreationTime, fsi.Attributes, key));
         }
         return list;
     }
 
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private static unsafe bool TryListWithIds(string dir, List<FileEntry> list)
     {
         using var h = Native.CreateFileW(LongPath(dir), Native.FILE_LIST_DIRECTORY, Native.FILE_SHARE_ALL, IntPtr.Zero,

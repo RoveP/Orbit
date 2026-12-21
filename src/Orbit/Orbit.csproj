@@ -3,11 +3,13 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <!-- Windows 10 SDK target: PDF preview uses Windows.Data.Pdf -->
-    <TargetFramework>net9.0-windows10.0.19041.0</TargetFramework>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+    <!-- Lets the Windows app compile on macOS/Linux, to catch build errors there. The result still only runs on Windows. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <!-- Only for the tray icon (NotifyIcon) -->
     <UseWindowsForms>true</UseWindowsForms>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
