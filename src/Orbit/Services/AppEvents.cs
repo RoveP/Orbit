@@ -1,0 +1,51 @@
+using System.Windows.Threading;
+
+namespace Orbit.Services;
+
+/// <summary>
+/// App-wide change notifications. Every window and tab subscribes, so a change made in one window
+/// shows up in all of them at once. Changes made outside the app arrive via file system watchers
+/// (files) and a database poll (tags changed by tagx / an agent).
+/// </summary>
+public static class AppEvents
+{
+    /// <summary>Tag definitions or tag assignments changed.</summary>
+    public static event Action? TagsChanged;
+
+    /// <summary>The contents of these folders changed through the app (copy, move, rename, delete, new folder).</summary>
+    public static event Action<IReadOnlyCollection<string>>? FoldersChanged;
+
+    /// <summary>Quick-access pins changed.</summary>
+    public static event Action? PinnedChanged;
+
+    private static DispatcherTimer? _poll;
+
+    public static void Start()
+    {
+        App.Tags.CheckExternalChange(); // baseline
+        _poll = new DispatcherTimer(TimeSpan.FromSeconds(1.5), DispatcherPriority.Background, (_, _) =>
+        {
+            if (App.Tags.CheckExternalChange()) TagsChanged?.Invoke();
+        }, Dispatcher.CurrentDispatcher);
+        _poll.Start();
+    }
+
+    public static void RaiseTagsChanged()
+    {
+        App.Tags.CheckExternalChange(); // our own write: don't report it twice
+        TagsChanged?.Invoke();
+    }
+
+    public static void RaiseFoldersChanged(IEnumerable<string?> folders)
+    {
+        var set = folders.Where(f => !string.IsNullOrEmpty(f)).Select(f => f!.TrimEnd('\\'))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (set.Count > 0) FoldersChanged?.Invoke(set);
+    }
+
+    public static void RaisePinnedChanged()
+    {
+        App.Settings.Save();
+        PinnedChanged?.Invoke();
+    }
+}

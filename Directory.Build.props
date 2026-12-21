@@ -1,0 +1,7 @@
+<Project>
+  <!-- Build output goes to a short path: the source folder path is long enough to hit the 260-char limit. -->
+  <PropertyGroup>
+    <UseArtifactsOutput>true</UseArtifactsOutput>
+    <ArtifactsPath>$([System.IO.Path]::GetTempPath())Orbit.build</ArtifactsPath>
+  </PropertyGroup>
+</Project>
