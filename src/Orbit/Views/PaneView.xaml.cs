@@ -753,6 +753,7 @@ public partial class PaneView : UserControl
             case Key.X when ctrl: Copy(cut: true); break;
             case Key.V when ctrl: _ = Paste(null); break;
             case Key.N when ctrl && shift: _ = NewFolder(); break;
+            case Key.N when ctrl && alt: _ = NewFile(); break;
             case Key.G when ctrl: ShowTagFlyout(); break;
             case Key.E when ctrl && shift: _ = ExtractSelected(); break;
             case Key.D1 when ctrl && shift: SetView(224); break;
@@ -891,15 +892,30 @@ public partial class PaneView : UserControl
         if (List.Items.Count > 0) { List.SelectedIndex = Math.Min(index, List.Items.Count - 1); FocusList(); }
     }
 
-    public async Task NewFolder()
+    public Task NewFolder() => NewItem("New folder", isFile: false);
+
+    /// <summary>
+    /// A new empty file, then rename it in place. With no extension ("New file") the whole name is selected, so you type
+    /// any name and extension ("notes.md"); with one ("New file.txt") only the name part is.
+    /// </summary>
+    public Task NewFile(string extension = "") => NewItem("New file" + extension, isFile: true);
+
+    /// <summary>Extensions offered under New → File. "Other" (any extension) is always there too.</summary>
+    public static readonly (string Label, string Extension)[] NewFileTypes =
+    [
+        ("Text document", ".txt"), ("Markdown", ".md"), ("JSON", ".json"), ("PowerShell script", ".ps1"),
+    ];
+
+    private async Task NewItem(string name, bool isFile)
     {
         var folder = CurrentFolder;
         if (folder == null || Tab == null) return;
         try
         {
-            var path = Shell.UniqueName(folder, "New folder");
-            Directory.CreateDirectory(path);
-            Undo.Push(new NewFolderAction(path));
+            var path = Shell.UniqueName(folder, name);
+            if (isFile) new FileStream(path, FileMode.CreateNew).Dispose();
+            else Directory.CreateDirectory(path);
+            Undo.Push(new NewFolderAction(path, isFile));
             if (!string.IsNullOrEmpty(Tab.SearchText)) Tab.SearchText = "";
             await Tab.RefreshAsync();
             var item = Tab.Items.FirstOrDefault(i => i.FullPath.Equals(path, StringComparison.OrdinalIgnoreCase));
@@ -908,7 +924,7 @@ public partial class PaneView : UserControl
             List.ScrollIntoView(item);
             StartRename();
         }
-        catch (Exception ex) { MessageBox.Show(Main!, ex.Message, "New folder"); }
+        catch (Exception ex) { MessageBox.Show(Main!, ex.Message, isFile ? "New file" : "New folder"); }
     }
 
     private void NewFolder_Click(object sender, RoutedEventArgs e) => _ = NewFolder();
@@ -1065,6 +1081,11 @@ public partial class PaneView : UserControl
         if (folder != null)
         {
             Add(m, "New folder", "\uE8F4", () => _ = NewFolder(), "Ctrl+Shift+N");
+            var newFile = new MenuItem { Header = "New file", Icon = TagMenu.Glyph("\uE8A5") };
+            Add(newFile, "Any type… (type name and extension)", "\uE8AC", () => _ = NewFile(), "Ctrl+Alt+N");
+            newFile.Items.Add(new Separator());
+            foreach (var (label, ext) in NewFileTypes) Add(newFile, $"{label} ({ext})", "\uE8A5", () => _ = NewFile(ext));
+            m.Items.Add(newFile);
             if (Shell.GetClipboardFiles() != null) Add(m, "Paste", "\uE77F", () => _ = Paste(null), "Ctrl+V");
             m.Items.Add(new Separator());
         }
@@ -1104,6 +1125,9 @@ public partial class PaneView : UserControl
         yield return new("Open in new tab", "\uEC6C", () => OpenSelection(OpenTarget.BackgroundTab), "Ctrl+Enter", F, sel.Any(i => i.IsDirectory));
         yield return new("Open in the other pane", "\uE89F", () => OpenSelection(OpenTarget.OtherPane), null, F, sel.Any(i => i.IsDirectory));
         yield return new("New folder", "\uE8F4", () => _ = NewFolder(), "Ctrl+Shift+N", F, files);
+        yield return new("New file (any type)", "\uE8A5", () => _ = NewFile(), "Ctrl+Alt+N", F, files);
+        foreach (var (label, ext) in NewFileTypes)
+            yield return new($"New file: {label} ({ext})", "\uE8A5", () => _ = NewFile(ext), null, F, files);
         yield return new("Rename", "\uE8AC", StartRename, "F2", F, files && sel.Count == 1);
         yield return new("Cut", "\uE8C6", () => Copy(true), "Ctrl+X", F, files && any);
         yield return new("Copy", "\uE8C8", () => Copy(false), "Ctrl+C", F, any);

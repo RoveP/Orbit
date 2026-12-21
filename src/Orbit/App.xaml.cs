@@ -68,7 +68,9 @@ public partial class App : Application
         Mark("settings loaded");
         Tags = new TagStore();
         Mark("tag database opened");
-        try { Everything = EverythingClient.IsRunning ? new EverythingClient() : null; } catch { Everything = null; }
+        // Always make the client: it finds Everything on each query, so it keeps working when Everything starts (or
+        // restarts) after Orbit, e.g. when both start at sign-in. Searches start Everything themselves if needed.
+        try { Everything = new EverythingClient(); } catch { Everything = null; }
         Mark("Everything connected");
 
         // Load the shared folder icon here on the UI thread, before any folder is listed in the background.

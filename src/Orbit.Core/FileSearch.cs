@@ -24,7 +24,8 @@ public static class FileSearch
     {
         if (OperatingSystem.IsWindows())
         {
-            if (!EverythingClient.IsRunning) throw new InvalidOperationException("Everything is not running.");
+            if (!await Task.Run(() => EverythingClient.EnsureRunning(TimeSpan.FromSeconds(5)), ct)) // blocks while it starts
+                throw new InvalidOperationException(EverythingClient.FindExe() == null ? "Everything (voidtools.com) is not installed." : "Everything is not running and didn't start.");
             using var ev = new EverythingClient();
             return await ev.SearchAsync(query, maxResults, ct);
         }

@@ -140,7 +140,7 @@ public class ItemViewModel : ObservableObject
         var chips = new List<TagChip>(ids.Length);
         foreach (var id in ids)
             if (App.Tags.GetTag(id) is { } t) chips.Add(new TagChip(t.Id, t.Name, t.Icon, TagBrushes.For(t.Color)));
-        chips.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase));
+        chips.Sort((a, b) => Services.TagSort.Compare(a.Id, a.Name, b.Id, b.Name)); // same order as the sidebar
         if (!chips.Select(c => (c.Id, c.Name, c.Icon, c.Brush)).SequenceEqual(_tags.Select(c => (c.Id, c.Name, c.Icon, c.Brush))))
             Tags = chips;
     }

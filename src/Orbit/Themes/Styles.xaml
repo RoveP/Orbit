@@ -122,7 +122,9 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="TextBox">
-                    <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center"
+                    <!-- No Margin from Padding here: the TextBox already applies its Padding inside the content host,
+                         so doing it again pushed typed text away from where the placeholder starts. -->
+                    <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center"
                                   Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" />
                 </ControlTemplate>
             </Setter.Value>
@@ -139,32 +141,37 @@
         <Setter Property="FontSize" Value="11.5" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
-        <Setter Property="Margin" Value="14,14,8,4" />
+        <Setter Property="Margin" Value="0,4,8,4" />
     </Style>
 
-    <!-- Sidebar section: preserves the old flat headers and adds only a collapse chevron. -->
+    <!-- Sidebar section: a flat header with a collapse chevron in front of the title. The space between sections
+         is the expander's top margin, so the chevron stays centred on the title. -->
     <Style x:Key="SidebarExpander" TargetType="Expander">
         <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Margin" Value="0,10,0,0" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Expander">
                     <Grid>
                         <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                        <!-- HorizontalAlignment: the Fluent theme's buttons hug their content, which squeezed the header to the left -->
                         <ToggleButton x:Name="HeaderSite" Grid.Row="0" IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
                                       Content="{TemplateBinding Header}" ContentTemplate="{TemplateBinding HeaderTemplate}"
-                                      Background="Transparent" BorderThickness="0" Focusable="False" HorizontalContentAlignment="Stretch">
+                                      Background="Transparent" BorderThickness="0" Focusable="False"
+                                      HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                             <ToggleButton.Template>
                                 <ControlTemplate TargetType="ToggleButton">
                                     <Grid Background="Transparent">
-                                        <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
-                                                          Margin="0,0,28,0" HorizontalAlignment="Stretch" VerticalAlignment="Center" />
-                                        <TextBlock x:Name="Chevron" Text="&#xE70D;" FontFamily="{StaticResource IconFont}" FontSize="10"
-                                                   HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0"
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="Chevron" Text="&#xE76C;" FontFamily="{StaticResource IconFont}" FontSize="9"
+                                                   Width="12" TextAlignment="Center" VerticalAlignment="Center" Margin="12,1,6,0"
                                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        <ContentPresenter Grid.Column="1" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                          HorizontalAlignment="Stretch" VerticalAlignment="Center" />
                                     </Grid>
                                     <ControlTemplate.Triggers>
-                                        <Trigger Property="IsChecked" Value="True"><Setter TargetName="Chevron" Property="Text" Value="&#xE70E;" /></Trigger>
+                                        <Trigger Property="IsChecked" Value="True"><Setter TargetName="Chevron" Property="Text" Value="&#xE70D;" /></Trigger>
                                     </ControlTemplate.Triggers>
                                 </ControlTemplate>
                             </ToggleButton.Template>

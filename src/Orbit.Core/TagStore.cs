@@ -265,6 +265,83 @@ public sealed class TagStore : IDisposable
         }
     }
 
+    /// <summary>
+    /// Tags on <paramref name="root"/> and on every tagged item below it, as paths relative to the root ("" is the root).
+    /// Lets a copy of a file or folder get the same tags (a copy is a new file, so it doesn't share the original's id).
+    /// </summary>
+    public List<(string RelativePath, long[] TagIds)> TagsUnder(string root)
+    {
+        root = Normalize(root);
+        var list = new List<(string, long[])>();
+        if (GetTagIds(root) is { Length: > 0 } own) list.Add(("", own));
+        var prefix = Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar; // "/" and "C:\\" already do
+        lock (_lock)
+        {
+            EnsureCache();
+            foreach (var (path, hit) in _byPath)
+                if (path.StartsWith(prefix, FileIdentity.PathComparison))
+                    list.Add((path[prefix.Length..], hit.Tags));
+        }
+        return list;
+    }
+
+    /// <summary>Adds tags to existing paths in one go (missing paths are skipped). Returns how many tags were newly added.</summary>
+    public int AddTags(IEnumerable<(string Path, IEnumerable<long> TagIds)> items)
+    {
+        lock (_lock)
+        {
+            EnsureCache();
+            using var tx = Begin();
+            var n = 0;
+            foreach (var (raw, tagIds) in items)
+            {
+                var path = Normalize(raw);
+                if (!File.Exists(path) && !Directory.Exists(path)) continue;
+                var ids = tagIds.Where(_tags.ContainsKey).ToList();
+                if (ids.Count == 0) continue;
+                var itemId = GetOrCreateItem(path);
+                foreach (var t in ids)
+                    n += Exec("INSERT OR IGNORE INTO item_tags(item_id, tag_id) VALUES(@i, @t)", ("@i", itemId), ("@t", t));
+            }
+            tx.Commit();
+            Touched();
+            return n;
+        }
+    }
+
+    /// <summary>
+    /// Drops the tags of items that were at or below these paths and are gone for good (no file has their id any more),
+    /// e.g. after a move to another drive, where the tags were given to the new copies.
+    /// </summary>
+    public int ForgetGone(IEnumerable<string> paths)
+    {
+        var roots = paths.Select(Normalize).ToList();
+        var candidates = new List<(long Id, FileKey Key, string Path)>();
+        lock (_lock)
+        {
+            using var cmd = Cmd("SELECT id, volume, file_id, path FROM items");
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                var p = r.GetString(3);
+                if (roots.Any(root => p.Equals(root, FileIdentity.PathComparison)
+                                      || p.StartsWith(Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar, FileIdentity.PathComparison)))
+                    candidates.Add((r.GetInt64(0), new FileKey((uint)r.GetInt64(1), r.GetInt64(2)), p));
+            }
+        }
+        var gone = candidates.Where(c => !File.Exists(c.Path) && !Directory.Exists(c.Path)
+                                         && (!c.Key.IsValid || FileIdentity.ResolvePath(c.Key) == null)).Select(c => c.Id).ToList();
+        if (gone.Count == 0) return 0;
+        lock (_lock)
+        {
+            using var tx = Begin();
+            foreach (var id in gone) Exec("DELETE FROM items WHERE id=@id", ("@id", id));
+            tx.Commit();
+            Touched();
+        }
+        return gone.Count;
+    }
+
     private long? FindItem(string path)
     {
         var key = FileIdentity.GetKey(path);

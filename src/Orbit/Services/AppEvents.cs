@@ -33,7 +33,10 @@ public static class AppEvents
     public static void RaiseTagsChanged()
     {
         App.Tags.CheckExternalChange(); // our own write: don't report it twice
-        TagsChanged?.Invoke();
+        // Listeners update lists on screen, so they run on the UI thread (extracting tags their files in the background).
+        var ui = System.Windows.Application.Current?.Dispatcher;
+        if (ui != null && !ui.CheckAccess()) ui.BeginInvoke(() => TagsChanged?.Invoke());
+        else TagsChanged?.Invoke();
     }
 
     public static void RaiseFoldersChanged(IEnumerable<string?> folders)

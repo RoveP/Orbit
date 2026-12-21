@@ -16,7 +16,7 @@ public static class Grouping
         GroupBy.Type => (i.IsDirectory ? 0 : 1, i.TypeName),
         GroupBy.Modified => ByDate(i.Modified),
         GroupBy.Size => BySize(i),
-        GroupBy.Tags => i.Tags.Count == 0 ? (1, "No tags") : (0, i.Tags.OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase).First().Name),
+        GroupBy.Tags => i.Tags.Count == 0 ? (1, "No tags") : (0, i.Tags[0].Name), // Tags are already in sidebar order
         GroupBy.Location => (0, i.Location),
         _ => (0, ""),
     };

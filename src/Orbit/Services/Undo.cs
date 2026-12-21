@@ -61,6 +61,7 @@ public static class Undo
     public static async Task<bool> CopyOrMoveAsync(IReadOnlyList<string> files, string destDir, bool move, Window owner)
     {
         var before = Snapshot(destDir);
+        var tags = TagCarry.Capture(files); // copies are new files: they get these tags afterwards
         var ok = move ? await Shell.MoveAsync(files, destDir, owner) : await Shell.CopyAsync(files, destDir, owner);
         var created = Snapshot(destDir).Except(before, StringComparer.OrdinalIgnoreCase).ToList();
         if (move)
@@ -69,9 +70,16 @@ public static class Undo
                 .Select(f => (From: f.TrimEnd('\\'), To: Path.Combine(destDir, Path.GetFileName(f.TrimEnd('\\')))))
                 .Where(p => !Path.Exists(p.From) && Path.Exists(p.To))
                 .ToList();
+            // Same drive: the tags already followed (same file id). Another drive: Windows copied and deleted, so carry them.
+            TagCarry.Apply(tags, moved.Select(m => (m.From, m.To)));
+            if (!tags.IsEmpty && App.Tags.ForgetGone(moved.Select(m => m.From)) > 0) AppEvents.RaiseTagsChanged();
             if (moved.Count > 0) Push(new MoveAction(moved));
         }
-        else if (created.Count > 0) Push(new CopyAction(files.ToList(), destDir, created));
+        else
+        {
+            TagCarry.Apply(tags, TagCarry.MatchCopies(files, created));
+            if (created.Count > 0) Push(new CopyAction(files.ToList(), destDir, created, tags));
+        }
         AppEvents.RaiseFoldersChanged(files.Select(Path.GetDirectoryName).Append(destDir));
         return ok;
     }
@@ -154,24 +162,22 @@ public sealed class RenameAction(string from, string to) : UndoAction($"rename t
 
 public sealed class MoveAction(List<(string From, string To)> moves) : UndoAction("move of " + Undo.Count(moves.Select(m => m.From).ToList()))
 {
-    public override async Task<bool> UndoAsync(Window owner)
-    {
-        foreach (var g in moves.GroupBy(m => Path.GetDirectoryName(m.From)!, StringComparer.OrdinalIgnoreCase))
-            await Shell.MoveAsync(g.Select(m => m.To).Where(Path.Exists).ToList(), g.Key, owner);
-        AppEvents.RaiseFoldersChanged(moves.SelectMany(m => new[] { Path.GetDirectoryName(m.From), Path.GetDirectoryName(m.To) }));
-        return true;
-    }
+    public override Task<bool> UndoAsync(Window owner) => MoveAll(moves.Select(m => (m.To, m.From)).ToList(), owner);
+    public override Task<bool> RedoAsync(Window owner) => MoveAll(moves, owner);
 
-    public override async Task<bool> RedoAsync(Window owner)
+    private static async Task<bool> MoveAll(List<(string From, string To)> list, Window owner)
     {
-        foreach (var g in moves.GroupBy(m => Path.GetDirectoryName(m.To)!, StringComparer.OrdinalIgnoreCase))
+        var tags = TagCarry.Capture(list.Select(m => m.From).Where(Path.Exists)); // for moves between drives
+        foreach (var g in list.GroupBy(m => Path.GetDirectoryName(m.To)!, StringComparer.OrdinalIgnoreCase))
             await Shell.MoveAsync(g.Select(m => m.From).Where(Path.Exists).ToList(), g.Key, owner);
-        AppEvents.RaiseFoldersChanged(moves.SelectMany(m => new[] { Path.GetDirectoryName(m.From), Path.GetDirectoryName(m.To) }));
+        TagCarry.Apply(tags, list.Where(m => Path.Exists(m.To)));
+        if (!tags.IsEmpty && App.Tags.ForgetGone(list.Select(m => m.From)) > 0) AppEvents.RaiseTagsChanged();
+        AppEvents.RaiseFoldersChanged(list.SelectMany(m => new[] { Path.GetDirectoryName(m.From), Path.GetDirectoryName(m.To) }));
         return true;
     }
 }
 
-public sealed class CopyAction(List<string> sources, string destDir, List<string> created) : UndoAction("copy of " + Undo.Count(sources))
+public sealed class CopyAction(List<string> sources, string destDir, List<string> created, TagCarry.Snapshot tags) : UndoAction("copy of " + Undo.Count(sources))
 {
     private List<string> _created = created;
 
@@ -188,6 +194,7 @@ public sealed class CopyAction(List<string> sources, string destDir, List<string
         var before = new HashSet<string>(Directory.EnumerateFileSystemEntries(destDir), StringComparer.OrdinalIgnoreCase);
         await Shell.CopyAsync(sources.Where(Path.Exists).ToList(), destDir, owner);
         _created = Directory.EnumerateFileSystemEntries(destDir).Where(p => !before.Contains(p)).ToList();
+        TagCarry.Apply(tags, TagCarry.MatchCopies(sources, _created));
         AppEvents.RaiseFoldersChanged([destDir]);
         return true;
     }
@@ -212,20 +219,21 @@ public sealed class DeleteAction(List<string> paths) : UndoAction("delete of " +
     }
 }
 
-public sealed class NewFolderAction(string path) : UndoAction("new folder")
+/// <summary>A new, empty folder or file. Undo only removes it while it's still empty.</summary>
+public sealed class NewFolderAction(string path, bool isFile = false) : UndoAction(isFile ? "new file" : "new folder")
 {
     private string _path = path;
     public string Path => _path;
 
-    /// <summary>The new folder was renamed right after it was made (the usual case): follow it.</summary>
+    /// <summary>The new item was renamed right after it was made (the usual case): follow it.</summary>
     public void Renamed(string newPath) => _path = newPath;
 
     public override async Task<bool> UndoAsync(Window owner)
     {
-        if (!Directory.Exists(_path)) return true;
-        if (Directory.EnumerateFileSystemEntries(_path).Any())
+        if (!(isFile ? File.Exists(_path) : Directory.Exists(_path))) return true;
+        if (isFile ? new FileInfo(_path).Length > 0 : Directory.EnumerateFileSystemEntries(_path).Any())
         {
-            MessageBox.Show(owner, $"\"{System.IO.Path.GetFileName(_path)}\" isn't empty any more, so it was left alone.", "Undo new folder");
+            MessageBox.Show(owner, $"\"{System.IO.Path.GetFileName(_path)}\" isn't empty any more, so it was left alone.", isFile ? "Undo new file" : "Undo new folder");
             return false;
         }
         await Shell.DeleteAsync([_path], permanent: false, owner);
@@ -235,7 +243,8 @@ public sealed class NewFolderAction(string path) : UndoAction("new folder")
 
     public override Task<bool> RedoAsync(Window owner)
     {
-        Directory.CreateDirectory(_path);
+        if (isFile) { if (!File.Exists(_path)) File.Create(_path).Dispose(); }
+        else Directory.CreateDirectory(_path);
         AppEvents.RaiseFoldersChanged([System.IO.Path.GetDirectoryName(_path)]);
         return Task.FromResult(true);
     }

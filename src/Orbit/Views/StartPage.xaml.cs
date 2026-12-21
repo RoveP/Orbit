@@ -69,7 +69,7 @@ public partial class StartPage : UserControl
 
     private void LoadTags()
     {
-        var tags = App.Tags.GetTags().Select(t => new StartTag(t.Id, t.Name, t.Color, t.Icon, t.Count)).ToList();
+        var tags = Services.TagSort.Sorted(App.Tags.GetTags(), t => t.Id, t => t.Name).Select(t => new StartTag(t.Id, t.Name, t.Color, t.Icon, t.Count)).ToList();
         TagCards.ItemsSource = tags;
         var vis = tags.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         TagsHeader.Visibility = vis;

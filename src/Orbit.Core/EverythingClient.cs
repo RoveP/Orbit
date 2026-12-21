@@ -33,6 +33,59 @@ public sealed class EverythingClient : IDisposable
 
     public static bool IsRunning => OperatingSystem.IsWindows() && FindWindowW(IpcClass, null) != IntPtr.Zero;
 
+    private static readonly object StartLock = new();
+
+    /// <summary>
+    /// True when Everything is running. If it isn't but is installed, starts it in the background (tray only, like at
+    /// sign-in) and waits up to <paramref name="wait"/> for it to answer. Blocks, so call it off the UI thread.
+    /// </summary>
+    public static bool EnsureRunning(TimeSpan wait)
+    {
+        if (!OperatingSystem.IsWindows()) return false;
+        if (IsRunning) return true;
+        lock (StartLock)
+        {
+            if (IsRunning) return true;
+            if (FindExe() is not { } exe) return false;
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, "-startup") { UseShellExecute = false }); }
+            catch { return false; }
+            var until = DateTime.UtcNow + wait;
+            while (DateTime.UtcNow < until)
+            {
+                Thread.Sleep(100);
+                if (IsRunning) return true;
+            }
+            return IsRunning;
+        }
+    }
+
+    /// <summary>Where Everything.exe is installed, newest install first, or null.</summary>
+    public static string? FindExe()
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        var pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        var pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string?[] candidates =
+        [
+            AppPath(Microsoft.Win32.Registry.CurrentUser), AppPath(Microsoft.Win32.Registry.LocalMachine),
+            Path.Combine(pf, "Everything", "Everything.exe"), Path.Combine(pf, "Everything 1.5a", "Everything64.exe"),
+            Path.Combine(pf, "Everything 1.5a", "Everything.exe"), Path.Combine(local, "Programs", "Everything", "Everything.exe"),
+            Path.Combine(pf86, "Everything", "Everything.exe"),
+        ];
+        return candidates.FirstOrDefault(c => !string.IsNullOrEmpty(c) && File.Exists(c));
+
+        static string? AppPath(Microsoft.Win32.RegistryKey root)
+        {
+            try
+            {
+                using var k = root.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\App Paths\Everything.exe");
+                return (k?.GetValue(null) as string)?.Trim('"');
+            }
+            catch { return null; }
+        }
+    }
+
     public EverythingClient()
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Everything only runs on Windows.");

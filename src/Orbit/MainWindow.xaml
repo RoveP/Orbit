@@ -22,8 +22,8 @@
         <ScrollViewer x:Name="Sidebar" Grid.Column="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,4,0,12"
                       SizeChanged="Chrome_SizeChanged">
             <StackPanel>
-                <Expander Style="{StaticResource SidebarExpander}" IsExpanded="{Binding QuickAccessExpanded, Mode=TwoWay}">
-                <Expander.Header><TextBlock Style="{StaticResource SectionHeader}" Text="Quick access" Margin="14,4,8,4" /></Expander.Header>
+                <Expander Style="{StaticResource SidebarExpander}" IsExpanded="{Binding QuickAccessExpanded, Mode=TwoWay}" Margin="0">
+                <Expander.Header><TextBlock Style="{StaticResource SectionHeader}" Text="Quick access" /></Expander.Header>
                 <ListBox x:Name="QuickList" Style="{StaticResource NavList}" ItemsSource="{Binding QuickAccess}"
                          PreviewMouseLeftButtonUp="Nav_Click" PreviewMouseDown="Nav_MiddleClick" ContextMenuOpening="Nav_ContextMenuOpening"
                          AllowDrop="True" DragOver="Nav_DragOver" Drop="Nav_Drop">
@@ -85,11 +85,9 @@
                 </Expander>
 
                 <!-- Tags -->
-                <Expander Style="{StaticResource SidebarExpander}" IsExpanded="{Binding TagsExpanded, Mode=TwoWay}">
+                <Expander x:Name="TagsExpander" Style="{StaticResource SidebarExpander}" IsExpanded="{Binding TagsExpanded, Mode=TwoWay}">
                 <Expander.Header>
-                <DockPanel Margin="0,10,8,2">
-                    <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE710;" Width="28" Height="26" FontSize="12"
-                            ToolTip="New tag" Click="NewTag_Click" />
+                <DockPanel Margin="0,0,8,0">
                     <Button DockPanel.Dock="Right" Style="{StaticResource CommandButton}" Height="26" Padding="7,0" Click="Match_Click"
                             ToolTip="With several tags selected: show items that have ALL of them, or ANY of them">
                         <StackPanel Orientation="Horizontal">
@@ -97,10 +95,11 @@
                             <TextBlock Text="{Binding MatchLabel}" FontWeight="SemiBold" FontSize="11.5" />
                         </StackPanel>
                     </Button>
-                    <Grid Margin="14,0,4,0" VerticalAlignment="Center">
-                        <TextBlock x:Name="TagsHeader" Text="Tags" FontSize="11.5" FontWeight="SemiBold"
+                    <Grid Margin="0,0,4,0" VerticalAlignment="Center">
+                        <!-- Preview event: the header is inside the section's toggle button, which would otherwise take the click -->
+                        <TextBlock x:Name="TagsHeader" Text="Tags" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Left"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"
-                                   Cursor="IBeam" ToolTip="Filter tags" MouseLeftButtonUp="TagsHeader_Click" />
+                                   Cursor="IBeam" ToolTip="Filter tags" PreviewMouseLeftButtonDown="TagsHeader_Click" />
                         <Border x:Name="TagSearchBorder" Style="{StaticResource FieldBorder}" Height="26" Visibility="Collapsed">
                             <TextBox x:Name="TagSearchBox" Style="{StaticResource PlainTextBox}" Padding="7,0"
                                      ToolTip="Filter tags (Esc to close)" TextChanged="TagSearch_TextChanged" KeyDown="TagSearch_KeyDown" />
@@ -126,6 +125,14 @@
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
+                <Button Style="{StaticResource CommandButton}" Height="30" Margin="6,1,6,0" Padding="10,0,14,0" HorizontalAlignment="Left"
+                        ToolTip="New tag" Click="NewTag_Click">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Glyph}" Text="&#xE710;" FontSize="12" Width="24" TextAlignment="Center" Margin="2,0,0,0"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <TextBlock Text="New tag" Margin="13,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </Button>
                 <TextBlock x:Name="NoTagsHint" Margin="16,4,14,0" TextWrapping="Wrap" FontSize="12"
                            Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                            Text="No tags yet. Right-click any file or folder, choose Tags, then New tag. You can also drop files onto a tag here." />
