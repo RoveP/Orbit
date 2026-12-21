@@ -603,9 +603,11 @@ public partial class MainWindow : Window
 
     private void TagsHeader_Click(object sender, MouseButtonEventArgs e)
     {
+        TagsExpander.IsExpanded = true; // filtering a collapsed list would show nothing
         TagsHeader.Visibility = Visibility.Collapsed;
         TagSearchBorder.Visibility = Visibility.Visible;
-        TagSearchBox.Focus();
+        // After the click is done: focusing now would lose to the toggle button the mouse went down on.
+        Dispatcher.BeginInvoke(() => TagSearchBox.Focus(), System.Windows.Threading.DispatcherPriority.Input);
         e.Handled = true;
     }
 

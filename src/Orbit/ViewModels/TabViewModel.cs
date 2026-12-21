@@ -588,8 +588,12 @@ public sealed class TabViewModel : ObservableObject, IDisposable
 
     private static (List<ItemViewModel>, string?) EverythingSearch(string query, CancellationToken ct)
     {
-        if (App.Everything == null || !EverythingClient.IsRunning)
-            throw new InvalidOperationException("Search needs Everything (voidtools) running. Start Everything and try again.");
+        if (App.Everything == null)
+            throw new InvalidOperationException("Search couldn't connect to Everything. Restart Orbit and try again.");
+        if (!EverythingClient.EnsureRunning(TimeSpan.FromSeconds(5)))
+            throw new InvalidOperationException(EverythingClient.FindExe() == null
+                ? "Search needs Everything (voidtools.com), which isn't installed. Install it and try again."
+                : "Everything didn't start. Start it and try again.");
         const int max = 2000;
         var r = App.Everything.SearchAsync(query, max, ct).GetAwaiter().GetResult();
         var list = new List<ItemViewModel>(r.Items.Count);

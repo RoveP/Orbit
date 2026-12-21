@@ -175,7 +175,8 @@ async Task<int> Search(Args a)
 {
     var q = string.Join(" ", a.Positional);
     if (q.Length == 0) throw new ArgumentException("Give a search query.");
-    if (!EverythingClient.IsRunning) throw new InvalidOperationException("Everything is not running.");
+    if (!EverythingClient.EnsureRunning(TimeSpan.FromSeconds(5)))
+        throw new InvalidOperationException(EverythingClient.FindExe() == null ? "Everything (voidtools.com) is not installed." : "Everything is not running and didn't start.");
     using var ev = new EverythingClient();
     var r = await ev.SearchAsync(q, a.Limit);
     if (a.Json) Print(new { Total = r.TotalCount, Items = r.Items.Select(i => new { Path = i.FullPath, Type = i.IsDirectory ? "folder" : "file", Size = i.IsDirectory ? (long?)null : i.Size, i.Modified }) });

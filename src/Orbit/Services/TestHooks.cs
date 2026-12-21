@@ -69,6 +69,30 @@ internal static class TestHooks
                     if (lv.Items.Cast<ViewModels.ItemViewModel>().FirstOrDefault(i => i.Name == name) is { } it) lv.SelectedItems.Add(it);
                 await Task.Delay(300);
             }
+            if (Environment.GetEnvironmentVariable("ORBIT_SHOT_TAGFILTER") is { Length: > 0 } tagFilter)
+            {
+                // Click the "Tags" header the way the mouse does (it sits inside the section's toggle button), then type.
+                var header = (TextBlock)win.FindName("TagsHeader");
+                header.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount, System.Windows.Input.MouseButton.Left)
+                    { RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent });
+                await Task.Delay(300);
+                ((TextBox)win.FindName("TagSearchBox")).Text = tagFilter;
+                await Task.Delay(300);
+            }
+            if (Environment.GetEnvironmentVariable("ORBIT_SHOT_SIDEBAREND") == "1")
+            {
+                ((ScrollViewer)win.FindName("Sidebar")).ScrollToEnd();
+                await Task.Delay(300);
+            }
+            if (Environment.GetEnvironmentVariable("ORBIT_SHOT_SEARCH") is { Length: > 0 } search)
+            {
+                // Type into the visible search box, so the screenshot shows the typed text (and the results).
+                var box = FindAll<TextBox>(win).First(t => t.Name == "SearchBox" && t.IsVisible);
+                box.Focus();
+                box.Text = search;
+                box.CaretIndex = search.Length;
+                await Task.Delay(1500);
+            }
             if (Environment.GetEnvironmentVariable("ORBIT_SHOT_PREVIEW") == "1")
             {
                 if (!win.IsPreviewVisible) win.TogglePreview();
@@ -423,6 +447,22 @@ internal static class TestHooks
                 Check("palette lists tags", a.OpenPalette.Match("show tag work").Any(c => c.Name == "Show tag: Work"));
                 a.OpenPalette.Close();
                 await Task.Delay(200);
+
+                // 18b. Clicking "Tags" in the sidebar opens the tag filter (the header is inside the section's toggle button).
+                var tagsHeader = (TextBlock)a.FindName("TagsHeader");
+                var tagsExpander = (Expander)a.FindName("TagsExpander");
+                tagsHeader.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount, System.Windows.Input.MouseButton.Left)
+                    { RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent });
+                await Task.Delay(300);
+                var tagBox = (TextBox)a.FindName("TagSearchBox");
+                tagBox.Text = "urg";
+                await Task.Delay(200);
+                var shownTags = ((ListBox)a.FindName("TagList")).Items.Count;
+                Check($"clicking Tags opens the tag filter and it filters ({shownTags} shown)",
+                      ((Border)a.FindName("TagSearchBorder")).IsVisible && tagsExpander.IsExpanded && shownTags == 1);
+                tagBox.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(tagBox)!, Environment.TickCount, System.Windows.Input.Key.Escape)
+                    { RoutedEvent = UIElement.KeyDownEvent });
+                Check("Esc closes the tag filter", tagsHeader.IsVisible && tagBox.Text.Length == 0);
 
                 // 19. Home page.
                 paneA.Tab.Navigate(new ViewModels.StartLocation());
