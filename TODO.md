@@ -10,3 +10,5 @@
 - Investigate whether we can rewrite the entire application to work on Windows and Mac.
 - In the left menu Tags section, move the plus icon to add new tags, to below the existing tags. The "Match all/any" option should be right-aligned.
 - In the file/folder list, the displayed tags should be in the same order as in the left menu.
+- Implement Git integrations?
+- Investigate new features.
