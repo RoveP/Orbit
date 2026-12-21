@@ -675,6 +675,9 @@ internal static class TestHooks
                     { RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent });
                 await Task.Delay(300);
                 var tagBox = (TextBox)a.FindName("TagSearchBox");
+                var sideVm = (ViewModels.SidebarViewModel)a.DataContext;
+                var tagsAttr = sideVm.AttributeRows.First(r => r.Name == "Tags");
+                if (tagsAttr.IsExpanded) sideVm.ToggleAttribute(tagsAttr); // folded: the filter must still show Urgent
                 tagBox.Text = "urg";
                 await Task.Delay(200);
                 var shownTags = ((ListBox)a.FindName("TagList")).Items.Count;
@@ -683,6 +686,23 @@ internal static class TestHooks
                 tagBox.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(tagBox)!, Environment.TickCount, System.Windows.Input.Key.Escape)
                     { RoutedEvent = UIElement.KeyDownEvent });
                 Check("Esc closes the tag filter", tagsHeader.IsVisible && tagBox.Text.Length == 0);
+                Check("a folded attribute folds again after filtering", !sideVm.TagRows.Any(r => r.Tag.AttributeId == tagsAttr.Id));
+                sideVm.ToggleAttribute(tagsAttr);
+
+                // 18b. Pinning an attribute selection to Quick access.
+                {
+                    var side = (ViewModels.SidebarViewModel)a.DataContext;
+                    var red = App.Tags.FindTag("Urgent")!; var wk = App.Tags.FindTag("Work")!;
+                    var view = new ViewModels.TagLocation([wk.Id, red.Id], Core.TagMatch.All, []);
+                    a.TogglePin(view);
+                    var entry = side.QuickAccess.FirstOrDefault(n => n.Target is ViewModels.TagLocation);
+                    Check($"pinned selection shows in Quick access ({entry?.Name})", entry != null && entry.HasTagIcon && entry.Name.Contains("Urgent") && entry.Name.Contains("Work"));
+                    paneA.Tab.Navigate(new ViewModels.TagLocation([red.Id, wk.Id], Core.TagMatch.All, []));
+                    await Task.Delay(800);
+                    Check("its tab highlights the pin", ((ListBox)a.FindName("QuickList")).SelectedItem == entry);
+                    a.TogglePin(view);
+                    Check("unpinning removes it", !side.QuickAccess.Any(n => n.Target is ViewModels.TagLocation));
+                }
 
                 // 19. Home page.
                 paneA.Tab.Navigate(new ViewModels.StartLocation());

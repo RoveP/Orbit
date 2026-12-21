@@ -382,6 +382,7 @@ public partial class MainWindow : Window
             (n.Target is HomeLocation && tab?.Current is HomeLocation) ||
             (n.Target is StartLocation && tab?.Current is StartLocation) ||
             (n.Target is RecycleBinLocation && tab?.Current is RecycleBinLocation) ||
+            (n.Target is TagLocation pin && tab?.Current is TagLocation cur && pin.Normalized().Equals(cur.Normalized())) ||
             (n.Path != null && folder != null && n.Path.TrimEnd('\\').Equals(folder, StringComparison.OrdinalIgnoreCase)));
         DriveList.SelectedItem = QuickList.SelectedItem == null
             ? _sidebar.Drives.FirstOrDefault(n => n.Path != null && folder != null && n.Path.TrimEnd('\\').Equals(folder, StringComparison.OrdinalIgnoreCase))
@@ -522,7 +523,7 @@ public partial class MainWindow : Window
 
     private void Nav_ContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
-        if (ItemsControl.ContainerFromElement(QuickList, e.OriginalSource as DependencyObject) is not ListBoxItem { Content: NavEntry n } || n.Path == null)
+        if (ItemsControl.ContainerFromElement(QuickList, e.OriginalSource as DependencyObject) is not ListBoxItem { Content: NavEntry n } || (n.Path == null && !n.IsPinned))
         {
             e.Handled = true;
             return;
@@ -530,13 +531,14 @@ public partial class MainWindow : Window
         var m = new ContextMenu();
         void Add(string h, Action a) { var mi = new MenuItem { Header = h }; mi.Click += (_, _) => a(); m.Items.Add(mi); }
         Add("Open in new tab", () => ActivePane.Vm?.AddTab(n.Target));
-        Add("Open in new window", () => App.OpenWindow(n.Path));
+        Add("Open in new window", () => { if (n.Path != null) App.OpenWindow(n.Path); else App.OpenWindow(null).ShowLocation(n.Target); });
         if (n.IsPinned)
         {
+            var key = NavEntry.PinKey(n.Target);
             m.Items.Add(new Separator());
-            Add("Move up", () => MovePin(n.Path, -1));
-            Add("Move down", () => MovePin(n.Path, +1));
-            Add("Unpin from Quick access", () => TogglePin(n.Path));
+            Add("Move up", () => MovePin(key, -1));
+            Add("Move down", () => MovePin(key, +1));
+            Add("Unpin from Quick access", () => TogglePin(key));
         }
         QuickList.ContextMenu = m;
     }
@@ -556,6 +558,11 @@ public partial class MainWindow : Window
             await PaneView.DoDrop(this, e, p);
         }
     }
+
+    public bool IsPinned(Location l) => App.Settings.Pinned.Any(p => p.Equals(NavEntry.PinKey(l), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Pins or unpins a folder or an attribute selection.</summary>
+    public void TogglePin(Location l) => TogglePin(NavEntry.PinKey(l));
 
     public void TogglePin(string path)
     {
@@ -677,6 +684,8 @@ public partial class MainWindow : Window
     private void TagSearch_TextChanged(object sender, TextChangedEventArgs e)
     {
         var text = TagSearchBox.Text.Trim();
+        if ((_sidebar.TagFilter.Length > 0) != (text.Length > 0)) { _sidebar.TagFilter = text; _sidebar.LoadTags(); }
+        _sidebar.TagFilter = text;
         var view = CollectionViewSource.GetDefaultView(TagList.ItemsSource);
         bool Has(string s) => s.Contains(text, StringComparison.CurrentCultureIgnoreCase);
         // An attribute shows when its name or one of its values matches; a value when it or its attribute's name does.
@@ -767,6 +776,7 @@ public partial class MainWindow : Window
         var m = new ContextMenu();
         AddItem(m, "Open in new tab", "\uEC6C", () => ActivePane.Vm?.AddTab(new TagLocation([t.Id], TagMatch.All, [])));
         AddItem(m, "Open in new window", "\uE8A7", () => App.OpenWindow(null).ShowTag(t.Id));
+        AddPinItem(m, t);
         AddItem(m, "Hide items with this value", "\uE8D8", () => ExcludeTag(t)).ToolTip = "Alt+click";
         m.Items.Add(new Separator());
         AddItem(m, "Edit name and color…", "\uE70F", () => { if (TagDialog.Edit(this, t.Tag)) AppEvents.RaiseTagsChanged(); });
@@ -843,6 +853,7 @@ public partial class MainWindow : Window
     {
         var m = new ContextMenu();
         AddItem(m, "Open in new tab", "\uEC6C", () => ActivePane.Vm?.AddTab(LocationOf(a)));
+        AddPinItem(m, a);
         AddItem(m, a.IsExpanded ? "Hide values" : "Show values", a.IsExpanded ? "\uE70E" : "\uE70D", () => _sidebar.ToggleAttribute(a));
         m.Items.Add(new Separator());
         AddItem(m, "New value…", "\uE710", () => { if (TagDialog.CreateNew(this, attributeId: a.Id) != null) AppEvents.RaiseTagsChanged(); });
@@ -866,6 +877,16 @@ public partial class MainWindow : Window
     public void NavigateActive(Location loc) => ActiveTab?.Navigate(loc);
 
     public void ShowTag(long id) => ActiveTab?.Navigate(new TagLocation([id], TagMatch.All, []));
+    public void ShowLocation(Location l) => ActiveTab?.Navigate(l);
+
+    /// <summary>"Pin to Quick access" for a sidebar row: the whole selection when the row is part of it, else just the row.</summary>
+    private void AddPinItem(ContextMenu m, object row)
+    {
+        var loc = TagList.SelectedItems.Contains(row) && TagList.SelectedItems.Count > 1 ? SelectedLocation([]) : LocationOf(row);
+        var pinned = IsPinned(loc);
+        var what = TagList.SelectedItems.Contains(row) && TagList.SelectedItems.Count > 1 ? "selection" : "";
+        AddItem(m, pinned ? $"Unpin {what} from Quick access".Replace("  ", " ") : $"Pin {what} to Quick access".Replace("  ", " "), pinned ? "\uE77A" : "\uE718", () => TogglePin(loc));
+    }
 
     /// <summary>What a drop on a sidebar row would do.</summary>
     private enum TagDrop { None, ReorderTag, ReorderAttribute, MoveIntoAttribute, TagFiles }
@@ -1052,7 +1073,9 @@ public partial class MainWindow : Window
         yield return new("This PC", "\uE7F8", () => ActiveTab?.Navigate(new HomeLocation()), null, G);
         yield return new("Recycle Bin", "\uE74D", () => ActiveTab?.Navigate(new RecycleBinLocation()), null, G);
         foreach (var n in _sidebar.QuickAccess.Concat(_sidebar.CloudFolders).Concat(_sidebar.Drives))
-            if (n.Target is FolderLocation fl) yield return new("Go to " + n.Name, n.Glyph, () => ActiveTab?.Navigate(fl), null, G);
+            if (n.Target is FolderLocation or TagLocation) { var target = n.Target; yield return new("Go to " + n.Name, n.Glyph, () => ActiveTab?.Navigate(target), null, G); }
+        if (ActiveTab?.Current is TagLocation { IsEmpty: false } or FolderLocation && ActiveTab.Current is { } here)
+            yield return new(IsPinned(here) ? "Unpin this view from Quick access" : "Pin this view to Quick access", "\uE718", () => TogglePin(here), null, G);
     }
 
     private void ShowShortcuts() => MessageBox.Show(this, """

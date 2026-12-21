@@ -39,6 +39,8 @@
                             <StackPanel Orientation="Horizontal">
                                 <Grid Width="20" Height="20">
                                     <Image Source="{Binding Image}" Width="18" Height="18" RenderOptions.BitmapScalingMode="HighQuality" />
+                                    <v:TagGlyph Icon="{Binding TagIcon}" Fill="{Binding TagBrush}" Width="15" Height="15"
+                                                    Visibility="{Binding HasTagIcon, Converter={StaticResource Vis}}" />
                                     <TextBlock Style="{StaticResource Glyph}" Text="{Binding Glyph}" FontSize="15" HorizontalAlignment="Center" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
                                                Visibility="{Binding ShowGlyph, Converter={StaticResource Vis}}" />
                                 </Grid>

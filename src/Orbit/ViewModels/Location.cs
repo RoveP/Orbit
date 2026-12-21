@@ -55,6 +55,10 @@ public sealed record FolderLocation(string Path) : Location
 public sealed record TagLocation(long[] Include, TagMatch Match, long[] Exclude, long[]? Attributes = null) : Location
 {
     public long[] AnyOf => Attributes ?? [];
+
+    /// <summary>The same view with its ids in order, so two selections of the same values compare equal.</summary>
+    public TagLocation Normalized() => new(Include.Distinct().Order().ToArray(), Match, Exclude.Distinct().Order().ToArray(),
+        AnyOf.Length > 0 ? AnyOf.Distinct().Order().ToArray() : null);
     public bool IsEmpty => Include.Length == 0 && Exclude.Length == 0 && AnyOf.Length == 0;
 
     /// <summary>For <see cref="Orbit.Core.TagStore.QueryGroups"/>: one group per value, and one per attribute with all its values.</summary>

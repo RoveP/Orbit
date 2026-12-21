@@ -72,6 +72,19 @@ public sealed record NavEntry(string Name, string Glyph, Location Target, bool I
 
     public string? Path => (Target as FolderLocation)?.Path;
 
+    /// <summary>For a pinned attribute selection: the icon and color to show (the first attribute's icon, or the first value's).</summary>
+    public string? TagIcon { get; init; }
+    public System.Windows.Media.Brush? TagBrush { get; init; }
+    public bool HasTagIcon => TagIcon != null;
+
+    /// <summary>How the pin is stored in <see cref="AppSettings.Pinned"/>: a folder path, or a "tags:" view.</summary>
+    public static string PinKey(Location l) => l switch
+    {
+        FolderLocation f => f.Path,
+        TagLocation t => t.Normalized().Serialize(),
+        _ => l.Serialize(),
+    };
+
     /// <summary>What to ask Windows for the colored icon: a folder path, or a shell location like "::{CLSID}".</summary>
     public string? IconSource { get; init; }
 
@@ -103,7 +116,7 @@ public sealed record NavEntry(string Name, string Glyph, Location Target, bool I
     public bool HasImage => Image != null;
 
     /// <summary>The plain glyph, only when Windows has no icon for this place (not while it's loading).</summary>
-    public bool ShowGlyph => Image == null && _loaded;
+    public bool ShowGlyph => Image == null && _loaded && TagIcon == null;
 }
 
 /// <summary>Left sidebar of a window: quick access, drives, and the tag list.</summary>
@@ -161,6 +174,7 @@ public sealed class SidebarViewModel : ObservableObject, IDisposable
         foreach (var r in Cloud.Roots) CloudFolders.Add(new NavEntry(r.Name, "\uE753", new FolderLocation(r.Path)));
         LoadTags();
         AppEvents.TagsChanged += LoadTags;
+        AppEvents.TagsChanged += LoadQuickAccess;
         AppEvents.PinnedChanged += LoadQuickAccess;
     }
 
@@ -171,8 +185,31 @@ public sealed class SidebarViewModel : ObservableObject, IDisposable
         QuickAccess.Add(new NavEntry("This PC", "\uE7F8", new HomeLocation()) { IconSource = "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}" });
         QuickAccess.Add(new NavEntry(Environment.UserName, "\uE77B", new FolderLocation(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))));
         foreach (var p in App.Settings.Pinned)
+        {
+            if (p.StartsWith("tags:") && Location.Parse(p) is TagLocation t)
+            {
+                if (PinnedView(t) is { } entry) QuickAccess.Add(entry);
+                continue;
+            }
             QuickAccess.Add(new NavEntry(System.IO.Path.GetFileName(p.TrimEnd('\\')) is { Length: > 0 } n ? n : p, GlyphFor(p), new FolderLocation(p), true));
+        }
         QuickAccess.Add(new NavEntry("Recycle Bin", "\uE74D", new RecycleBinLocation()) { IconSource = "::{645FF040-5081-101B-9F08-00AA002F954E}" });
+    }
+
+    /// <summary>A pinned attribute selection, named like its tab ("Squad: Red + Black"). Null when all its values are gone.</summary>
+    private static NavEntry? PinnedView(TagLocation t)
+    {
+        var view = new TagLocation(t.Include.Where(id => App.Tags.GetTag(id) != null).ToArray(), t.Match,
+            t.Exclude.Where(id => App.Tags.GetTag(id) != null).ToArray(),
+            t.AnyOf.Where(id => App.Tags.GetAttribute(id) != null).ToArray() is { Length: > 0 } a ? a : null);
+        if (view.Include.Length == 0 && view.AnyOf.Length == 0) return null;
+        var attr = view.AnyOf.Select(App.Tags.GetAttribute).OfType<Orbit.Core.TagAttribute>().FirstOrDefault();
+        var value = Services.TagSort.Sorted(view.Include.Select(App.Tags.GetTag).OfType<Orbit.Core.Tag>(), x => x.Id, x => x.Name).FirstOrDefault();
+        return new NavEntry(TabViewModel.TagTitle(view), "\uE8EC", t, true)
+        {
+            TagIcon = attr?.Icon ?? value?.Icon,
+            TagBrush = attr != null ? TagBrushes.AttributeIcon : TagBrushes.For(value!.Color),
+        };
     }
 
     public static string GlyphFor(string path)
@@ -202,6 +239,9 @@ public sealed class SidebarViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>The sidebar's attribute filter: while set, folded attributes show their values too, so matches are visible.</summary>
+    public string TagFilter { get; set; } = "";
+
     public void LoadTags()
     {
         var tags = App.Tags.GetTags();
@@ -216,7 +256,7 @@ public sealed class SidebarViewModel : ObservableObject, IDisposable
             var avm = oldAttrs.GetValueOrDefault(a.Id) ?? new AttributeViewModel(a);
             avm.Update(a, values.Select(v => v.Id).ToArray());
             rows.Add(avm);
-            if (avm.IsExpanded) rows.AddRange(values.Select(v => Row(v)));
+            if (avm.IsExpanded || TagFilter.Length > 0) rows.AddRange(values.Select(v => Row(v)));
         }
 
         TagViewModel Row(Tag t)
@@ -275,5 +315,6 @@ public sealed class SidebarViewModel : ObservableObject, IDisposable
     {
         AppEvents.TagsChanged -= LoadTags;
         AppEvents.PinnedChanged -= LoadQuickAccess;
+        AppEvents.TagsChanged -= LoadQuickAccess;
     }
 }

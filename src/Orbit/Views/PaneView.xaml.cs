@@ -745,6 +745,11 @@ public partial class PaneView : UserControl
         var solo = vm.Tabs.Count == 1;
         Add(m, "New tab", "\uE710", () => vm.AddTab(tab.Current is FolderLocation f ? f : new StartLocation()), "Ctrl+T");
         Add(m, "Duplicate tab", "\uE8C8", () => vm.AddTab(tab.Current, index: index + 1));
+        if (tab.Current is FolderLocation or TagLocation { IsEmpty: false })
+        {
+            var pinned = main.IsPinned(tab.Current);
+            Add(m, pinned ? "Unpin from Quick access" : "Pin to Quick access", pinned ? "\uE77A" : "\uE718", () => main.TogglePin(tab.Current));
+        }
         Add(m, "Reopen closed tab", "\uE7A7", () => main.ReopenTab(this), "Ctrl+Shift+T").IsEnabled = main.CanReopenTab;
         m.Items.Add(new Separator());
         if (main.IsDualPane) Add(m, "Move to other pane", "\uE89F", () => main.MoveTabToOtherPane(this, tab));
