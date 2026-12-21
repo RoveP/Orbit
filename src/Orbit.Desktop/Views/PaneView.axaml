@@ -1,0 +1,146 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Orbit.Desktop.ViewModels"
+             x:Class="Orbit.Desktop.Views.PaneView"
+             x:DataType="vm:PaneViewModel"
+             Classes.active="{Binding IsActive}">
+  <Grid RowDefinitions="34,40,Auto,*">
+
+    <!-- Tabs: click to show, middle-click or × to close, drag to reorder / to the other pane / out of the window, right-click for more. -->
+    <Border Grid.Row="0" Background="{DynamicResource OrbitChromeBrush}"
+            BorderBrush="{DynamicResource OrbitDividerBrush}" BorderThickness="0,0,0,1">
+      <Grid ColumnDefinitions="*,Auto">
+        <ScrollViewer Name="TabScroller" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+          <ItemsControl Name="TabStrip" ItemsSource="{Binding Tabs}" Margin="6,4,0,0">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="2" /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:TabViewModel">
+                <Border Classes="tab" Classes.selected="{Binding IsSelected}" ToolTip.Tip="{Binding PathText}">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="{Binding Title}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="180" />
+                    <Button Grid.Column="1" Classes="tabclose" Tag="close" ToolTip.Tip="Close tab">
+                      <Path Classes="icon" Data="{StaticResource CloseIcon}" Width="10" Height="10" StrokeThickness="1.4" />
+                    </Button>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+        <Button Name="NewTabButton" Grid.Column="1" Classes="flat" Margin="2,2,6,0" VerticalAlignment="Center" ToolTip.Tip="New tab">
+          <Path Classes="icon" Data="{StaticResource PlusIcon}" Width="14" />
+        </Button>
+      </Grid>
+    </Border>
+
+    <!-- Navigation and path bar of the selected tab -->
+    <Grid Name="NavBar" Grid.Row="1" ColumnDefinitions="Auto,*,Auto,Auto" Margin="8,0,8,0"
+          DataContext="{Binding SelectedTab}" x:DataType="vm:TabViewModel">
+      <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center" Margin="0,0,6,0">
+        <Button Classes="flat" Command="{Binding GoBackCommand}" ToolTip.Tip="Back"><Path Classes="icon" Data="{StaticResource BackIcon}" /></Button>
+        <Button Classes="flat" Command="{Binding GoForwardCommand}" ToolTip.Tip="Forward"><Path Classes="icon" Data="{StaticResource ForwardIcon}" /></Button>
+        <Button Classes="flat" Command="{Binding GoUpCommand}" ToolTip.Tip="Up"><Path Classes="icon" Data="{StaticResource UpIcon}" /></Button>
+      </StackPanel>
+      <TextBox Name="PathBox" Grid.Column="1" VerticalAlignment="Center" Text="{Binding PathText}" MinHeight="28" Padding="8,4" />
+      <Button Name="ViewButton" Grid.Column="2" Classes="flat" Margin="6,0,0,0" VerticalAlignment="Center" ToolTip.Tip="View, sort and group">
+        <StackPanel Orientation="Horizontal" Spacing="4">
+          <Path Name="ViewIcon" Classes="icon" Data="{StaticResource DetailsIcon}" />
+          <Path Classes="icon" Data="{StaticResource CaretDown}" Width="10" />
+        </StackPanel>
+      </Button>
+      <Button Grid.Column="3" Classes="flat" Command="{Binding RefreshCommand}" ToolTip.Tip="Refresh" Margin="2,0,0,0" VerticalAlignment="Center">
+        <Path Classes="icon" Data="{StaticResource RefreshIcon}" />
+      </Button>
+    </Grid>
+
+    <Border Grid.Row="2" DataContext="{Binding SelectedTab}" x:DataType="vm:TabViewModel"
+            IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" Background="#33E5484D" Padding="12,6">
+      <TextBlock Text="{Binding Error}" TextWrapping="Wrap" />
+    </Border>
+
+    <Panel Name="ListHost" Grid.Row="3">
+      <DataGrid Name="Grid" x:DataType="vm:ItemViewModel" IsReadOnly="True" SelectionMode="Extended"
+                CanUserResizeColumns="True" CanUserSortColumns="True" HeadersVisibility="Column"
+                Background="Transparent" RowHeight="28">
+        <DataGrid.Columns>
+          <DataGridTemplateColumn Header="Name" Width="2*" MinWidth="160" Tag="Name" SortMemberPath="Name">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate x:DataType="vm:ItemViewModel">
+                <StackPanel Orientation="Horizontal" Spacing="8" Margin="10,0,0,0" VerticalAlignment="Center">
+                  <Panel Width="16" Height="16">
+                    <Image Source="{Binding Icon}" IsVisible="{Binding HasIcon}" Width="16" Height="16" />
+                    <Path Classes="icon accent" Data="{StaticResource FolderIcon}" IsVisible="{Binding NoIcon}" />
+                    <Path Classes="icon" Data="{StaticResource FileIcon}" IsVisible="{Binding NoIcon}" Opacity="0.8" />
+                  </Panel>
+                  <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+          <DataGridTemplateColumn Header="Tags" Width="1.2*" MinWidth="60" Tag="Tags" SortMemberPath="TagsSort">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate x:DataType="vm:ItemViewModel">
+                <ItemsControl ItemsSource="{Binding Tags}" VerticalAlignment="Center" Margin="4,0" ClipToBounds="True">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="4" /></ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:TagChip">
+                      <Border Background="{Binding Background}" CornerRadius="9" Padding="7,1,8,1" Height="18">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                          <TextBlock Text="{Binding Icon}" Foreground="{Binding Foreground}" FontSize="10" VerticalAlignment="Center" />
+                          <TextBlock Text="{Binding Name}" Foreground="{Binding Foreground}" FontSize="11" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+          <DataGridTextColumn Header="Folder" Width="1.5*" Binding="{Binding Folder}" Tag="Location" IsVisible="False" />
+          <DataGridTextColumn Header="Date Modified" Width="150" Binding="{Binding ModifiedText}" Tag="Modified" />
+          <DataGridTextColumn Header="Size" Width="90" Binding="{Binding SizeText}" Tag="Size" />
+          <DataGridTextColumn Header="Kind" Width="110" Binding="{Binding Kind}" Tag="Type" />
+        </DataGrid.Columns>
+      </DataGrid>
+
+      <ListBox Name="IconList" SelectionMode="Multiple" Background="Transparent" IsVisible="False" Padding="8">
+        <ListBox.ItemsPanel>
+          <ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+        </ListBox.ItemsPanel>
+        <ListBox.DataTemplates>
+          <DataTemplate DataType="vm:GroupHeader">
+            <TextBlock Text="{Binding Text}" FontWeight="SemiBold" Opacity="0.75" Margin="4,10,0,2" />
+          </DataTemplate>
+          <DataTemplate DataType="vm:ItemViewModel">
+            <StackPanel Width="{DynamicResource TileWidth}" Spacing="4">
+              <Panel Width="{DynamicResource TileSize}" Height="{DynamicResource TileSize}" HorizontalAlignment="Center">
+                <Image Source="{Binding Thumbnail}" IsVisible="{Binding HasThumbnail}" Stretch="Uniform" />
+                <Viewbox IsVisible="{Binding NoThumbnail}" Margin="12">
+                  <Panel Width="16" Height="16">
+                    <Path Classes="icon accent" Data="{StaticResource FolderIcon}" IsVisible="{Binding IsDirectory}" StrokeThickness="0.8" />
+                    <Path Classes="icon" Data="{StaticResource FileIcon}" IsVisible="{Binding IsFile}" Opacity="0.8" StrokeThickness="0.8" />
+                  </Panel>
+                </Viewbox>
+              </Panel>
+              <TextBlock Text="{Binding Name}" TextAlignment="Center" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" FontSize="12" />
+              <ItemsControl ItemsSource="{Binding Tags}" HorizontalAlignment="Center">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="3" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:TagChip">
+                    <Ellipse Width="8" Height="8" Fill="{Binding Background}" ToolTip.Tip="{Binding Name}" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </DataTemplate>
+        </ListBox.DataTemplates>
+      </ListBox>
+    </Panel>
+  </Grid>
+</UserControl>

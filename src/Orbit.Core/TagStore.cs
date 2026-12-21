@@ -97,6 +97,14 @@ public sealed class TagStore : IDisposable
             ("\uEB51", "♥"), ("\uE945", "!"), ("\uE753", "☁")
         })
             Exec("UPDATE tags SET icon=@new WHERE icon=@old", ("@new", newIcon), ("@old", oldIcon));
+        // macOS: paths are stored in their short form (/tmp, not /private/tmp; see Normalize). Older builds could store
+        // the long form; rewrite those once so lookups by path find them.
+        if (OperatingSystem.IsMacOS())
+            Exec("""
+                UPDATE items SET path = substr(path, 9)
+                WHERE path LIKE '/private/var/%' OR path LIKE '/private/tmp/%' OR path LIKE '/private/etc/%'
+                   OR path IN ('/private/var', '/private/tmp', '/private/etc')
+                """);
     }
 
     public void Dispose() => _db.Dispose();
@@ -219,6 +227,7 @@ public sealed class TagStore : IDisposable
     public static string Normalize(string path)
     {
         var full = Path.GetFullPath(path);
+        if (OperatingSystem.IsMacOS()) full = NativeUnix.WithoutPrivatePrefix(full); // /private/tmp/x → /tmp/x
         var root = Path.GetPathRoot(full);
         if (full.Length <= (root?.Length ?? 0)) return full;
         // On macOS and Linux a backslash is an ordinary character in a file name, so only '/' is trimmed there.

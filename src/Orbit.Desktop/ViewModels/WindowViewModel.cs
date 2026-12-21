@@ -1,0 +1,364 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Orbit.Core;
+using Orbit.Desktop.Services;
+
+namespace Orbit.Desktop.ViewModels;
+
+/// <summary>
+/// One Orbit window: the sidebar (places, volumes, tags) and one or two panes of tabs. Sidebar clicks act on the active tab.
+/// </summary>
+public sealed partial class WindowViewModel : ObservableObject, IDisposable
+{
+    /// <summary>Recently closed tabs, for Cmd+Shift+T: where they were and in which pane.</summary>
+    private readonly Stack<(Location Loc, int Pane)> _closed = new();
+    private bool _syncingMatch;
+
+    public ObservableCollection<PlaceViewModel> Places { get; } = [];
+    public ObservableCollection<PlaceViewModel> Volumes { get; } = [];
+    public ObservableCollection<TagViewModel> Tags { get; } = [];
+    public ObservableCollection<PaneViewModel> Panes { get; } = [];
+
+    [ObservableProperty] private PaneViewModel _activePane = null!;
+    [ObservableProperty] private bool _matchAll = true;
+    [ObservableProperty] private bool _placesExpanded = App.Settings.PlacesExpanded;
+    [ObservableProperty] private bool _tagsExpanded = App.Settings.TagsExpanded;
+    [ObservableProperty] private string _title = "Orbit";
+
+    public TabViewModel? ActiveTab => ActivePane is { } p ? p.SelectedTab : null; // null only while the window is being built
+    public bool IsSplit => Panes.Count > 1;
+    public bool CanReopenTab => _closed.Count > 0;
+
+    /// <summary>The window should close (its last tab was closed or moved away).</summary>
+    public event Action? CloseRequested;
+    /// <summary>Open a new window holding this tab.</summary>
+    public event Action<TabViewModel>? TearOffRequested;
+
+    /// <summary>A new window. With no session, one pane with one tab at <paramref name="start"/> (Home if null).</summary>
+    public WindowViewModel(WindowSession? session = null, Location? start = null, TabViewModel? tab = null)
+    {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        Places.Add(new PlaceViewModel("Home", home, "home"));
+        Places.Add(new PlaceViewModel("Desktop", Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "desktop"));
+        Places.Add(new PlaceViewModel("Documents", Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "documents"));
+        Places.Add(new PlaceViewModel("Downloads", Path.Combine(home, "Downloads"), "downloads"));
+        LoadVolumes();
+        LoadTags();
+
+        if (session != null)
+            foreach (var ps in session.Panes.Take(2))
+            {
+                var tabs = ps.Tabs.Select(Location.Parse).OfType<Location>()
+                    .Where(l => l.Folder == null ? l.TagIds.All(TagCatalog.Exists) : Directory.Exists(l.Folder)).ToList();
+                if (tabs.Count == 0) continue;
+                var pane = NewPane();
+                foreach (var l in tabs) pane.AddTab(l, select: false);
+                pane.SelectedTab = pane.Tabs[Math.Clamp(ps.Selected, 0, pane.Tabs.Count - 1)];
+            }
+        if (Panes.Count == 0)
+        {
+            var pane = NewPane();
+            if (tab != null) pane.Insert(tab);
+            else pane.AddTab(start ?? Location.Home);
+        }
+        _activePane = Panes[Math.Clamp(session?.ActivePane ?? 0, 0, Panes.Count - 1)];
+        _activePane.IsActive = true;
+        Watch(_activePane);
+        TagCatalog.Changed += OnTagsChanged;
+        SyncFromActiveTab();
+    }
+
+    private PaneViewModel NewPane(int? index = null)
+    {
+        var p = new PaneViewModel();
+        Panes.Insert(index ?? Panes.Count, p);
+        OnPropertyChanged(nameof(IsSplit));
+        return p;
+    }
+
+    private void OnTagsChanged()
+    {
+        LoadTags();
+        Title = ActiveTab is { } t ? t.Title : "Orbit";
+    }
+
+    // ---------- sidebar ----------
+
+    public void LoadVolumes()
+    {
+        Volumes.Clear();
+        foreach (var v in App.Shell.GetVolumes()) Volumes.Add(new PlaceViewModel(v.Name, v.Path, v.Kind));
+    }
+
+    public void LoadTags()
+    {
+        var fresh = TagCatalog.Ordered;
+        var ids = fresh.Select(t => t.Id).ToHashSet();
+        // Update in place so selection and scroll position survive.
+        var byId = Tags.ToDictionary(t => t.Id);
+        for (var i = Tags.Count - 1; i >= 0; i--)
+            if (!ids.Contains(Tags[i].Id)) Tags.RemoveAt(i);
+        for (var i = 0; i < fresh.Count; i++)
+        {
+            if (byId.TryGetValue(fresh[i].Id, out var vm))
+            {
+                vm.Update(fresh[i]);
+                var cur = Tags.IndexOf(vm);
+                if (cur != i) Tags.Move(cur, i);
+            }
+            else Tags.Insert(i, new TagViewModel(fresh[i]));
+        }
+        SyncTagSelection();
+    }
+
+    /// <summary>A click on a sidebar tag. Plain click shows that tag; with Cmd (Ctrl on Windows) it adds or removes it.</summary>
+    public void ClickTag(TagViewModel tag, bool combine)
+    {
+        if (ActiveTab is not { } tab) return;
+        var cur = tab.Current;
+        long[] ids;
+        if (combine && cur.IsTagView)
+        {
+            ids = cur.TagIds.Contains(tag.Id) ? cur.TagIds.Where(i => i != tag.Id).ToArray() : [.. cur.TagIds, tag.Id];
+            if (ids.Length == 0) { tab.GoBack(); return; }
+        }
+        else ids = [tag.Id];
+        tab.Navigate(new Location(null, ids, MatchAll ? TagMatch.All : TagMatch.Any));
+    }
+
+    public void NavigateActive(string folder) => ActiveTab?.NavigateFolder(folder);
+
+    partial void OnMatchAllChanged(bool value)
+    {
+        // Switching All/Any re-runs the current tag view in place; it isn't a new history step.
+        if (_syncingMatch || ActiveTab is not { Current.IsTagView: true } tab) return;
+        tab.Current = tab.Current.WithMatch(value ? TagMatch.All : TagMatch.Any);
+    }
+
+    private void SyncTagSelection()
+    {
+        var loc = ActiveTab?.Current;
+        foreach (var t in Tags) t.IsSelected = loc is { IsTagView: true } && loc.TagIds.Contains(t.Id);
+    }
+
+    partial void OnPlacesExpandedChanged(bool value) => App.Settings.PlacesExpanded = value;
+    partial void OnTagsExpandedChanged(bool value) => App.Settings.TagsExpanded = value;
+
+    // ---------- active pane and tab ----------
+
+    private PaneViewModel? _watchedPane;
+    private TabViewModel? _watchedTab;
+
+    /// <summary>Follows the active pane's selected tab, to keep the title, sidebar and All/Any switch in step.</summary>
+    private void Watch(PaneViewModel pane)
+    {
+        if (_watchedPane != null) _watchedPane.PropertyChanged -= OnPaneChanged;
+        _watchedPane = pane;
+        pane.PropertyChanged += OnPaneChanged;
+    }
+
+    private void OnPaneChanged(object? s, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(PaneViewModel.SelectedTab)) SyncFromActiveTab();
+    }
+
+    private void OnTabChanged(object? s, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(TabViewModel.Current) or nameof(TabViewModel.Title)) SyncFromActiveTab();
+    }
+
+    private void SyncFromActiveTab()
+    {
+        var tab = ActiveTab;
+        if (_watchedTab != tab)
+        {
+            if (_watchedTab != null) _watchedTab.PropertyChanged -= OnTabChanged;
+            _watchedTab = tab;
+            if (tab != null) tab.PropertyChanged += OnTabChanged;
+        }
+        OnPropertyChanged(nameof(ActiveTab));
+        Title = tab?.Title ?? "Orbit";
+        if (tab is { Current.IsTagView: true })
+        {
+            _syncingMatch = true;
+            MatchAll = tab.Current.Match == TagMatch.All;
+            _syncingMatch = false;
+        }
+        SyncTagSelection();
+    }
+
+    partial void OnActivePaneChanged(PaneViewModel? oldValue, PaneViewModel newValue)
+    {
+        if (oldValue != null) oldValue.IsActive = false;
+        newValue.IsActive = true;
+        Watch(newValue);
+        SyncFromActiveTab();
+    }
+
+    public PaneViewModel? OtherPane(PaneViewModel pane) => Panes.FirstOrDefault(p => p != pane);
+
+    /// <summary>F6: the other pane becomes active.</summary>
+    public void SwitchPane()
+    {
+        if (OtherPane(ActivePane) is { } o) ActivePane = o;
+    }
+
+    // ---------- tabs ----------
+
+    /// <summary>Cmd+T: a new tab after the current one, at Home.</summary>
+    public TabViewModel NewTab(Location? loc = null, PaneViewModel? pane = null) => (pane ?? ActivePane).AddTab(loc ?? Location.Home);
+
+    public void CloseTab(TabViewModel tab)
+    {
+        var pane = PaneOf(tab);
+        if (pane == null) return;
+        Remember(tab, pane);
+        if (pane.Tabs.Count == 1 && !IsSplit) pane.AddTab(Location.Home); // never close the window: its last tab becomes a fresh Home tab
+        pane.Detach(tab);
+        tab.Dispose();
+        AfterTabLeft(pane);
+    }
+
+    /// <summary>Right-click → Close all tabs. Two panes: closes this pane. One pane: leaves a single Home tab.</summary>
+    public void CloseAllTabs(PaneViewModel pane)
+    {
+        if (!Panes.Contains(pane)) return;
+        if (IsSplit) { RemovePane(pane); return; }
+        var fresh = pane.AddTab(Location.Home);
+        CloseOtherTabs(fresh);
+    }
+
+    /// <summary>A pane that lost its last tab closes. Only a window whose last tab moved to another window closes.</summary>
+    private void AfterTabLeft(PaneViewModel pane)
+    {
+        if (pane.Tabs.Count > 0) return;
+        if (IsSplit) RemovePane(pane);
+        else CloseRequested?.Invoke();
+    }
+
+    private void Remember(TabViewModel tab, PaneViewModel pane)
+    {
+        _closed.Push((tab.Current, Panes.IndexOf(pane)));
+        OnPropertyChanged(nameof(CanReopenTab));
+    }
+
+    /// <summary>Cmd+Shift+T: reopens the last closed tab, in the pane it was in when that pane still exists.</summary>
+    public void ReopenClosedTab()
+    {
+        if (_closed.Count == 0) return;
+        var (loc, paneIndex) = _closed.Pop();
+        OnPropertyChanged(nameof(CanReopenTab));
+        var pane = paneIndex >= 0 && paneIndex < Panes.Count ? Panes[paneIndex] : ActivePane;
+        pane.AddTab(loc);
+        ActivePane = pane;
+    }
+
+    public void DuplicateTab(TabViewModel tab)
+    {
+        if (PaneOf(tab) is not { } pane) return;
+        pane.Insert(tab.Duplicate(), pane.Tabs.IndexOf(tab) + 1);
+    }
+
+    public void CloseOtherTabs(TabViewModel keep, bool onlyToTheRight = false)
+    {
+        if (PaneOf(keep) is not { } pane) return;
+        var start = onlyToTheRight ? pane.Tabs.IndexOf(keep) + 1 : 0;
+        foreach (var t in pane.Tabs.Skip(start).Where(t => t != keep).ToList())
+        {
+            Remember(t, pane);
+            pane.Detach(t);
+            t.Dispose();
+        }
+        pane.SelectedTab = keep;
+    }
+
+    public PaneViewModel? PaneOf(TabViewModel tab) => Panes.FirstOrDefault(p => p.Tabs.Contains(tab));
+
+    /// <summary>Takes a tab out of this window without closing it (it moves elsewhere).</summary>
+    public void DetachTab(TabViewModel tab)
+    {
+        if (PaneOf(tab) is not { } pane) return;
+        pane.Detach(tab);
+        AfterTabLeft(pane);
+    }
+
+    /// <summary>Moves a tab to another position, in its own pane or the other one.</summary>
+    public void MoveTab(TabViewModel tab, PaneViewModel to, int index)
+    {
+        var from = PaneOf(tab);
+        if (from == null) return;
+        if (from == to) { to.Move(tab, index); return; }
+        from.Detach(tab);
+        to.Insert(tab, index);
+        ActivePane = to;
+        if (from.Tabs.Count == 0) RemovePane(from);
+    }
+
+    /// <summary>Right-click → Move to other pane. Opens the second pane first if there is only one.</summary>
+    public void MoveTabToOtherPane(TabViewModel tab)
+    {
+        if (PaneOf(tab) is not { } from) return;
+        if (OtherPane(from) is { } other) { MoveTab(tab, other, other.Tabs.Count); return; }
+        if (from.Tabs.Count == 1) return; // nothing would be left behind
+        from.Detach(tab);
+        var pane = NewPane();
+        pane.Insert(tab);
+        ActivePane = pane;
+    }
+
+    /// <summary>Right-click → Move to new window, or a tab dragged out of the window.</summary>
+    public void MoveTabToNewWindow(TabViewModel tab)
+    {
+        if (PaneOf(tab) is not { } from) return;
+        if (!IsSplit && from.Tabs.Count == 1) return; // it already is the only thing in its window
+        from.Detach(tab);
+        if (from.Tabs.Count == 0) RemovePane(from);
+        TearOffRequested?.Invoke(tab);
+    }
+
+    // ---------- panes ----------
+
+    /// <summary>Cmd+\: two panes or one. The second pane opens where the active tab is; closing it closes its tabs.</summary>
+    public void ToggleSplit()
+    {
+        if (IsSplit) RemovePane(Panes[1]);
+        else
+        {
+            var pane = NewPane();
+            pane.AddTab(ActiveTab?.Current ?? Location.Home);
+            ActivePane = pane;
+        }
+    }
+
+    private void RemovePane(PaneViewModel pane)
+    {
+        if (!Panes.Contains(pane) || Panes.Count == 1) return;
+        foreach (var t in pane.Tabs) Remember(t, pane);
+        if (ActivePane == pane) ActivePane = OtherPane(pane)!;
+        Panes.Remove(pane);
+        pane.Dispose();
+        OnPropertyChanged(nameof(IsSplit));
+    }
+
+    // ---------- session ----------
+
+    public WindowSession ToSession(WindowSession bounds)
+    {
+        bounds.ActivePane = Panes.IndexOf(ActivePane);
+        bounds.Panes = Panes.Select(p => new PaneSession
+        {
+            Tabs = p.Tabs.Select(t => t.Current.Serialize()).ToList(),
+            Selected = p.SelectedTab is { } s ? p.Tabs.IndexOf(s) : 0,
+        }).ToList();
+        return bounds;
+    }
+
+    public void Dispose()
+    {
+        TagCatalog.Changed -= OnTagsChanged;
+        if (_watchedTab != null) _watchedTab.PropertyChanged -= OnTabChanged;
+        if (_watchedPane != null) _watchedPane.PropertyChanged -= OnPaneChanged;
+        foreach (var p in Panes) p.Dispose();
+    }
+}

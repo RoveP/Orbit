@@ -7,140 +7,146 @@ using Orbit.Desktop.Services;
 
 namespace Orbit.Desktop.ViewModels;
 
-/// <summary>What the main pane shows: a folder, or the items with a set of tags.</summary>
-public sealed record Location(string? Folder, long[] TagIds, TagMatch Match)
-{
-    public static Location ForFolder(string path) => new(path, [], TagMatch.All);
-    public bool IsTagView => Folder == null;
-}
-
-public sealed partial class MainViewModel : ObservableObject, IDisposable
+/// <summary>A tab: one location with its own back/forward history, list of items, view, sort and grouping.</summary>
+public sealed partial class TabViewModel : ObservableObject, IDisposable
 {
     private readonly Stack<Location> _back = new();
     private readonly Stack<Location> _forward = new();
-    private readonly DispatcherTimer _dbPoll;
     private readonly DispatcherTimer _fsDebounce;
     private FileSystemWatcher? _watcher;
-    private Dictionary<long, int> _tagRank = new();
     private int _loadGeneration;
+    private List<ItemViewModel> _all = [];
+    private bool _restoringView;
 
-    public ObservableCollection<PlaceViewModel> Places { get; } = [];
-    public ObservableCollection<PlaceViewModel> Volumes { get; } = [];
-    public ObservableCollection<TagViewModel> Tags { get; } = [];
-    public ObservableCollection<ItemViewModel> Items { get; } = [];
-
+    /// <summary>The items shown, sorted (and grouped). Replaced as a whole on each load.</summary>
+    [ObservableProperty] private ObservableCollection<ItemViewModel> _items = [];
     [ObservableProperty] private Location _current;
     [ObservableProperty] private string _pathText = "";
     [ObservableProperty] private string _status = "";
     [ObservableProperty] private string? _error;
-    [ObservableProperty] private bool _matchAll = true;
-    [ObservableProperty] private bool _placesExpanded = true;
-    [ObservableProperty] private bool _tagsExpanded = true;
+    [ObservableProperty] private string _title = "";
+    /// <summary>The selected tab of its pane (set by the pane).</summary>
+    [ObservableProperty] private bool _isSelected;
 
+    // ---------- view: icons or details, sort, grouping (remembered per folder) ----------
+
+    /// <summary>0 = details; otherwise the icon view with tiles this size.</summary>
+    [ObservableProperty] private int _iconSize;
+    [ObservableProperty] private SortColumn _sortColumn = SortColumn.Name;
+    [ObservableProperty] private bool _sortDescending;
+    [ObservableProperty] private SortColumn? _thenBy;
+    [ObservableProperty] private bool _thenDescending;
+    [ObservableProperty] private GroupBy _groupBy;
+
+    public bool IsIconView => IconSize > 0;
     public bool IsTagView => Current.IsTagView;
-    public bool CanGoUp => Current.Folder != null && Path.GetDirectoryName(Current.Folder.TrimEnd(Path.DirectorySeparatorChar)) != null && Current.Folder != "/";
-    /// <summary>Set by the view: the items currently selected in the list.</summary>
+    public bool CanGoUp => Current.Folder is { } f && f != "/" && Path.GetDirectoryName(f.TrimEnd(Path.DirectorySeparatorChar)) != null;
+
+    /// <summary>Set by the view: the items currently selected.</summary>
     public IReadOnlyList<ItemViewModel> Selection { get; set; } = [];
+    /// <summary>Set by the view, to reselect items after a reload.</summary>
+    public Action<IReadOnlyList<ItemViewModel>>? RestoreSelection { get; set; }
 
-    public MainViewModel()
+    public TabViewModel(Location location)
     {
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        Places.Add(new PlaceViewModel("Home", home, "home"));
-        Places.Add(new PlaceViewModel("Desktop", Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "desktop"));
-        Places.Add(new PlaceViewModel("Documents", Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "documents"));
-        Places.Add(new PlaceViewModel("Downloads", Path.Combine(home, "Downloads"), "downloads"));
-        var start = Environment.GetEnvironmentVariable("ORBIT_START") is { Length: > 0 } s && Directory.Exists(s) ? s : home;
-        _current = Location.ForFolder(start);
-        _pathText = start;
-        LoadVolumes();
-        LoadTags();
-
-        // Pick up changes made by tagx or another Orbit window, as the WPF app does.
-        App.Tags.CheckExternalChange();
-        _dbPoll = new DispatcherTimer(TimeSpan.FromSeconds(1.5), DispatcherPriority.Background, (_, _) => PollDatabase());
-        _dbPoll.Start();
+        _current = location;
+        _pathText = Describe(location);
+        _title = TitleOf(location);
         _fsDebounce = new DispatcherTimer(TimeSpan.FromMilliseconds(300), DispatcherPriority.Background, (_, _) =>
         {
             _fsDebounce!.Stop();
             _ = LoadAsync();
         });
-        Watch(start);
+        RestoreView();
+        TagCatalog.Changed += OnTagsChanged;
+        Watch(location.Folder);
+        _ = LoadAsync(clear: true);
+    }
+
+    /// <summary>A copy of this tab: same place, same history.</summary>
+    public TabViewModel Duplicate()
+    {
+        var t = new TabViewModel(Current);
+        foreach (var l in _back.Reverse()) t._back.Push(l);
+        foreach (var l in _forward.Reverse()) t._forward.Push(l);
+        t.NotifyHistory();
+        return t;
+    }
+
+    private void OnTagsChanged()
+    {
+        // A deleted tag drops out of a tag view.
+        if (Current is { IsTagView: true } loc && loc.TagIds.Any(id => !TagCatalog.Exists(id)))
+        {
+            var ids = loc.TagIds.Where(TagCatalog.Exists).ToArray();
+            Current = ids.Length > 0 ? loc.WithTags(ids) : Location.Home;
+            return;
+        }
+        Title = TitleOf(Current);
+        if (Current.IsTagView) PathText = Describe(Current);
         _ = LoadAsync();
     }
 
-    /// <summary>Reloads tags and the list when another process (tagx, another Orbit) changed the database.</summary>
-    public void PollDatabase()
-    {
-        if (!App.Tags.CheckExternalChange()) return;
-        LoadTags();
-        _ = LoadAsync();
-    }
+    public FolderView CurrentView => new(IconSize, SortColumn, SortDescending, ThenBy, ThenDescending, GroupBy);
 
-    // ---------- sidebar ----------
-
-    public void LoadVolumes()
+    private void RestoreView()
     {
-        Volumes.Clear();
-        foreach (var v in App.Shell.GetVolumes()) Volumes.Add(new PlaceViewModel(v.Name, v.Path, v.Kind));
-    }
-
-    public void LoadTags()
-    {
-        var order = TagOrder.Load(App.Tags.DbPath);
-        var fresh = App.Tags.GetTags()
-            .OrderBy(t => { var i = order.IndexOf(t.Id); return i < 0 ? int.MaxValue : i; })
-            .ThenBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase)
-            .ToList();
-        _tagRank = fresh.Select((t, i) => (t.Id, i)).ToDictionary(x => x.Id, x => x.i);
-        // Update in place so selection and scroll position survive.
-        var byId = Tags.ToDictionary(t => t.Id);
-        for (var i = Tags.Count - 1; i >= 0; i--)
-            if (!_tagRank.ContainsKey(Tags[i].Id)) Tags.RemoveAt(i);
-        for (var i = 0; i < fresh.Count; i++)
+        var v = App.Settings.ViewFor(Current);
+        _restoringView = true;
+        try
         {
-            if (byId.TryGetValue(fresh[i].Id, out var vm))
-            {
-                vm.Update(fresh[i]);
-                var cur = Tags.IndexOf(vm);
-                if (cur != i) Tags.Move(cur, i);
-            }
-            else Tags.Insert(i, new TagViewModel(fresh[i]));
+            IconSize = v.IconSize;
+            SortColumn = v.Sort; SortDescending = v.Descending;
+            ThenBy = v.ThenBy; ThenDescending = v.ThenDescending;
+            GroupBy = v.Group;
         }
-        // A deleted tag drops out of the current tag view.
-        if (Current is { IsTagView: true } loc && loc.TagIds.Any(id => !_tagRank.ContainsKey(id)))
+        finally { _restoringView = false; }
+    }
+
+    private void RememberView()
+    {
+        if (_restoringView) return;
+        App.Settings.Remember(Current, CurrentView);
+    }
+
+    partial void OnIconSizeChanged(int value) { OnPropertyChanged(nameof(IsIconView)); RememberView(); }
+
+    /// <summary>Makes this tab's view the one for every folder, and forgets the per-folder ones.</summary>
+    public void UseViewEverywhere() => App.Settings.UseEverywhere(CurrentView);
+
+    /// <summary>Click on a column header: sort by it, or flip the direction if it already is the sort.</summary>
+    public void SortBy(SortColumn col)
+    {
+        if (SortColumn == col) SortDescending = !SortDescending;
+        else
         {
-            var ids = loc.TagIds.Where(_tagRank.ContainsKey).ToArray();
-            Current = ids.Length > 0 ? loc with { TagIds = ids } : Location.ForFolder(Places[0].Path);
+            SortColumn = col;
+            SortDescending = col is SortColumn.Modified or SortColumn.Size;
+            if (ThenBy == col) ThenBy = null;
         }
-        SyncTagSelection();
+        RememberView();
+        Resort();
     }
 
-    /// <summary>A click on a sidebar tag. Plain click shows that tag; with Cmd (Ctrl on Windows) it adds or removes it.</summary>
-    public void ClickTag(TagViewModel tag, bool combine)
+    /// <summary>Second sort key (Shift+click a header). Null clears it; the same key again flips its direction.</summary>
+    public void SetThenBy(SortColumn? col)
     {
-        long[] ids;
-        if (combine && Current.IsTagView)
-        {
-            ids = Current.TagIds.Contains(tag.Id) ? Current.TagIds.Where(i => i != tag.Id).ToArray() : [.. Current.TagIds, tag.Id];
-            if (ids.Length == 0) { GoBack(); return; }
-        }
-        else ids = [tag.Id];
-        Navigate(new Location(null, ids, MatchAll ? TagMatch.All : TagMatch.Any));
+        if (col == SortColumn) col = null;
+        if (col != null && col == ThenBy) ThenDescending = !ThenDescending;
+        else { ThenBy = col; ThenDescending = col is SortColumn.Modified or SortColumn.Size; }
+        RememberView();
+        Resort();
     }
 
-    partial void OnMatchAllChanged(bool value)
+    public void SetGroupBy(GroupBy g)
     {
-        // Switching All/Any re-runs the current tag view in place; it isn't a new history step.
-        if (Current.IsTagView) Current = Current with { Match = value ? TagMatch.All : TagMatch.Any };
+        if (GroupBy == g) return;
+        GroupBy = g;
+        RememberView();
+        Resort();
     }
 
-    private void SyncTagSelection()
-    {
-        foreach (var t in Tags) t.IsSelected = Current.IsTagView && Current.TagIds.Contains(t.Id);
-    }
-
-    public IEnumerable<Tag> OrderedTags(IEnumerable<long> ids) =>
-        ids.Select(App.Tags.GetTag).OfType<Tag>().OrderBy(t => _tagRank.GetValueOrDefault(t.Id, int.MaxValue));
+    public void SetIconSize(int size) => IconSize = size;
 
     // ---------- navigation ----------
 
@@ -159,19 +165,32 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Error = null;
         OnPropertyChanged(nameof(IsTagView));
         OnPropertyChanged(nameof(CanGoUp));
-        GoBackCommand.NotifyCanExecuteChanged();
-        GoForwardCommand.NotifyCanExecuteChanged();
-        GoUpCommand.NotifyCanExecuteChanged();
-        if (value.IsTagView) MatchAll = value.Match == TagMatch.All;
-        SyncTagSelection();
+        NotifyHistory();
+        RestoreView();
         Watch(value.Folder);
         PathText = Describe(value);
+        Title = TitleOf(value);
         _ = LoadAsync(clear: true);
     }
 
-    private string Describe(Location loc) => loc.IsTagView
-        ? "Tags: " + string.Join(loc.Match == TagMatch.All ? " + " : " | ", OrderedTags(loc.TagIds).Select(t => t.Name))
+    private void NotifyHistory()
+    {
+        GoBackCommand.NotifyCanExecuteChanged();
+        GoForwardCommand.NotifyCanExecuteChanged();
+        GoUpCommand.NotifyCanExecuteChanged();
+    }
+
+    public static string Describe(Location loc) => loc.IsTagView
+        ? "Tags: " + string.Join(loc.Match == TagMatch.All ? " + " : " | ", TagCatalog.OrderedTags(loc.TagIds).Select(t => t.Name))
         : loc.Folder!;
+
+    public static string TitleOf(Location loc)
+    {
+        if (loc.IsTagView) return string.Join(loc.Match == TagMatch.All ? " + " : " | ", TagCatalog.OrderedTags(loc.TagIds).Select(t => t.Name)) is { Length: > 0 } n ? n : "Tags";
+        var f = loc.Folder!;
+        if (f == "/") return OperatingSystem.IsMacOS() ? "Macintosh HD" : "/";
+        return Path.GetFileName(f.TrimEnd(Path.DirectorySeparatorChar)) is { Length: > 0 } name ? name : f;
+    }
 
     private bool CanGoBack() => _back.Count > 0;
     private bool CanGoForward() => _forward.Count > 0;
@@ -202,7 +221,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    public void Refresh() { LoadVolumes(); LoadTags(); _ = LoadAsync(); }
+    public void Refresh() => _ = LoadAsync();
 
     /// <summary>Enter in the path bar. Accepts ~, relative paths (from the current folder) and file paths (opens the folder it's in).</summary>
     [RelayCommand]
@@ -214,8 +233,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         string full;
         try { full = Path.GetFullPath(text, Current.Folder ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)); }
         catch { Error = $"Not a valid path: {text}"; return; }
-        if (Directory.Exists(full)) { Error = null; NavigateFolder(full); }
-        else if (File.Exists(full)) { Error = null; NavigateFolder(Path.GetDirectoryName(full)!); }
+        if (Directory.Exists(full)) { Error = null; NavigateFolder(TagStore.Normalize(full)); }
+        else if (File.Exists(full)) { Error = null; NavigateFolder(Path.GetDirectoryName(TagStore.Normalize(full))!); }
         else Error = $"Not found: {full}";
     }
 
@@ -227,7 +246,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         var loc = Current;
         var gen = ++_loadGeneration;
-        if (clear) Items.Clear();
+        if (clear) { _all = []; Items = []; }
         List<FileEntry> entries;
         var missing = 0;
         try
@@ -244,7 +263,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         catch (Exception ex)
         {
             if (gen != _loadGeneration) return;
-            Items.Clear();
+            _all = [];
+            Items = [];
             Error = ex is UnauthorizedAccessException
                 ? $"Orbit isn't allowed to read {loc.Folder}. On macOS, allow it under System Settings → Privacy & Security → Files and Folders."
                 : ex.Message;
@@ -254,24 +274,63 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (gen != _loadGeneration) return; // a newer load started meanwhile
 
         var showFolder = loc.IsTagView;
-        var rows = entries
+        _all = entries
             .Where(e => !IsHidden(e))
-            .OrderBy(e => e.IsDirectory ? 0 : 1).ThenBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase)
-            .Select(e => new ItemViewModel(e, OrderedTags(App.Tags.GetTagIds(e)).Select(TagLook.Chip).ToList(), showFolder))
+            .Select(e => new ItemViewModel(e, TagCatalog.OrderedTags(App.Tags.GetTagIds(e)).Select(TagLook.Chip).ToList(), showFolder))
             .ToList();
+        Resort();
 
-        // Replace the rows but keep the selection by path.
-        var selected = Selection.Select(s => s.FullPath).ToHashSet(FileIdentity.PathComparer);
-        Items.Clear();
-        foreach (var r in rows) Items.Add(r);
-        RestoreSelection?.Invoke(rows.Where(r => selected.Contains(r.FullPath)).ToList());
-
-        var folders = rows.Count(r => r.IsDirectory);
-        Status = $"{rows.Count} items ({folders} folders, {rows.Count - folders} files)" + (missing > 0 ? $" · {missing} tagged items not found" : "");
+        var folders = _all.Count(r => r.IsDirectory);
+        Status = $"{_all.Count} items ({folders} folders, {_all.Count - folders} files)" + (missing > 0 ? $" · {missing} tagged items not found" : "");
     }
 
-    /// <summary>Set by the view, to reselect rows after a reload.</summary>
-    public Action<IReadOnlyList<ItemViewModel>>? RestoreSelection { get; set; }
+    /// <summary>Sorts and groups the loaded items again, keeping the selection.</summary>
+    public void Resort()
+    {
+        var selected = Selection.Select(s => s.FullPath).ToHashSet(FileIdentity.PathComparer);
+        var sorted = Sort(_all).ToList();
+        Items = new ObservableCollection<ItemViewModel>(sorted);
+        RestoreSelection?.Invoke(sorted.Where(r => selected.Contains(r.FullPath)).ToList());
+    }
+
+    private IEnumerable<ItemViewModel> Sort(IEnumerable<ItemViewModel> items)
+    {
+        IOrderedEnumerable<ItemViewModel> o;
+        if (GroupBy != GroupBy.None)
+        {
+            var keys = new Dictionary<ItemViewModel, (int Order, string Name)>();
+            foreach (var i in items) { var k = Grouping.KeyOf(i, GroupBy); keys[i] = k; i.GroupName = k.Name; }
+            o = keys.Keys.OrderBy(i => keys[i].Order).ThenBy(i => keys[i].Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(i => i.IsDirectory ? 0 : 1);
+        }
+        else
+        {
+            foreach (var i in items) i.GroupName = "";
+            o = items.OrderBy(i => i.IsDirectory ? 0 : 1);
+        }
+        o = ThenByColumn(o, SortColumn, SortDescending);
+        if (ThenBy is { } then) o = ThenByColumn(o, then, ThenDescending);
+        return o.ThenBy(i => i.Name, NaturalComparer.Instance);
+    }
+
+    private static IOrderedEnumerable<ItemViewModel> ThenByColumn(IOrderedEnumerable<ItemViewModel> o, SortColumn col, bool desc)
+    {
+        var cmp = StringComparer.CurrentCultureIgnoreCase;
+        return (col, desc) switch
+        {
+            (SortColumn.Modified, false) => o.ThenBy(i => i.Modified),
+            (SortColumn.Modified, true) => o.ThenByDescending(i => i.Modified),
+            (SortColumn.Size, false) => o.ThenBy(i => i.Size),
+            (SortColumn.Size, true) => o.ThenByDescending(i => i.Size),
+            (SortColumn.Type, false) => o.ThenBy(i => i.Kind, cmp),
+            (SortColumn.Type, true) => o.ThenByDescending(i => i.Kind, cmp),
+            (SortColumn.Tags, false) => o.ThenBy(i => i.Tags.Count == 0).ThenBy(i => i.TagsSort, cmp),
+            (SortColumn.Tags, true) => o.ThenBy(i => i.Tags.Count == 0).ThenByDescending(i => i.TagsSort, cmp),
+            (SortColumn.Location, false) => o.ThenBy(i => i.Location, cmp),
+            (SortColumn.Location, true) => o.ThenByDescending(i => i.Location, cmp),
+            (_, true) => o.ThenByDescending(i => i.Name, NaturalComparer.Instance),
+            _ => o.ThenBy(i => i.Name, NaturalComparer.Instance),
+        };
+    }
 
     private static bool IsHidden(FileEntry e) =>
         e.Name.StartsWith('.') || (e.Attributes & FileAttributes.Hidden) != 0 ||
@@ -310,7 +369,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             if (all) App.Tags.RemoveTag(items.Select(i => i.FullPath), tagId);
             else App.Tags.AddTag(items.Select(i => i.FullPath), tagId);
         });
-        AfterTagWrite();
+        TagCatalog.AfterOwnWrite();
     }
 
     public void CreateTagAndApply(string name, string color, IReadOnlyList<ItemViewModel> items)
@@ -320,14 +379,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             var tag = App.Tags.CreateTag(name, color);
             if (items.Count > 0) App.Tags.AddTag(items.Select(i => i.FullPath), tag.Id);
         });
-        AfterTagWrite();
-    }
-
-    private void AfterTagWrite()
-    {
-        App.Tags.CheckExternalChange(); // our own write: the poll shouldn't report it again
-        LoadTags();
-        _ = LoadAsync();
+        TagCatalog.AfterOwnWrite();
     }
 
     public void Rename(ItemViewModel item, string newName)
@@ -388,7 +440,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
-        _dbPoll.Stop();
+        TagCatalog.Changed -= OnTagsChanged;
+        _fsDebounce.Stop();
         _watcher?.Dispose();
+        _watcher = null;
+        _loadGeneration++;
     }
 }

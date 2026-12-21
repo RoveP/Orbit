@@ -21,6 +21,8 @@ public sealed class PromptWindow : Window
         CanResize = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
+        // A plain Window has no background in Avalonia's Fluent theme (black in dark mode): use the app's own surface color.
+        this[!BackgroundProperty] = this.GetResourceObservable("OrbitChromeBrush").ToBinding();
         _color = TagPalette.Colors[Random.Shared.Next(TagPalette.Colors.Length - 2)].Hex;
 
         _box = new TextBox { Text = text };

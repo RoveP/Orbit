@@ -1,255 +1,206 @@
+using System.Collections.Specialized;
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
-using Avalonia.Media;
 using Avalonia.VisualTree;
+using Orbit.Desktop.Services;
 using Orbit.Desktop.ViewModels;
 
 namespace Orbit.Desktop.Views;
 
 public partial class MainWindow : Window
 {
-    private MainViewModel? _vm;
+    private readonly Dictionary<PaneViewModel, PaneView> _views = new();
+    private PixelPoint _normalPos;
+    private Size _normalSize;
 
-    public MainWindow()
+    public WindowViewModel Vm { get; }
+
+    public MainWindow() : this(new WindowViewModel()) { }
+
+    public MainWindow(WindowViewModel vm)
     {
+        Vm = vm;
+        DataContext = vm;
         InitializeComponent();
         // Leave room for the window buttons that sit in our header: traffic lights on the left (macOS), caption buttons on the right (Windows).
         HeaderGrid.Margin = OperatingSystem.IsMacOS() ? new Thickness(80, 0, 12, 0) : new Thickness(12, 0, 150, 0);
         Header.PointerPressed += OnHeaderPressed;
-        PathBox.KeyDown += OnPathKeyDown;
-        PathBox.LostFocus += (_, _) => _vm?.ResetPathText();
-        Grid.SelectionChanged += (_, _) => { if (_vm != null) _vm.Selection = SelectedItems(); };
-        Grid.DoubleTapped += OnGridDoubleTapped;
-        Grid.ContextRequested += OnGridContextRequested;
-        // Tunnel: the DataGrid handles Enter itself (moves to the next row) before a bubbling handler would see it.
-        Grid.AddHandler(KeyDownEvent, OnGridKeyDown, RoutingStrategies.Tunnel);
+        SplitButton.Click += (_, _) => Vm.ToggleSplit();
+        AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
+
+        vm.Panes.CollectionChanged += OnPanesChanged;
+        vm.PropertyChanged += OnVmChanged;
+        vm.CloseRequested += Close;
+        vm.TearOffRequested += tab => App.OpenTornOffWindow(this, tab, _lastDragPoint);
+        LayoutPanes();
+
+        PositionChanged += (_, _) => RememberNormalBounds();
+        Resized += (_, _) => RememberNormalBounds();
+        Opened += (_, _) => { RememberNormalBounds(); ActivePaneView?.FocusList(); };
     }
 
-    protected override void OnDataContextChanged(EventArgs e)
+    private void RememberNormalBounds()
     {
-        base.OnDataContextChanged(e);
-        if (_vm != null) _vm.PropertyChanged -= OnVmChanged;
-        _vm = DataContext as MainViewModel;
-        if (_vm == null) return;
-        _vm.PropertyChanged += OnVmChanged;
-        _vm.RestoreSelection = rows =>
-        {
-            Grid.SelectedItems.Clear();
-            foreach (var r in rows) Grid.SelectedItems.Add(r);
-        };
+        if (WindowState != WindowState.Normal) return;
+        _normalPos = Position;
+        _normalSize = ClientSize;
     }
+
+    /// <summary>Size, position and tabs, for the session file.</summary>
+    public WindowSession ToSession() => Vm.ToSession(new WindowSession
+    {
+        X = _normalPos.X, Y = _normalPos.Y,
+        Width = _normalSize.Width > 0 ? _normalSize.Width : Width,
+        Height = _normalSize.Height > 0 ? _normalSize.Height : Height,
+        Maximized = WindowState is WindowState.Maximized or WindowState.FullScreen,
+    });
 
     protected override void OnClosed(EventArgs e)
     {
-        _vm?.Dispose();
+        Vm.Panes.CollectionChanged -= OnPanesChanged;
+        Vm.Dispose();
         base.OnClosed(e);
     }
 
+    // ---------- panes ----------
+
+    public IEnumerable<PaneView> PaneViews => Vm.Panes.Select(p => _views.TryGetValue(p, out var v) ? v : null).OfType<PaneView>();
+    public PaneView? ActivePaneView => _views.GetValueOrDefault(Vm.ActivePane);
+
+    private void OnPanesChanged(object? sender, NotifyCollectionChangedEventArgs e) => LayoutPanes();
+
     private void OnVmChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(MainViewModel.IsTagView)) Grid.Columns.First(c => (c.Header as string) == "Folder").IsVisible = _vm!.IsTagView;
+        if (e.PropertyName == nameof(WindowViewModel.ActivePane) && Vm.ActivePane is { } p && _views.TryGetValue(p, out var v)
+            && !v.IsKeyboardFocusWithin)
+            v.FocusList();
     }
 
-    private List<ItemViewModel> SelectedItems() => Grid.SelectedItems.OfType<ItemViewModel>().ToList();
+    /// <summary>One pane fills the area; two sit side by side with a splitter between them.</summary>
+    private void LayoutPanes()
+    {
+        foreach (var gone in _views.Keys.Where(k => !Vm.Panes.Contains(k)).ToList()) _views.Remove(gone);
+        PanesHost.Children.Clear();
+        PanesHost.ColumnDefinitions.Clear();
+        for (var i = 0; i < Vm.Panes.Count; i++)
+        {
+            if (i > 0)
+            {
+                PanesHost.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Pixel));
+                var splitter = new GridSplitter { Background = Avalonia.Media.Brushes.Transparent, ResizeDirection = GridResizeDirection.Columns };
+                Grid.SetColumn(splitter, PanesHost.ColumnDefinitions.Count - 1);
+                PanesHost.Children.Add(splitter);
+            }
+            var pane = Vm.Panes[i];
+            if (!_views.TryGetValue(pane, out var view))
+                _views[pane] = view = new PaneView { DataContext = pane, Window = this };
+            PanesHost.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star) { MinWidth = 260 });
+            Grid.SetColumn(view, PanesHost.ColumnDefinitions.Count - 1);
+            PanesHost.Children.Add(view);
+        }
+    }
 
-    private static bool CommandKey(KeyModifiers m) => m.HasFlag(OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control);
+    // ---------- tab drag (from a pane's tab strip) ----------
+
+    private Point _lastDragPoint;
+
+    /// <summary>A tab is being dragged over <paramref name="windowPoint"/>: move it live within its strip or into the other pane's.</summary>
+    public void DragTabOver(TabViewModel tab, Point windowPoint)
+    {
+        _lastDragPoint = windowPoint;
+        foreach (var view in PaneViews.ToList())
+        {
+            if (view.Pane is not { } pane || view.TabIndexAt(windowPoint, tab) is not { } index) continue;
+            var from = Vm.PaneOf(tab);
+            if (from == pane && pane.Tabs.IndexOf(tab) == index) return;
+            if (from != pane && from?.Tabs.Count == 1) return; // keep at least one tab behind; a lone tab moves by right-click
+            Vm.MoveTab(tab, pane, index);
+            return;
+        }
+    }
+
+    /// <summary>A dragged tab was let go. Outside the window it tears off into a new window there.</summary>
+    public void DropTab(TabViewModel tab, Point windowPoint)
+    {
+        _lastDragPoint = windowPoint;
+        var outside = windowPoint.X < 0 || windowPoint.Y < 0 || windowPoint.X > ClientSize.Width || windowPoint.Y > ClientSize.Height;
+        if (outside) Vm.MoveTabToNewWindow(tab);
+    }
 
     // ---------- header ----------
 
     private void OnHeaderPressed(object? sender, PointerPressedEventArgs e)
     {
         // Drag the window by the empty parts of the header.
-        if (e.Source is Visual v && v.FindAncestorOfType<Button>(true) == null && v.FindAncestorOfType<TextBox>(true) == null
-            && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        if (e.Source is Visual v && v.FindAncestorOfType<Button>(true) == null && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
         {
             if (e.ClickCount == 2) WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
             else BeginMoveDrag(e);
         }
     }
 
-    private void OnPathKeyDown(object? sender, KeyEventArgs e)
+    // ---------- keyboard ----------
+
+    private static bool CommandKey(KeyModifiers m) => m.HasFlag(OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control);
+
+    private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Enter) { _vm?.GoToPathTextCommand.Execute(null); Grid.Focus(); e.Handled = true; }
-        else if (e.Key == Key.Escape) { _vm?.ResetPathText(); Grid.Focus(); e.Handled = true; }
+        var cmd = CommandKey(e.KeyModifiers);
+        var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+        var pane = ActivePaneView;
+        var tab = Vm.ActiveTab;
+        var handled = true;
+        switch (e.Key)
+        {
+            case Key.T when cmd && shift: Vm.ReopenClosedTab(); break;
+            case Key.T when cmd: Vm.NewTab(); break;
+            case Key.W when cmd && !shift: if (tab != null) Vm.CloseTab(tab); break;
+            case Key.N when cmd && !shift: App.OpenNewWindow(this); break;
+            case Key.F6: Vm.SwitchPane(); break;
+            case Key.D1 when cmd: tab?.SetIconSize(tab.IconSize > 0 ? tab.IconSize : App.Settings.LastIconSize); break;
+            case Key.D2 when cmd: tab?.SetIconSize(0); break;
+            case Key.L when cmd: pane?.FocusPathBar(); break;
+            case Key.OemOpenBrackets when cmd && shift: CycleTab(-1); break;
+            case Key.OemCloseBrackets when cmd && shift: CycleTab(1); break;
+            case Key.OemOpenBrackets when cmd: tab?.GoBack(); break;
+            case Key.OemCloseBrackets when cmd: tab?.GoForward(); break;
+            case Key.R when cmd: tab?.Refresh(); break;
+            case Key.OemPlus or Key.Add when cmd: pane?.Zoom(1); break;
+            case Key.OemMinus or Key.Subtract when cmd: pane?.Zoom(-1); break;
+            // Next/previous tab: Cmd+Shift+] / [ on macOS (as Safari and Finder), Ctrl+Tab / Ctrl+Shift+Tab everywhere.
+            case Key.Tab when e.KeyModifiers.HasFlag(KeyModifiers.Control): CycleTab(shift ? -1 : 1); break;
+            default:
+                if (cmd && (e.Key is Key.OemBackslash or Key.Oem5 || e.KeySymbol == "\\")) Vm.ToggleSplit();
+                else handled = false;
+                break;
+        }
+        if (handled) e.Handled = true;
+    }
+
+    private void CycleTab(int step)
+    {
+        var p = Vm.ActivePane;
+        if (p.SelectedTab is not { } t || p.Tabs.Count < 2) return;
+        p.SelectedTab = p.Tabs[(p.Tabs.IndexOf(t) + step + p.Tabs.Count) % p.Tabs.Count];
     }
 
     // ---------- sidebar ----------
 
     private void OnPlaceTapped(object? sender, TappedEventArgs e)
     {
-        if ((sender as Control)?.DataContext is PlaceViewModel p) _vm?.NavigateFolder(p.Path);
+        if ((sender as Control)?.DataContext is PlaceViewModel p) Vm.NavigateActive(p.Path);
     }
 
     private void OnTagTapped(object? sender, TappedEventArgs e)
     {
-        if ((sender as Control)?.DataContext is TagViewModel t) _vm?.ClickTag(t, CommandKey(e.KeyModifiers));
+        if ((sender as Control)?.DataContext is TagViewModel t) Vm.ClickTag(t, CommandKey(e.KeyModifiers));
     }
 
     private async void OnNewTagClick(object? sender, RoutedEventArgs e)
     {
-        if (await PromptWindow.AskTag(this) is { } r) _vm?.CreateTagAndApply(r.Name, r.Color, []);
-    }
-
-    // ---------- file list ----------
-
-    private void OnGridDoubleTapped(object? sender, TappedEventArgs e)
-    {
-        if (e.Source is Visual v && v.FindAncestorOfType<DataGridRow>(true)?.DataContext is ItemViewModel item) _vm?.Open(item);
-    }
-
-    private void OnGridKeyDown(object? sender, KeyEventArgs e)
-    {
-        var sel = SelectedItems();
-        if (_vm == null) return;
-        if (e.Key == Key.Enter && sel.Count == 1) { _vm.Open(sel[0]); e.Handled = true; }
-        else if (e.Key == Key.Space && sel.Count > 0 && App.Shell.SupportsQuickLook) { App.Shell.QuickLook(sel.Select(s => s.FullPath).ToList()); e.Handled = true; }
-        else if ((e.Key == Key.Back && CommandKey(e.KeyModifiers) || e.Key == Key.Delete) && sel.Count > 0) { _vm.MoveToTrash(sel); e.Handled = true; }
-        else if (e.Key == Key.Up && CommandKey(e.KeyModifiers)) { _vm.GoUp(); e.Handled = true; }
-        else if (e.Key == Key.Back && e.KeyModifiers == KeyModifiers.None) { _vm.GoBack(); e.Handled = true; }
-    }
-
-    private void OnGridContextRequested(object? sender, ContextRequestedEventArgs e)
-    {
-        if (_vm == null) return;
-        var row = (e.Source as Visual)?.FindAncestorOfType<DataGridRow>(true);
-        ContextMenu menu;
-        if (row?.DataContext is ItemViewModel item)
-        {
-            // Right-click on an unselected row selects just that row, as Finder and Explorer do.
-            if (!Grid.SelectedItems.Contains(item)) { Grid.SelectedItems.Clear(); Grid.SelectedItems.Add(item); }
-            menu = BuildItemMenu(SelectedItems());
-        }
-        else
-        {
-            Grid.SelectedItems.Clear();
-            menu = BuildBackgroundMenu();
-        }
-        menu.Placement = PlacementMode.Pointer;
-        menu.Open(Grid);
-        e.Handled = true;
-    }
-
-    private ContextMenu BuildItemMenu(List<ItemViewModel> items)
-    {
-        var vm = _vm!;
-        var shell = App.Shell;
-        var first = items[0];
-        var paths = items.Select(i => i.FullPath).ToList();
-        var menu = new ContextMenu();
-        var list = menu.Items;
-
-        list.Add(Item("Open", () => { foreach (var i in items) vm.Open(i); }));
-
-        if (items.Count == 1 && first.IsFile)
-        {
-            var openWith = new MenuItem { Header = "Open With" };
-            var apps = shell.GetOpenWithApps(first.FullPath);
-            foreach (var app in apps)
-                openWith.Items.Add(Item(app.IsDefault ? $"{app.Name} (default)" : app.Name, () => shell.OpenWith(first.FullPath, app)));
-            if (apps.Count == 0) openWith.Items.Add(new MenuItem { Header = OperatingSystem.IsMacOS() ? "No apps found" : "Not available yet", IsEnabled = false });
-            list.Add(openWith);
-        }
-        list.Add(new Separator());
-
-        // Tags: a check for tags every selected item has, a dash for tags only some have.
-        var tagsMenu = new MenuItem { Header = "Tags" };
-        var itemTags = items.Select(i => App.Tags.GetTagIds(i.Entry)).ToList();
-        foreach (var t in vm.Tags)
-        {
-            var have = itemTags.Count(ids => ids.Contains(t.Id));
-            var mi = new MenuItem
-            {
-                Header = have > 0 && have < items.Count ? $"{t.Name}  (some)" : t.Name,
-                ToggleType = MenuItemToggleType.CheckBox,
-                IsChecked = have == items.Count,
-                Icon = new TextBlock { Text = t.Icon, Foreground = t.Brush, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center },
-            };
-            var id = t.Id;
-            mi.Click += (_, _) => vm.ToggleTag(items, id);
-            tagsMenu.Items.Add(mi);
-        }
-        if (vm.Tags.Count > 0) tagsMenu.Items.Add(new Separator());
-        tagsMenu.Items.Add(Item("New tag…", async () =>
-        {
-            if (await PromptWindow.AskTag(this) is { } r) vm.CreateTagAndApply(r.Name, r.Color, items);
-        }));
-        list.Add(tagsMenu);
-        list.Add(new Separator());
-
-        list.Add(Item("Rename…", async () =>
-        {
-            if (await PromptWindow.Ask(this, "Rename", $"New name for \"{first.Name}\"", first.Name, "Rename", selectStem: first.IsFile) is { } name)
-                vm.Rename(first, name);
-        }, enabled: items.Count == 1));
-        list.Add(Item(items.Count == 1 ? "Copy path" : "Copy paths", async () =>
-        {
-            if (Clipboard is { } cb) await cb.SetTextAsync(string.Join(Environment.NewLine, paths));
-        }));
-        list.Add(Item($"Show in {shell.FileManagerName}", () => shell.Reveal(first.FullPath)));
-        if (shell.SupportsQuickLook) list.Add(Item("Quick Look", () => shell.QuickLook(paths)));
-        list.Add(Item("Open in Terminal", () => shell.OpenTerminal(first.IsDirectory ? first.FullPath : Path.GetDirectoryName(first.FullPath)!)));
-        list.Add(new Separator());
-        list.Add(Item($"Move to {shell.TrashName}", () => vm.MoveToTrash(items)));
-        return menu;
-    }
-
-    private ContextMenu BuildBackgroundMenu()
-    {
-        var vm = _vm!;
-        var shell = App.Shell;
-        var folder = vm.Current.Folder;
-        var menu = new ContextMenu();
-        var list = menu.Items;
-        list.Add(Item("New folder", async () =>
-        {
-            if (await PromptWindow.Ask(this, "New folder", "Folder name", vm.FreeName("untitled folder"), "Create") is { } name)
-                Select(vm.NewFolder(name));
-        }, enabled: folder != null));
-        list.Add(Item("New file…", async () =>
-        {
-            // Any name and extension: "notes.md", "script.py", "Makefile".
-            if (await PromptWindow.Ask(this, "New file", "File name, with any extension", vm.FreeName("untitled", ".txt"), "Create", selectStem: true) is { } name)
-                Select(vm.NewFile(name));
-        }, enabled: folder != null));
-        list.Add(new Separator());
-        if (folder != null)
-        {
-            list.Add(Item("Open in Terminal", () => shell.OpenTerminal(folder)));
-            list.Add(Item($"Show in {shell.FileManagerName}", () => shell.Reveal(folder)));
-            list.Add(Item("Copy path", async () => { if (Clipboard is { } cb) await cb.SetTextAsync(folder); }));
-            list.Add(new Separator());
-        }
-        list.Add(Item("Refresh", vm.Refresh));
-        return menu;
-    }
-
-    /// <summary>Selects a just-created item once the list has reloaded.</summary>
-    private async void Select(string? path)
-    {
-        if (path == null || _vm == null) return;
-        await _vm.LoadAsync();
-        var row = _vm.Items.FirstOrDefault(i => i.FullPath == path);
-        if (row == null) return;
-        Grid.SelectedItems.Clear();
-        Grid.SelectedItems.Add(row);
-        Grid.ScrollIntoView(row, null);
-    }
-
-    private static MenuItem Item(string header, Action action, bool enabled = true)
-    {
-        var mi = new MenuItem { Header = header, IsEnabled = enabled };
-        mi.Click += (_, _) => action();
-        return mi;
-    }
-
-    private static MenuItem Item(string header, Func<Task> action, bool enabled = true)
-    {
-        var mi = new MenuItem { Header = header, IsEnabled = enabled };
-        mi.Click += async (_, _) => await action();
-        return mi;
+        if (await PromptWindow.AskTag(this) is { } r && Vm.ActiveTab is { } tab) tab.CreateTagAndApply(r.Name, r.Color, []);
     }
 }

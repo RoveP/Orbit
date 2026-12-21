@@ -50,10 +50,11 @@ internal static class NativeUnix
     }
 
     /// <summary>
-    /// fsgetpath returns real paths, so a file under /var, /tmp or /etc comes back as /private/var/... . Those three are
-    /// system links everyone types without /private, and paths in the tag database are stored as typed, so map them back.
+    /// macOS: /var, /tmp and /etc are links to /private/var, /private/tmp and /private/etc. fsgetpath returns the real
+    /// /private/... form, while people type the short one. Orbit always stores and compares the short form, so both
+    /// spellings name the same item. Used by <see cref="MacPathFromId"/> and by TagStore.Normalize.
     /// </summary>
-    private static string WithoutPrivatePrefix(string path)
+    internal static string WithoutPrivatePrefix(string path)
     {
         foreach (var dir in new[] { "/var", "/tmp", "/etc" })
             if (path.StartsWith("/private" + dir + "/", StringComparison.Ordinal) || path == "/private" + dir)

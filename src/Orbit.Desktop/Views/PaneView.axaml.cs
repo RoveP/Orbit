@@ -1,0 +1,670 @@
+using System.Collections;
+using System.ComponentModel;
+using Avalonia;
+using Avalonia.Collections;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Orbit.Desktop.Services;
+using Orbit.Desktop.ViewModels;
+using Location = Orbit.Desktop.ViewModels.Location;
+
+namespace Orbit.Desktop.Views;
+
+/// <summary>One pane: its tab strip, the selected tab's path bar, and the details list or icon view.</summary>
+public partial class PaneView : UserControl
+{
+    /// <summary>Icon view tile sizes, smallest to largest. Cmd+mouse wheel steps through them (and below the first, to details).</summary>
+    public static readonly int[] IconSizes = [48, 64, 80, 112, 160, 224];
+
+    private PaneViewModel? _pane;
+    private TabViewModel? _tab;
+    private KeyModifiers _headerModifiers;
+
+    public PaneView()
+    {
+        InitializeComponent();
+
+        // Any click or focus inside the pane makes it the active one.
+        AddHandler(PointerPressedEvent, (_, _) => Activate(), RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(GotFocusEvent, (_, _) => Activate(), RoutingStrategies.Bubble, handledEventsToo: true);
+
+        // Tab strip
+        TabStrip.AddHandler(PointerPressedEvent, OnTabPressed, RoutingStrategies.Bubble);
+        TabStrip.AddHandler(PointerMovedEvent, OnTabMoved, RoutingStrategies.Bubble);
+        TabStrip.AddHandler(PointerReleasedEvent, OnTabReleased, RoutingStrategies.Bubble);
+        TabStrip.AddHandler(PointerCaptureLostEvent, (_, _) => EndTabDrag(), RoutingStrategies.Bubble);
+        TabStrip.AddHandler(Button.ClickEvent, OnTabCloseClick);
+        TabStrip.ContextRequested += OnTabContextRequested;
+        NewTabButton.Click += (_, _) => { if (Window?.Vm is { } w) { w.ActivePane = _pane!; w.NewTab(); FocusList(); } };
+
+        // Path bar and view menu
+        PathBox.KeyDown += OnPathKeyDown;
+        PathBox.LostFocus += (_, _) => _tab?.ResetPathText();
+        ViewButton.Click += (_, _) => ShowViewMenu();
+
+        // Details list
+        Grid.SelectionChanged += (_, _) => SyncSelection();
+        Grid.DoubleTapped += OnDoubleTapped;
+        Grid.ContextRequested += OnListContextRequested;
+        Grid.Sorting += OnGridSorting;
+        Grid.LoadingRow += (_, e) => (e.Row.DataContext as ItemViewModel)?.EnsureIcon();
+        // The header click arrives as a release; note Shift before the grid sorts.
+        Grid.AddHandler(PointerReleasedEvent, (_, e) => _headerModifiers = e.KeyModifiers, RoutingStrategies.Tunnel, handledEventsToo: true);
+        // Tunnel: the DataGrid handles Enter itself (moves to the next row) before a bubbling handler would see it.
+        Grid.AddHandler(KeyDownEvent, OnListKeyDown, RoutingStrategies.Tunnel);
+
+        // Icon view
+        IconList.SelectionChanged += (_, _) => SyncSelection();
+        IconList.DoubleTapped += OnDoubleTapped;
+        IconList.ContextRequested += OnListContextRequested;
+        IconList.AddHandler(KeyDownEvent, OnListKeyDown, RoutingStrategies.Tunnel);
+        IconList.ContainerPrepared += OnIconContainerPrepared;
+
+        // Cmd+mouse wheel: bigger or smaller icons, down to the details list.
+        ListHost.AddHandler(PointerWheelChangedEvent, OnWheel, RoutingStrategies.Tunnel);
+    }
+
+    /// <summary>The window this pane is in (set by the window).</summary>
+    public MainWindow? Window { get; set; }
+    public PaneViewModel? Pane => _pane;
+    public TabViewModel? Tab => _tab;
+
+    private void Activate()
+    {
+        if (Window?.Vm is { } w && _pane != null && w.ActivePane != _pane) w.ActivePane = _pane;
+    }
+
+    private static bool CommandKey(KeyModifiers m) => m.HasFlag(OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control);
+
+    // ---------- following the pane's selected tab ----------
+
+    protected override void OnDataContextChanged(EventArgs e)
+    {
+        base.OnDataContextChanged(e);
+        if (_pane != null) _pane.PropertyChanged -= OnPaneChanged;
+        _pane = DataContext as PaneViewModel;
+        if (_pane != null) _pane.PropertyChanged += OnPaneChanged;
+        SetTab(_pane?.SelectedTab);
+    }
+
+    private void OnPaneChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(PaneViewModel.SelectedTab)) SetTab(_pane?.SelectedTab);
+    }
+
+    private void SetTab(TabViewModel? tab)
+    {
+        if (_tab == tab) return;
+        if (_tab != null)
+        {
+            _tab.PropertyChanged -= OnTabChanged;
+            _tab.RestoreSelection = null;
+        }
+        _tab = tab;
+        if (tab != null)
+        {
+            tab.PropertyChanged += OnTabChanged;
+            tab.RestoreSelection = Reselect;
+        }
+        ApplyViewMode();
+        ShowItems();
+        UpdateColumns();
+        if (tab != null) Dispatcher.UIThread.Post(() => TabStrip.ContainerFromItem(tab)?.BringIntoView());
+    }
+
+    private void OnTabChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            case nameof(TabViewModel.Items):
+                ShowItems();
+                break;
+            case nameof(TabViewModel.IconSize):
+                ApplyViewMode();
+                ShowItems();
+                break;
+            case nameof(TabViewModel.IsTagView):
+            case nameof(TabViewModel.SortColumn):
+            case nameof(TabViewModel.SortDescending):
+            case nameof(TabViewModel.ThenBy):
+            case nameof(TabViewModel.ThenDescending):
+                UpdateColumns();
+                break;
+        }
+    }
+
+    private bool IsIconView => _tab?.IsIconView == true;
+
+    private void ApplyViewMode()
+    {
+        var size = _tab?.IconSize ?? 0;
+        var hadFocus = Grid.IsKeyboardFocusWithin || IconList.IsKeyboardFocusWithin;
+        var sel = _tab?.Selection ?? [];
+        Grid.IsVisible = size == 0;
+        IconList.IsVisible = size > 0;
+        if (size > 0)
+        {
+            IconList.Resources["TileSize"] = (double)size;
+            IconList.Resources["TileWidth"] = (double)Math.Max(size, 84) + 8;
+        }
+        ViewIcon.Data = Application.Current!.Styles.TryGetResource(size == 0 ? "DetailsIcon" : "IconsIcon", null, out var g) ? g as Geometry : null;
+        if (hadFocus) Dispatcher.UIThread.Post(FocusList, DispatcherPriority.Input);
+        if (sel.Count > 0) Dispatcher.UIThread.Post(() => Reselect(sel));
+    }
+
+    /// <summary>Puts the tab's items in the visible list: grouped in the details list, with headings in the icon view.</summary>
+    private void ShowItems()
+    {
+        var items = _tab?.Items;
+        var grouped = _tab is { GroupBy: not GroupBy.None };
+        if (IsIconView)
+        {
+            Grid.ItemsSource = null;
+            if (items == null) { IconList.ItemsSource = null; return; }
+            if (!grouped) IconList.ItemsSource = items;
+            else
+            {
+                var list = new List<object>();
+                foreach (var g in items.GroupBy(i => i.GroupName))
+                {
+                    var members = g.ToList();
+                    list.Add(new GroupHeader(g.Key, members.Count));
+                    list.AddRange(members);
+                }
+                IconList.ItemsSource = list;
+            }
+        }
+        else
+        {
+            IconList.ItemsSource = null;
+            if (items == null) { Grid.ItemsSource = null; return; }
+            if (!grouped) Grid.ItemsSource = items;
+            else
+            {
+                var view = new DataGridCollectionView(items);
+                view.GroupDescriptions.Add(new DataGridPathGroupDescription(nameof(ItemViewModel.GroupName)));
+                Grid.ItemsSource = view;
+            }
+        }
+    }
+
+    private void OnIconContainerPrepared(object? sender, ContainerPreparedEventArgs e)
+    {
+        if (e.Container is not ListBoxItem li) return;
+        if (li.DataContext is GroupHeader)
+        {
+            li.Classes.Add("header");
+            // A heading takes a whole row of the wrap panel.
+            li.Width = Math.Max(100, IconList.Bounds.Width - 24);
+        }
+        else
+        {
+            li.Classes.Remove("header");
+            li.ClearValue(WidthProperty);
+            if (li.DataContext is ItemViewModel item && _tab != null) item.EnsureThumbnail(_tab.IconSize);
+        }
+    }
+
+    /// <summary>Sort arrows in the column headers, and the Folder column in tag views.</summary>
+    private void UpdateColumns()
+    {
+        foreach (var col in Grid.Columns)
+        {
+            if (col.Tag is not string key || !Enum.TryParse<SortColumn>(key, out var sc)) continue;
+            var label = Grouping.Label(sc);
+            if (_tab?.SortColumn == sc) label += _tab.SortDescending ? "  ▼" : "  ▲";
+            else if (_tab?.ThenBy == sc) label += _tab.ThenDescending ? "  ▽" : "  △";
+            col.Header = label;
+            if (sc == SortColumn.Location) col.IsVisible = _tab?.IsTagView == true;
+        }
+    }
+
+    private void OnGridSorting(object? sender, DataGridColumnEventArgs e)
+    {
+        // We sort ourselves (folders first, natural order, groups, a second key), so the grid only reports the click.
+        e.Handled = true;
+        if (_tab == null || e.Column.Tag is not string key || !Enum.TryParse<SortColumn>(key, out var col)) return;
+        if (_headerModifiers.HasFlag(KeyModifiers.Shift)) _tab.SetThenBy(col);
+        else _tab.SortBy(col);
+    }
+
+    // ---------- selection ----------
+
+    private IList SelectedList => IsIconView ? IconList.SelectedItems! : Grid.SelectedItems;
+
+    public List<ItemViewModel> SelectedItems() => SelectedList.OfType<ItemViewModel>().ToList();
+
+    private void SyncSelection()
+    {
+        if (_tab != null) _tab.Selection = SelectedItems();
+    }
+
+    private void Reselect(IReadOnlyList<ItemViewModel> rows)
+    {
+        // Items are rebuilt on each load: match by path.
+        var paths = rows.Select(r => r.FullPath).ToHashSet();
+        var list = SelectedList;
+        list.Clear();
+        foreach (var r in _tab?.Items.Where(i => paths.Contains(i.FullPath)) ?? []) list.Add(r);
+    }
+
+    public void SelectPath(string path)
+    {
+        var row = _tab?.Items.FirstOrDefault(i => i.FullPath == path);
+        if (row == null) return;
+        SelectedList.Clear();
+        SelectedList.Add(row);
+        if (IsIconView) IconList.ScrollIntoView(row);
+        else Grid.ScrollIntoView(row, null);
+    }
+
+    public void FocusList()
+    {
+        if (IsIconView) IconList.Focus();
+        else Grid.Focus();
+    }
+
+    // ---------- keyboard, mouse ----------
+
+    private void OnPathKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) { _tab?.GoToPathTextCommand.Execute(null); FocusList(); e.Handled = true; }
+        else if (e.Key == Key.Escape) { _tab?.ResetPathText(); FocusList(); e.Handled = true; }
+    }
+
+    public void FocusPathBar()
+    {
+        PathBox.Focus();
+        PathBox.SelectAll();
+    }
+
+    private void OnDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        var item = (e.Source as Visual)?.FindAncestorOfType<DataGridRow>(true)?.DataContext as ItemViewModel
+                   ?? (e.Source as Visual)?.FindAncestorOfType<ListBoxItem>(true)?.DataContext as ItemViewModel;
+        if (item != null) _tab?.Open(item);
+    }
+
+    private void OnListKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (_tab == null) return;
+        var sel = SelectedItems();
+        if (e.Key == Key.Enter && sel.Count == 1) { _tab.Open(sel[0]); e.Handled = true; }
+        else if (e.Key == Key.Space && sel.Count > 0 && App.Shell.SupportsQuickLook) { App.Shell.QuickLook(sel.Select(s => s.FullPath).ToList()); e.Handled = true; }
+        else if ((e.Key == Key.Back && CommandKey(e.KeyModifiers) || e.Key == Key.Delete) && sel.Count > 0) { _tab.MoveToTrash(sel); e.Handled = true; }
+        else if (e.Key == Key.Up && CommandKey(e.KeyModifiers)) { _tab.GoUp(); e.Handled = true; }
+        else if (e.Key == Key.Down && CommandKey(e.KeyModifiers) && sel.Count == 1) { _tab.Open(sel[0]); e.Handled = true; }
+        else if (e.Key == Key.Back && e.KeyModifiers == KeyModifiers.None) { _tab.GoBack(); e.Handled = true; }
+    }
+
+    private void OnWheel(object? sender, PointerWheelEventArgs e)
+    {
+        if (!CommandKey(e.KeyModifiers) || _tab == null || e.Delta.Y == 0) return;
+        e.Handled = true;
+        Zoom(e.Delta.Y > 0 ? 1 : -1);
+    }
+
+    /// <summary>One step bigger (+1) or smaller (-1): details → smallest icons → … → largest icons.</summary>
+    public void Zoom(int direction)
+    {
+        if (_tab == null) return;
+        var steps = new[] { 0 }.Concat(IconSizes).ToArray();
+        var cur = Array.FindLastIndex(steps, s => s <= _tab.IconSize);
+        var next = Math.Clamp(cur + direction, 0, steps.Length - 1);
+        _tab.SetIconSize(steps[next]);
+    }
+
+    // ---------- view menu ----------
+
+    private void ShowViewMenu()
+    {
+        if (_tab is not { } tab) return;
+        var menu = new ContextMenu();
+        var cmd = OperatingSystem.IsMacOS() ? "⌘" : "Ctrl+";
+        menu.Items.Add(Check("as Details", tab.IconSize == 0, () => tab.SetIconSize(0), cmd + "2"));
+        menu.Items.Add(Check("as Icons", tab.IconSize > 0, () => tab.SetIconSize(tab.IconSize > 0 ? tab.IconSize : App.Settings.LastIconSize), cmd + "1"));
+        var sizes = new MenuItem { Header = "Icon size" };
+        foreach (var s in IconSizes) sizes.Items.Add(Check($"{s} px", tab.IconSize == s, () => tab.SetIconSize(s)));
+        menu.Items.Add(sizes);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(SortMenu(tab));
+        menu.Items.Add(ThenByMenu(tab));
+        menu.Items.Add(GroupMenu(tab));
+        menu.Items.Add(new Separator());
+        var all = Item("Use this view for all folders", () => tab.UseViewEverywhere());
+        ToolTip.SetTip(all, "Every folder without its own view gets this view, sort and grouping. Folder-specific views are forgotten.");
+        menu.Items.Add(all);
+        menu.Placement = PlacementMode.BottomEdgeAlignedRight;
+        menu.Open(ViewButton);
+    }
+
+    private static IEnumerable<SortColumn> Columns(TabViewModel tab) =>
+        Enum.GetValues<SortColumn>().Where(c => c != SortColumn.Location || tab.IsTagView);
+
+    private static MenuItem SortMenu(TabViewModel tab)
+    {
+        var m = new MenuItem { Header = "Sort by" };
+        foreach (var c in Columns(tab))
+            m.Items.Add(Check(Grouping.Label(c) + (tab.SortColumn == c ? (tab.SortDescending ? "  ▼" : "  ▲") : ""), tab.SortColumn == c, () => tab.SortBy(c)));
+        return m;
+    }
+
+    private static MenuItem ThenByMenu(TabViewModel tab)
+    {
+        var m = new MenuItem { Header = "Then by" };
+        m.Items.Add(Check("(None)", tab.ThenBy == null, () => tab.SetThenBy(null)));
+        foreach (var c in Columns(tab).Where(c => c != tab.SortColumn))
+            m.Items.Add(Check(Grouping.Label(c) + (tab.ThenBy == c ? (tab.ThenDescending ? "  ▼" : "  ▲") : ""), tab.ThenBy == c, () => tab.SetThenBy(c)));
+        ToolTip.SetTip(m, "Tip: Shift+click a column header");
+        return m;
+    }
+
+    private static MenuItem GroupMenu(TabViewModel tab)
+    {
+        var m = new MenuItem { Header = "Group by" };
+        foreach (var g in Enum.GetValues<GroupBy>().Where(g => g != GroupBy.Location || tab.IsTagView))
+            m.Items.Add(Check(Grouping.Label(g), tab.GroupBy == g, () => tab.SetGroupBy(g)));
+        return m;
+    }
+
+    // ---------- tab strip: click, middle-click, close button, right-click, drag ----------
+
+    private TabViewModel? _pressedTab;
+    private Point _pressPoint;
+    private bool _dragging;
+    private IPointer? _dragPointer;
+
+    private static Border? FindTabBorder(Visual v)
+    {
+        for (var cur = v; cur != null; cur = cur.GetVisualParent())
+            if (cur is Border { } b && b.Classes.Contains("tab")) return b;
+        return null;
+    }
+
+    private static TabViewModel? TabFromSource(object? source) =>
+        source is Visual v ? FindTabBorder(v)?.DataContext as TabViewModel : null;
+
+    private void OnTabPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (_pane == null || TabFromSource(e.Source) is not { } tab) return;
+        if ((e.Source as Visual)?.FindAncestorOfType<Button>(true) is { Tag: "close" }) return;
+        var props = e.GetCurrentPoint(this).Properties;
+        if (props.IsMiddleButtonPressed)
+        {
+            Window?.Vm.CloseTab(tab);
+            e.Handled = true;
+            return;
+        }
+        if (!props.IsLeftButtonPressed) return;
+        _pane.SelectedTab = tab;
+        _pressedTab = tab;
+        _pressPoint = e.GetPosition(Window);
+        _dragging = false;
+        _dragPointer = e.Pointer;
+        e.Pointer.Capture(TabStrip);
+        e.Handled = true;
+    }
+
+    private void OnTabMoved(object? sender, PointerEventArgs e)
+    {
+        if (_pressedTab == null || Window == null || e.Pointer != _dragPointer) return;
+        var pos = e.GetPosition(Window);
+        if (!_dragging)
+        {
+            if (Math.Abs(pos.X - _pressPoint.X) < 6 && Math.Abs(pos.Y - _pressPoint.Y) < 6) return;
+            _dragging = true;
+        }
+        Window.DragTabOver(_pressedTab, pos);
+    }
+
+    private void OnTabReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (_pressedTab == null || e.Pointer != _dragPointer) return;
+        var tab = _pressedTab;
+        var wasDragging = _dragging;
+        var pos = Window != null ? e.GetPosition(Window) : default;
+        EndTabDrag();
+        e.Pointer.Capture(null);
+        if (wasDragging && Window != null) Window.DropTab(tab, pos);
+        else FocusList();
+    }
+
+    private void EndTabDrag()
+    {
+        _pressedTab = null;
+        _dragging = false;
+        _dragPointer = null;
+    }
+
+    /// <summary>Where a tab dropped at <paramref name="windowPoint"/> would go in this strip, or null when it's not over the strip.</summary>
+    public int? TabIndexAt(Point windowPoint, TabViewModel dragged)
+    {
+        if (_pane == null || Window == null || this.TranslatePoint(new Point(0, 0), Window) is not { } origin) return null;
+        var strip = TabScroller.TranslatePoint(new Point(0, 0), Window);
+        if (strip is not { } s) return null;
+        // Generous vertically, so a slightly sloppy drag along the strip still counts.
+        if (windowPoint.X < origin.X || windowPoint.X > origin.X + Bounds.Width) return null;
+        if (windowPoint.Y < s.Y - 12 || windowPoint.Y > s.Y + TabScroller.Bounds.Height + 16) return null;
+        var index = 0;
+        foreach (var t in _pane.Tabs)
+        {
+            if (t == dragged) continue;
+            if (TabStrip.ContainerFromItem(t) is not Control c || c.TranslatePoint(new Point(c.Bounds.Width / 2, 0), Window) is not { } mid) continue;
+            if (windowPoint.X > mid.X) index++;
+        }
+        return index;
+    }
+
+    private void OnTabCloseClick(object? sender, RoutedEventArgs e)
+    {
+        if (e.Source is Button { Tag: "close" } b && b.DataContext is TabViewModel tab)
+        {
+            Window?.Vm.CloseTab(tab);
+            e.Handled = true;
+        }
+    }
+
+    private void OnTabContextRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        if (Window?.Vm is not { } w || TabFromSource(e.Source) is not { } tab || _pane == null) return;
+        _pane.SelectedTab = tab;
+        var cmd = OperatingSystem.IsMacOS() ? "⌘" : "Ctrl+";
+        var idx = _pane.Tabs.IndexOf(tab);
+        var menu = new ContextMenu();
+        menu.Items.Add(Item("New tab", () => { w.ActivePane = _pane; w.NewTab(); }, gesture: cmd + "T"));
+        menu.Items.Add(Item("Duplicate tab", () => w.DuplicateTab(tab)));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item("Close tab", () => w.CloseTab(tab), gesture: cmd + "W"));
+        menu.Items.Add(Item("Close other tabs", () => w.CloseOtherTabs(tab), enabled: _pane.Tabs.Count > 1));
+        menu.Items.Add(Item("Close tabs to the right", () => w.CloseOtherTabs(tab, onlyToTheRight: true), enabled: idx < _pane.Tabs.Count - 1));
+        var pane = _pane;
+        menu.Items.Add(Item(w.IsSplit ? "Close all tabs (closes this pane)" : "Close all tabs", () => w.CloseAllTabs(pane)));
+        menu.Items.Add(Item("Reopen closed tab", w.ReopenClosedTab, enabled: w.CanReopenTab, gesture: (OperatingSystem.IsMacOS() ? "⇧⌘" : "Ctrl+Shift+") + "T"));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item(w.IsSplit ? "Move to other pane" : "Move to a second pane", () => w.MoveTabToOtherPane(tab), enabled: w.IsSplit || _pane.Tabs.Count > 1));
+        menu.Items.Add(Item("Move to new window", () => w.MoveTabToNewWindow(tab), enabled: w.IsSplit || _pane.Tabs.Count > 1));
+        menu.Placement = PlacementMode.Pointer;
+        menu.Open(TabStrip);
+        e.Handled = true;
+    }
+
+    // ---------- item and background context menus ----------
+
+    private void OnListContextRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        if (_tab == null) return;
+        var source = e.Source as Visual;
+        var item = source?.FindAncestorOfType<DataGridRow>(true)?.DataContext as ItemViewModel
+                   ?? source?.FindAncestorOfType<ListBoxItem>(true)?.DataContext as ItemViewModel;
+        ContextMenu menu;
+        if (item != null)
+        {
+            // Right-click on an unselected item selects just that item, as Finder and Explorer do.
+            if (!SelectedList.Contains(item)) { SelectedList.Clear(); SelectedList.Add(item); }
+            menu = BuildItemMenu(SelectedItems());
+        }
+        else
+        {
+            SelectedList.Clear();
+            menu = BuildBackgroundMenu();
+        }
+        menu.Placement = PlacementMode.Pointer;
+        menu.Open(IsIconView ? IconList : Grid);
+        e.Handled = true;
+    }
+
+    private ContextMenu BuildItemMenu(List<ItemViewModel> items)
+    {
+        var tab = _tab!;
+        var owner = Window!;
+        var shell = App.Shell;
+        var first = items[0];
+        var paths = items.Select(i => i.FullPath).ToList();
+        var menu = new ContextMenu();
+        var list = menu.Items;
+
+        list.Add(Item("Open", () => { foreach (var i in items) tab.Open(i); }));
+        if (items.Any(i => i.IsDirectory) && Window?.Vm is { } w)
+        {
+            list.Add(Item("Open in new tab", () => { foreach (var i in items.Where(i => i.IsDirectory)) w.NewTab(Location.ForFolder(i.FullPath), _pane); }));
+            list.Add(Item("Open in other pane", () =>
+            {
+                if (!w.IsSplit) w.ToggleSplit(); // opens the second pane at the current folder
+                var other = w.OtherPane(_pane!)!;
+                foreach (var i in items.Where(i => i.IsDirectory)) other.AddTab(Location.ForFolder(i.FullPath));
+                w.ActivePane = other;
+            }));
+        }
+
+        if (items.Count == 1 && first.IsFile)
+        {
+            var openWith = new MenuItem { Header = "Open With" };
+            var apps = shell.GetOpenWithApps(first.FullPath);
+            foreach (var app in apps)
+                openWith.Items.Add(Item(app.IsDefault ? $"{app.Name} (default)" : app.Name, () => shell.OpenWith(first.FullPath, app)));
+            if (apps.Count == 0) openWith.Items.Add(new MenuItem { Header = OperatingSystem.IsMacOS() ? "No apps found" : "Not available yet", IsEnabled = false });
+            list.Add(openWith);
+        }
+        list.Add(new Separator());
+
+        // Tags: a check for tags every selected item has, "(some)" for tags only some have.
+        var tagsMenu = new MenuItem { Header = "Tags" };
+        var itemTags = items.Select(i => App.Tags.GetTagIds(i.Entry)).ToList();
+        foreach (var t in Window?.Vm.Tags ?? [])
+        {
+            var have = itemTags.Count(ids => ids.Contains(t.Id));
+            var mi = new MenuItem
+            {
+                Header = have > 0 && have < items.Count ? $"{t.Name}  (some)" : t.Name,
+                ToggleType = MenuItemToggleType.CheckBox,
+                IsChecked = have == items.Count,
+                Icon = new TextBlock { Text = t.Icon, Foreground = t.Brush, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center },
+            };
+            var id = t.Id;
+            mi.Click += (_, _) => tab.ToggleTag(items, id);
+            tagsMenu.Items.Add(mi);
+        }
+        if (tagsMenu.Items.Count > 0) tagsMenu.Items.Add(new Separator());
+        tagsMenu.Items.Add(Item("New tag…", async () =>
+        {
+            if (await PromptWindow.AskTag(owner) is { } r) tab.CreateTagAndApply(r.Name, r.Color, items);
+        }));
+        list.Add(tagsMenu);
+        list.Add(new Separator());
+
+        list.Add(Item("Rename…", async () =>
+        {
+            if (await PromptWindow.Ask(owner, "Rename", $"New name for \"{first.Name}\"", first.Name, "Rename", selectStem: first.IsFile) is { } name)
+                tab.Rename(first, name);
+        }, enabled: items.Count == 1));
+        list.Add(Item(items.Count == 1 ? "Copy path" : "Copy paths", async () =>
+        {
+            if (owner.Clipboard is { } cb) await cb.SetTextAsync(string.Join(Environment.NewLine, paths));
+        }));
+        list.Add(Item($"Show in {shell.FileManagerName}", () => shell.Reveal(first.FullPath)));
+        if (shell.SupportsQuickLook) list.Add(Item("Quick Look", () => shell.QuickLook(paths)));
+        list.Add(Item("Open in Terminal", () => shell.OpenTerminal(first.IsDirectory ? first.FullPath : Path.GetDirectoryName(first.FullPath)!)));
+        list.Add(new Separator());
+        list.Add(Item($"Move to {shell.TrashName}", () => tab.MoveToTrash(items)));
+        return menu;
+    }
+
+    private ContextMenu BuildBackgroundMenu()
+    {
+        var tab = _tab!;
+        var owner = Window!;
+        var shell = App.Shell;
+        var folder = tab.Current.Folder;
+        var menu = new ContextMenu();
+        var list = menu.Items;
+        list.Add(Item("New folder", async () =>
+        {
+            if (await PromptWindow.Ask(owner, "New folder", "Folder name", tab.FreeName("untitled folder"), "Create") is { } name)
+                SelectAfterLoad(tab.NewFolder(name));
+        }, enabled: folder != null));
+        list.Add(Item("New file…", async () =>
+        {
+            // Any name and extension: "notes.md", "script.py", "Makefile".
+            if (await PromptWindow.Ask(owner, "New file", "File name, with any extension", tab.FreeName("untitled", ".txt"), "Create", selectStem: true) is { } name)
+                SelectAfterLoad(tab.NewFile(name));
+        }, enabled: folder != null));
+        list.Add(new Separator());
+        list.Add(SortMenu(tab));
+        list.Add(GroupMenu(tab));
+        list.Add(new Separator());
+        if (folder != null)
+        {
+            list.Add(Item("Open in Terminal", () => shell.OpenTerminal(folder)));
+            list.Add(Item($"Show in {shell.FileManagerName}", () => shell.Reveal(folder)));
+            list.Add(Item("Copy path", async () => { if (owner.Clipboard is { } cb) await cb.SetTextAsync(folder); }));
+            list.Add(new Separator());
+        }
+        list.Add(Item("Refresh", tab.Refresh));
+        return menu;
+    }
+
+    /// <summary>Selects a just-created item once the list has reloaded.</summary>
+    private async void SelectAfterLoad(string? path)
+    {
+        if (path == null || _tab == null) return;
+        await _tab.LoadAsync();
+        SelectPath(path);
+    }
+
+    private static MenuItem Item(string header, Action action, bool enabled = true, string? gesture = null)
+    {
+        var mi = new MenuItem { Header = header, IsEnabled = enabled };
+        if (gesture != null) mi.Header = new Avalonia.Controls.Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            Children =
+            {
+                new TextBlock { Text = header },
+                new TextBlock { Text = gesture, Opacity = 0.55, Margin = new Thickness(24, 0, 0, 0), [Avalonia.Controls.Grid.ColumnProperty] = 1 },
+            },
+        };
+        mi.Click += (_, _) => action();
+        return mi;
+    }
+
+    private static MenuItem Item(string header, Func<Task> action, bool enabled = true)
+    {
+        var mi = new MenuItem { Header = header, IsEnabled = enabled };
+        mi.Click += async (_, _) => await action();
+        return mi;
+    }
+
+    private static MenuItem Check(string header, bool isChecked, Action action, string? gesture = null)
+    {
+        var mi = Item(header, action, gesture: gesture);
+        mi.ToggleType = MenuItemToggleType.CheckBox;
+        mi.IsChecked = isChecked;
+        return mi;
+    }
+}

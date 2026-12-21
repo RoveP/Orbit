@@ -1,0 +1,101 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Orbit.Core;
+using Orbit.Desktop.ViewModels;
+
+namespace Orbit.Desktop.Services;
+
+/// <summary>A folder's view: icons (tile size) or details (0), sort keys and grouping.</summary>
+public sealed record FolderView(int IconSize, SortColumn Sort, bool Descending, SortColumn? ThenBy, bool ThenDescending, GroupBy Group)
+{
+    public static readonly FolderView Default = new(0, SortColumn.Name, false, null, false, GroupBy.None);
+}
+
+public sealed class PaneSession
+{
+    public List<string> Tabs { get; set; } = [];
+    public int Selected { get; set; }
+}
+
+public sealed class WindowSession
+{
+    /// <summary>Top-left corner in screen pixels; null lets the OS place the window.</summary>
+    public int? X { get; set; }
+    public int? Y { get; set; }
+    public double Width { get; set; } = 1180;
+    public double Height { get; set; } = 740;
+    public bool Maximized { get; set; }
+    public int ActivePane { get; set; }
+    public List<PaneSession> Panes { get; set; } = [];
+}
+
+/// <summary>
+/// The desktop app's own settings: open windows (tabs, panes, size and position) and the per-folder views.
+/// Stored as desktop-settings.json next to the tag database's default folder, apart from the WPF app's settings.json.
+/// ORBIT_DESKTOP_SETTINGS points it at another file (for testing).
+/// </summary>
+public sealed class DesktopSettings
+{
+    public List<WindowSession> Windows { get; set; } = [];
+    /// <summary>Remembered views, keyed by <see cref="Location.ViewKey"/>.</summary>
+    public Dictionary<string, FolderView> FolderViews { get; set; } = [];
+    /// <summary>The view of folders that have none of their own ("Use this view for all folders").</summary>
+    public FolderView? DefaultView { get; set; }
+    /// <summary>The icon size Cmd+1 switches to: the last one used.</summary>
+    public int LastIconSize { get; set; } = 112;
+    public bool PlacesExpanded { get; set; } = true;
+    public bool TagsExpanded { get; set; } = true;
+
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        WriteIndented = true,
+        Converters = { new JsonStringEnumConverter() },
+    };
+
+    public static string FilePath => Environment.GetEnvironmentVariable("ORBIT_DESKTOP_SETTINGS") is { Length: > 0 } p
+        ? p
+        : Path.Combine(AppPaths.DataFolder, "desktop-settings.json");
+
+    public static DesktopSettings Load()
+    {
+        try
+        {
+            if (File.Exists(FilePath))
+                return JsonSerializer.Deserialize<DesktopSettings>(File.ReadAllText(FilePath), Json) ?? new();
+        }
+        catch { /* a broken file: start fresh */ }
+        return new();
+    }
+
+    public void Save()
+    {
+        try
+        {
+            if (FolderViews.Count > 5000)
+                foreach (var k in FolderViews.Keys.Take(1000).ToList()) FolderViews.Remove(k);
+            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+            // Write a temp file and swap it in, so a crash mid-write can't leave half a file.
+            var tmp = FilePath + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(this, Json));
+            File.Move(tmp, FilePath, overwrite: true);
+        }
+        catch { /* best effort */ }
+    }
+
+    public FolderView ViewFor(Location loc) =>
+        FolderViews.TryGetValue(loc.ViewKey, out var v) ? v : DefaultView ?? FolderView.Default;
+
+    public void Remember(Location loc, FolderView v)
+    {
+        FolderViews[loc.ViewKey] = v;
+        if (v.IconSize > 0) LastIconSize = v.IconSize;
+    }
+
+    /// <summary>Makes this view the default and forgets the per-folder ones.</summary>
+    public void UseEverywhere(FolderView v)
+    {
+        DefaultView = v;
+        FolderViews.Clear();
+        if (v.IconSize > 0) LastIconSize = v.IconSize;
+    }
+}
