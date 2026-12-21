@@ -2,7 +2,21 @@ using Microsoft.Data.Sqlite;
 
 namespace Orbit.Core;
 
-public sealed record Tag(long Id, string Name, string Color, string Icon, int Count);
+/// <summary>
+/// A value of an attribute (Squad: Red). <see cref="Name"/> is the value ("Red"), <see cref="FullName"/> includes the
+/// attribute. Every tag belongs to an attribute; loose ones go in the attribute Tags (Tags: Urgent).
+/// (<see cref="AttributeId"/> is only null while an old database is being upgraded.)
+/// </summary>
+public sealed record Tag(long Id, string Name, string Color, string Icon, int Count, long? AttributeId = null, string? AttributeName = null)
+{
+    public string FullName => AttributeName == null ? Name : $"{AttributeName}: {Name}";
+}
+
+/// <summary>
+/// A group of values, like Squad (Red, Blue, Green). A file can have several values of the same attribute. The attribute
+/// decides the icon (all its values have it); each value has its own color. (<see cref="Color"/> is unused, kept for old databases.)
+/// </summary>
+public sealed record TagAttribute(long Id, string Name, string Color, string Icon);
 
 public enum TagMatch { All, Any }
 
@@ -48,6 +62,7 @@ public sealed class TagStore : IDisposable
     private Dictionary<FileKey, long[]> _byKey = new();
     private Dictionary<string, (long ItemId, FileKey Key, long[] Tags)> _byPath = new(FileIdentity.PathComparer);
     private Dictionary<long, Tag> _tags = new();
+    private Dictionary<long, TagAttribute> _attributes = new();
 
     public string DbPath { get; }
 
@@ -82,6 +97,12 @@ public sealed class TagStore : IDisposable
                 tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
                 PRIMARY KEY(item_id, tag_id));
             CREATE INDEX IF NOT EXISTS ix_item_tags_tag ON item_tags(tag_id);
+            CREATE TABLE IF NOT EXISTS attributes(
+                id INTEGER PRIMARY KEY,
+                name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                color TEXT NOT NULL,
+                icon TEXT NOT NULL DEFAULT 'orb',
+                created TEXT NOT NULL DEFAULT (datetime('now')));
             """);
         var hasIcon = false;
         using (var cmd = Cmd("PRAGMA table_info(tags)"))
@@ -105,6 +126,90 @@ public sealed class TagStore : IDisposable
                 WHERE path LIKE '/private/var/%' OR path LIKE '/private/tmp/%' OR path LIKE '/private/etc/%'
                    OR path IN ('/private/var', '/private/tmp', '/private/etc')
                 """);
+        MigrateToAttributes();
+        MigrateToTagsAttribute();
+    }
+
+    /// <summary>The attribute for loose tags, created with every new database (it can be deleted).</summary>
+    public const string DefaultAttribute = "Tags";
+
+    /// <summary>
+    /// Version 2: no more plain tags. A new database starts with the attribute Tags (icon "tag"), and the plain tags of an
+    /// older one become its values, keeping their colors and files (their own
+    /// icons give way to Tags'). Backed up first (tags.db.before-tags) when there are plain tags.
+    /// </summary>
+    private void MigrateToTagsAttribute()
+    {
+        if ((long)Scalar("PRAGMA user_version")! >= 2) return;
+        if ((long)Scalar("SELECT COUNT(*) FROM tags WHERE attribute_id IS NULL")! > 0)
+        {
+            var backup = DbPath + ".before-tags";
+            if (!File.Exists(backup)) Exec("VACUUM INTO @p", ("@p", backup));
+        }
+        Exec("BEGIN IMMEDIATE");
+        try
+        {
+            if ((long)Scalar("PRAGMA user_version")! < 2) // another process may have done it while we waited
+            {
+                long id;
+                using (var find = Cmd("SELECT id FROM attributes WHERE name=@n", ("@n", DefaultAttribute)))
+                    if (find.ExecuteScalar() is long found) id = found;
+                    else
+                    {
+                        using var ins = Cmd("INSERT INTO attributes(name, color, icon) VALUES(@n, '#8B8D98', 'tag') RETURNING id", ("@n", DefaultAttribute));
+                        id = (long)ins.ExecuteScalar()!;
+                    }
+                Exec("UPDATE tags SET attribute_id=@a, icon=(SELECT icon FROM attributes WHERE id=@a) WHERE attribute_id IS NULL", ("@a", id));
+                Exec("PRAGMA user_version=2");
+            }
+            Exec("COMMIT");
+        }
+        catch { Exec("ROLLBACK"); throw; }
+    }
+
+    /// <summary>
+    /// Version 1: tags can belong to an attribute, so a name only has to be unique within its attribute ("Red" can be in
+    /// Squad and in Team). SQLite can't drop the old UNIQUE(name), so the tags table is rebuilt, keeping every id and link.
+    /// The database is backed up first (tags.db.before-attributes). Safe when Orbit and tagx open it at the same time.
+    /// </summary>
+    private void MigrateToAttributes()
+    {
+        if ((long)Scalar("PRAGMA user_version")! >= 1) return;
+        var hasTags = (long)Scalar("SELECT COUNT(*) FROM tags")! > 0;
+        if (hasTags)
+        {
+            var backup = DbPath + ".before-attributes";
+            if (!File.Exists(backup)) Exec("VACUUM INTO @p", ("@p", backup));
+        }
+        Exec("PRAGMA foreign_keys=OFF"); // or dropping the old table would delete every link in item_tags
+        try
+        {
+            Exec("BEGIN IMMEDIATE");
+            try
+            {
+                if ((long)Scalar("PRAGMA user_version")! < 1) // another process may have done it while we waited
+                {
+                    Exec("""
+                        CREATE TABLE tags_new(
+                            id INTEGER PRIMARY KEY,
+                            name TEXT NOT NULL COLLATE NOCASE,
+                            color TEXT NOT NULL,
+                            created TEXT NOT NULL DEFAULT (datetime('now')),
+                            icon TEXT NOT NULL DEFAULT 'orb',
+                            attribute_id INTEGER REFERENCES attributes(id) ON DELETE CASCADE);
+                        INSERT INTO tags_new(id, name, color, created, icon) SELECT id, name, color, created, icon FROM tags;
+                        DROP TABLE tags;
+                        ALTER TABLE tags_new RENAME TO tags;
+                        CREATE UNIQUE INDEX ux_tags_name ON tags(IFNULL(attribute_id, 0), name COLLATE NOCASE);
+                        CREATE INDEX ix_tags_attribute ON tags(attribute_id);
+                        PRAGMA user_version=1;
+                        """);
+                }
+                Exec("COMMIT");
+            }
+            catch { Exec("ROLLBACK"); throw; }
+        }
+        finally { Exec("PRAGMA foreign_keys=ON"); }
     }
 
     public void Dispose() => _db.Dispose();
@@ -129,9 +234,15 @@ public sealed class TagStore : IDisposable
     {
         if (!_dirty) return;
         var tags = new Dictionary<long, Tag>();
-        using (var cmd = Cmd("SELECT t.id, t.name, t.color, t.icon, (SELECT COUNT(*) FROM item_tags it WHERE it.tag_id = t.id) FROM tags t"))
+        using (var cmd = Cmd("SELECT t.id, t.name, t.color, t.icon, (SELECT COUNT(*) FROM item_tags it JOIN items i ON i.id = it.item_id WHERE it.tag_id = t.id AND i.path NOT LIKE '%\\$Recycle.Bin\\%'), t.attribute_id, a.name FROM tags t LEFT JOIN attributes a ON a.id = t.attribute_id"))
         using (var r = cmd.ExecuteReader())
-            while (r.Read()) tags[r.GetInt64(0)] = new Tag(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetInt32(4));
+            while (r.Read())
+                tags[r.GetInt64(0)] = new Tag(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetInt32(4),
+                    r.IsDBNull(5) ? null : r.GetInt64(5), r.IsDBNull(6) ? null : r.GetString(6));
+        var attributes = new Dictionary<long, TagAttribute>();
+        using (var cmd = Cmd("SELECT id, name, color, icon FROM attributes"))
+        using (var r = cmd.ExecuteReader())
+            while (r.Read()) attributes[r.GetInt64(0)] = new TagAttribute(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3));
 
         var byKey = new Dictionary<FileKey, long[]>();
         var byPath = new Dictionary<string, (long, FileKey, long[])>(FileIdentity.PathComparer);
@@ -144,7 +255,7 @@ public sealed class TagStore : IDisposable
                 if (key.IsValid) byKey[key] = ids;
                 byPath[r.GetString(3)] = (r.GetInt64(0), key, ids);
             }
-        _tags = tags; _byKey = byKey; _byPath = byPath;
+        _tags = tags; _attributes = attributes; _byKey = byKey; _byPath = byPath;
         _dirty = false;
     }
 
@@ -154,48 +265,125 @@ public sealed class TagStore : IDisposable
 
     public IReadOnlyList<Tag> GetTags()
     {
-        lock (_lock) { EnsureCache(); return _tags.Values.OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase).ToList(); }
+        lock (_lock) { EnsureCache(); return _tags.Values.OrderBy(t => t.FullName, StringComparer.CurrentCultureIgnoreCase).ToList(); }
     }
 
     public Tag? GetTag(long id) { lock (_lock) { EnsureCache(); return _tags.GetValueOrDefault(id); } }
 
+    /// <summary>
+    /// Finds a value by what someone typed: "Squad: Red" (or "squad:red"), a value of Tags by its name ("Urgent", also older
+    /// ones with a colon like "Client: Acme"), or any value's name alone ("Red") when only one attribute has a value with that name.
+    /// </summary>
     public Tag? FindTag(string name)
     {
-        lock (_lock) { EnsureCache(); return _tags.Values.FirstOrDefault(t => t.Name.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase)); }
-    }
-
-    /// <summary>Creates a tag, or returns the existing tag with that name.</summary>
-    public Tag CreateTag(string name, string? color = null, string icon = "●")
-    {
         name = name.Trim();
-        if (name.Length == 0) throw new ArgumentException("Tag name cannot be empty.");
         lock (_lock)
         {
-            var existing = FindTag(name);
-            if (existing != null) return existing;
-            color = TagPalette.Parse(color) ?? NextColor();
-            using var cmd = Cmd("INSERT INTO tags(name, color, icon) VALUES(@n, @c, @i) RETURNING id", ("@n", name), ("@c", color), ("@i", icon));
-            var id = (long)cmd.ExecuteScalar()!;
-            Touched();
-            return new Tag(id, name, color, icon, 0);
+            EnsureCache();
+            if (SplitAttribute(name) is var (attr, value))
+            {
+                var v = _tags.Values.FirstOrDefault(t => t.AttributeName != null && t.AttributeName.Equals(attr, StringComparison.OrdinalIgnoreCase)
+                                                        && t.Name.Equals(value, StringComparison.OrdinalIgnoreCase));
+                if (v != null) return v;
+            }
+            var loose = _tags.Values.FirstOrDefault(t => DefaultAttribute.Equals(t.AttributeName, StringComparison.OrdinalIgnoreCase) && t.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+            if (loose != null) return loose;
+            var values = _tags.Values.Where(t => t.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).Take(2).ToList();
+            return values.Count == 1 ? values[0] : null;
         }
     }
 
-    private string NextColor()
+    /// <summary>"Squad: Red" or "squad:red" → ("Squad", "Red"); null when there's no colon with text on both sides.</summary>
+    public static (string Attribute, string Value)? SplitAttribute(string name)
     {
-        var used = _tags.Values.GroupBy(t => t.Color).ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
+        var colon = name.IndexOf(':');
+        if (colon <= 0) return null;
+        var a = name[..colon].Trim();
+        var v = name[(colon + 1)..].Trim();
+        return a.Length == 0 || v.Length == 0 ? null : (a, v);
+    }
+
+    /// <summary>
+    /// Creates a value, or returns the existing one. "Squad: Red" makes Red a value of the attribute Squad (created too if
+    /// needed, with <paramref name="icon"/>); a name without an attribute ("Urgent") is a value of Tags (created if it was deleted).
+    /// </summary>
+    public Tag CreateTag(string name, string? color = null, string? icon = null)
+    {
+        name = name.Trim();
+        if (name.Length == 0) throw new ArgumentException("Name cannot be empty.");
+        lock (_lock)
+        {
+            EnsureCache();
+            if (SplitAttribute(name) is var (attrName, value))
+            {
+                var attr = FindAttribute(attrName) ?? CreateAttribute(attrName, icon ?? "orb");
+                return CreateValue(attr.Id, value, color);
+            }
+            var tags = FindAttribute(DefaultAttribute) ?? CreateAttribute(DefaultAttribute, "tag");
+            return CreateValue(tags.Id, name, color);
+        }
+    }
+
+    /// <summary>Creates a value of an attribute (or returns it if it exists). It has the attribute's icon, and its own color: the one given, or one its siblings use least.</summary>
+    public Tag CreateValue(long attributeId, string value, string? color = null)
+    {
+        value = value.Trim();
+        if (value.Length == 0) throw new ArgumentException("Value cannot be empty.");
+        lock (_lock)
+        {
+            EnsureCache();
+            var attr = _attributes.GetValueOrDefault(attributeId) ?? throw new ArgumentException("No such attribute.");
+            var existing = _tags.Values.FirstOrDefault(t => t.AttributeId == attributeId && t.Name.Equals(value, StringComparison.OrdinalIgnoreCase));
+            if (existing != null) return existing;
+            return Insert(value, TagPalette.Parse(color) ?? NextColor(attributeId), attr.Icon, attr);
+        }
+    }
+
+    private Tag Insert(string name, string color, string icon, TagAttribute attr)
+    {
+        using var cmd = Cmd("INSERT INTO tags(name, color, icon, attribute_id) VALUES(@n, @c, @i, @a) RETURNING id",
+            ("@n", name), ("@c", color), ("@i", icon), ("@a", attr.Id));
+        var id = (long)cmd.ExecuteScalar()!;
+        Touched();
+        return new Tag(id, name, color, icon, 0, attr.Id, attr.Name);
+    }
+
+    /// <summary>The palette color least used by the values of <paramref name="attributeId"/>.</summary>
+    private string NextColor(long attributeId)
+    {
+        EnsureCache();
+        var used = _tags.Values.Where(t => t.AttributeId == attributeId).Select(t => t.Color)
+            .GroupBy(c => c, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
         return TagPalette.Colors.OrderBy(c => used.GetValueOrDefault(c.Hex)).First().Hex;
     }
 
+    /// <summary>Renames a tag (for a value: the value part, "Red"). Names only clash within the same attribute.</summary>
     public void RenameTag(long id, string newName)
     {
         newName = newName.Trim();
-        if (newName.Length == 0) throw new ArgumentException("Tag name cannot be empty.");
+        if (newName.Length == 0) throw new ArgumentException("Name cannot be empty.");
         lock (_lock)
         {
-            var clash = FindTag(newName);
-            if (clash != null && clash.Id != id) throw new InvalidOperationException($"A tag named '{clash.Name}' already exists.");
+            EnsureCache();
+            var tag = _tags.GetValueOrDefault(id) ?? throw new ArgumentException("No such tag.");
+            var clash = _tags.Values.FirstOrDefault(t => t.Id != id && t.AttributeId == tag.AttributeId && t.Name.Equals(newName, StringComparison.OrdinalIgnoreCase));
+            if (clash != null) throw new InvalidOperationException($"'{clash.FullName}' already exists.");
             Exec("UPDATE tags SET name=@n WHERE id=@id", ("@n", newName), ("@id", id));
+            Touched();
+        }
+    }
+
+    /// <summary>Moves a value to another attribute (it takes that attribute's icon), keeping its files and color.</summary>
+    public void SetTagAttribute(long id, long attributeId)
+    {
+        lock (_lock)
+        {
+            EnsureCache();
+            var tag = _tags.GetValueOrDefault(id) ?? throw new ArgumentException("No such value.");
+            var attr = _attributes.GetValueOrDefault(attributeId) ?? throw new ArgumentException("No such attribute.");
+            var clash = _tags.Values.FirstOrDefault(t => t.Id != id && t.AttributeId == attributeId && t.Name.Equals(tag.Name, StringComparison.OrdinalIgnoreCase));
+            if (clash != null) throw new InvalidOperationException($"'{clash.FullName}' already exists.");
+            Exec("UPDATE tags SET attribute_id=@a, icon=@i WHERE id=@id", ("@a", attributeId), ("@i", attr.Icon), ("@id", id));
             Touched();
         }
     }
@@ -206,17 +394,153 @@ public sealed class TagStore : IDisposable
         lock (_lock) { Exec("UPDATE tags SET color=@c WHERE id=@id", ("@c", hex), ("@id", id)); Touched(); }
     }
 
-    public void SetTagIcon(long id, string icon)
-    {
-        if (string.IsNullOrWhiteSpace(icon)) icon = "●";
-        lock (_lock) { Exec("UPDATE tags SET icon=@i WHERE id=@id", ("@i", icon), ("@id", id)); Touched(); }
-    }
-
     public void DeleteTag(long id)
     {
         lock (_lock)
         {
             Exec("DELETE FROM tags WHERE id=@id", ("@id", id));
+            Exec("DELETE FROM items WHERE id NOT IN (SELECT item_id FROM item_tags)");
+            Touched();
+        }
+    }
+
+    // ---------- converting "Key: Value" tags ----------
+
+    /// <summary>Values named like "Client: Acme" (from the days of plain tags) that could become a value (Acme) of an attribute (Client).</summary>
+    public List<(Tag Tag, string Attribute, string Value)> ColonTags()
+    {
+        lock (_lock)
+        {
+            EnsureCache();
+            return _tags.Values
+                .Select(t => (Tag: t, Split: SplitAttribute(t.Name)))
+                .Where(x => x.Split is var (a, _) && !ReservedAttributeNames.Contains(a, StringComparer.OrdinalIgnoreCase) && !a.Equals(x.Tag.AttributeName, StringComparison.OrdinalIgnoreCase))
+                .Select(x => (x.Tag, x.Split!.Value.Attribute, x.Split.Value.Value))
+                .OrderBy(x => x.Attribute, StringComparer.CurrentCultureIgnoreCase).ThenBy(x => x.Value, StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
+        }
+    }
+
+    /// <summary>
+    /// Turns every "Key: Value" value (see <see cref="ColonTags"/>) into a value of the attribute Key, keeping its items and
+    /// color. A new attribute takes the icon of its first tag. If the value already exists, the two are merged.
+    /// Backs up the database first (tags.db.before-convert). Returns how many tags were converted.
+    /// </summary>
+    public int ConvertColonTags()
+    {
+        var todo = ColonTags();
+        if (todo.Count == 0) return 0;
+        lock (_lock)
+        {
+            var backup = DbPath + ".before-convert";
+            if (File.Exists(backup)) File.Delete(backup);
+            Exec("VACUUM INTO @p", ("@p", backup));
+            using var tx = Begin();
+            var attrs = new Dictionary<string, (long Id, string Icon)>(StringComparer.OrdinalIgnoreCase);
+            foreach (var a in _attributes.Values) attrs[a.Name] = (a.Id, a.Icon);
+            foreach (var (tag, attrName, value) in todo)
+            {
+                if (!attrs.TryGetValue(attrName, out var attr))
+                {
+                    var icon = tag.Icon is "●" or "" ? "orb" : tag.Icon;
+                    using var ins = Cmd("INSERT INTO attributes(name, color, icon) VALUES(@n, @c, @i) RETURNING id", ("@n", attrName), ("@c", "#8B8D98"), ("@i", icon));
+                    attrs[attrName] = attr = ((long)ins.ExecuteScalar()!, icon);
+                }
+                using var find = Cmd("SELECT id FROM tags WHERE attribute_id=@a AND name=@n", ("@a", attr.Id), ("@n", value));
+                if (find.ExecuteScalar() is long existing)
+                {
+                    // Already a value: give it this tag's items, then drop this tag.
+                    Exec("INSERT OR IGNORE INTO item_tags(item_id, tag_id) SELECT item_id, @to FROM item_tags WHERE tag_id=@from", ("@to", existing), ("@from", tag.Id));
+                    Exec("DELETE FROM tags WHERE id=@id", ("@id", tag.Id));
+                }
+                else Exec("UPDATE tags SET name=@n, attribute_id=@a, icon=@i WHERE id=@id", ("@n", value), ("@a", attr.Id), ("@i", attr.Icon), ("@id", tag.Id));
+            }
+            tx.Commit();
+            Touched();
+        }
+        return todo.Count;
+    }
+
+    // ---------- attributes ----------
+
+    /// <summary>Names the search box already uses (ext:, size:, …), so an attribute can't be called that.</summary>
+    public static readonly string[] ReservedAttributeNames =
+        ["tag", "ext", "type", "kind", "folder", "file", "size", "dm", "datemodified", "modified", "content", "text"];
+
+    public IReadOnlyList<TagAttribute> GetAttributes()
+    {
+        lock (_lock) { EnsureCache(); return _attributes.Values.OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToList(); }
+    }
+
+    public TagAttribute? GetAttribute(long id) { lock (_lock) { EnsureCache(); return _attributes.GetValueOrDefault(id); } }
+
+    public TagAttribute? FindAttribute(string name)
+    {
+        lock (_lock) { EnsureCache(); return _attributes.Values.FirstOrDefault(a => a.Name.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase)); }
+    }
+
+    /// <summary>The values of an attribute (its tags), by name.</summary>
+    public IReadOnlyList<Tag> GetValues(long attributeId)
+    {
+        lock (_lock) { EnsureCache(); return _tags.Values.Where(t => t.AttributeId == attributeId).OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase).ToList(); }
+    }
+
+    /// <summary>Creates an attribute, or returns the existing one with that name.</summary>
+    public TagAttribute CreateAttribute(string name, string icon = "orb")
+    {
+        name = CheckAttributeName(name);
+        lock (_lock)
+        {
+            if (FindAttribute(name) is { } existing) return existing;
+            const string color = "#8B8D98"; // unused: values have their own colors
+            using var cmd = Cmd("INSERT INTO attributes(name, color, icon) VALUES(@n, @c, @i) RETURNING id", ("@n", name), ("@c", color), ("@i", icon));
+            var id = (long)cmd.ExecuteScalar()!;
+            Touched();
+            return new TagAttribute(id, name, color, icon);
+        }
+    }
+
+    private static string CheckAttributeName(string name)
+    {
+        name = name.Trim();
+        if (name.Length == 0) throw new ArgumentException("Attribute name cannot be empty.");
+        if (name.Contains(':')) throw new ArgumentException("An attribute name can't contain ':'.");
+        if (ReservedAttributeNames.Contains(name, StringComparer.OrdinalIgnoreCase))
+            throw new ArgumentException($"'{name}' is a search word ({name}:…), so it can't be an attribute name.");
+        return name;
+    }
+
+    public void RenameAttribute(long id, string newName)
+    {
+        newName = CheckAttributeName(newName);
+        lock (_lock)
+        {
+            var clash = FindAttribute(newName);
+            if (clash != null && clash.Id != id) throw new InvalidOperationException($"An attribute named '{clash.Name}' already exists.");
+            Exec("UPDATE attributes SET name=@n WHERE id=@id", ("@n", newName), ("@id", id));
+            Touched();
+        }
+    }
+
+    /// <summary>Changes an attribute's icon, and so that of all its values.</summary>
+    public void SetAttributeIcon(long id, string icon)
+    {
+        if (string.IsNullOrWhiteSpace(icon)) icon = "orb";
+        lock (_lock)
+        {
+            if (GetAttribute(id) == null) throw new ArgumentException("No such attribute.");
+            Exec("UPDATE tags SET icon=@i WHERE attribute_id=@id", ("@i", icon), ("@id", id));
+            Exec("UPDATE attributes SET icon=@i WHERE id=@id", ("@i", icon), ("@id", id));
+            Touched();
+        }
+    }
+
+    /// <summary>Deletes an attribute and all its values (removing them from every item). Files aren't touched.</summary>
+    public void DeleteAttribute(long id)
+    {
+        lock (_lock)
+        {
+            Exec("DELETE FROM attributes WHERE id=@id", ("@id", id)); // its tags go with it (ON DELETE CASCADE)
             Exec("DELETE FROM items WHERE id NOT IN (SELECT item_id FROM item_tags)");
             Touched();
         }
@@ -422,9 +746,17 @@ public sealed class TagStore : IDisposable
     /// <summary>
     /// Every item that matches the tag filter, wherever it is now. Moved items are found by file id and their stored path updated.
     /// </summary>
-    public List<TaggedItem> Query(IReadOnlyCollection<long> include, TagMatch match, IReadOnlyCollection<long>? exclude = null)
+    public List<TaggedItem> Query(IReadOnlyCollection<long> include, TagMatch match, IReadOnlyCollection<long>? exclude = null) =>
+        QueryGroups(include.Distinct().Select(id => (IReadOnlyCollection<long>)[id]).ToList(), match, exclude);
+
+    /// <summary>
+    /// Every item that matches the filter, wherever it is now. Each group is "has any of these values" (one value, or all
+    /// the values of an attribute): All needs every group, Any at least one. Moved items are found by file id and their stored path updated.
+    /// </summary>
+    public List<TaggedItem> QueryGroups(IReadOnlyList<IReadOnlyCollection<long>> include, TagMatch match, IReadOnlyCollection<long>? exclude = null)
     {
         exclude ??= [];
+        include = include.Where(g => g.Count > 0).ToList();
         var rows = new List<(long Id, FileKey Key, string Path, long[] Tags)>();
         lock (_lock)
         {
@@ -432,10 +764,12 @@ public sealed class TagStore : IDisposable
             var args = new List<(string, object)>();
             if (include.Count > 0)
             {
-                var inList = string.Join(",", include.Select((t, i) => { args.Add(($"@i{i}", t)); return $"@i{i}"; }));
-                where.Add(match == TagMatch.All
-                    ? $"i.id IN (SELECT item_id FROM item_tags WHERE tag_id IN ({inList}) GROUP BY item_id HAVING COUNT(DISTINCT tag_id) = {include.Count})"
-                    : $"i.id IN (SELECT item_id FROM item_tags WHERE tag_id IN ({inList}))");
+                // All: every group (Red + Black = both). Any: at least one value of any group.
+                var n = 0;
+                string List(IEnumerable<long> ids) => string.Join(",", ids.Select(t => { var p = $"@i{n++}"; args.Add((p, t)); return p; }));
+                var groups = match == TagMatch.All ? include.Select(g => g.Distinct().ToList()) : [include.SelectMany(g => g).Distinct().ToList()];
+                foreach (var g in groups)
+                    where.Add($"i.id IN (SELECT item_id FROM item_tags WHERE tag_id IN ({List(g)}))");
             }
             if (exclude.Count > 0)
             {
@@ -490,8 +824,18 @@ public sealed class TagStore : IDisposable
                 tx.Commit();
                 Touched();
             }
-        return results.ToList();
+        // Recycled items keep their file id, so they resolve to C:\$Recycle.Bin\...: leave them out, but keep their tags for
+        // when they're restored.
+        return results.Where(r => !IsInRecycleBin(r.LastKnownPath)).ToList();
     }
+
+    /// <summary>
+    /// True for paths inside a drive's Recycle Bin (X:\$Recycle.Bin\...), or on macOS the Trash (~/.Trash/..., or
+    /// /Volumes/X/.Trashes/... on other drives).
+    /// </summary>
+    public static bool IsInRecycleBin(string path) => OperatingSystem.IsWindows()
+        ? path.Contains(@"\$Recycle.Bin\", StringComparison.OrdinalIgnoreCase)
+        : path.Contains("/.Trash/", FileIdentity.PathComparison) || path.Contains("/.Trashes/", FileIdentity.PathComparison);
 
     /// <summary>Removes items whose files no longer exist. Items on drives that are not connected are kept.</summary>
     public int Prune()

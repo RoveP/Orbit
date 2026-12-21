@@ -108,13 +108,13 @@ public static class TagCarry
             {
                 var names = new List<string>();
                 foreach (var id in ids)
-                    if (App.Tags.GetTag(id) is { } t) { used[id] = t; names.Add(t.Name); }
+                    if (App.Tags.GetTag(id) is { } t) { used[id] = t; names.Add(t.FullName); }
                 if (names.Count > 0)
                     items.Add(new ManifestItem((rel.Length == 0 ? name : name + "/" + rel).Replace('\\', '/'), names));
             }
         }
         if (items.Count == 0) return null;
-        var tags = used.Values.Select(t => new ManifestTag(t.Name, t.Color, t.Icon)).ToList();
+        var tags = used.Values.Select(t => new ManifestTag(t.FullName, t.Color, t.Icon)).ToList();
         return JsonSerializer.Serialize(new Manifest(1, tags, items), Json);
     }
 
@@ -136,7 +136,7 @@ public static class TagCarry
         {
             if (tagIds.TryGetValue(name, out var id)) return id;
             var info = m.Tags?.FirstOrDefault(t => t.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-            id = (App.Tags.FindTag(name) ?? App.Tags.CreateTag(name, info?.Color, info?.Icon ?? "●")).Id;
+            id = (App.Tags.FindTag(name) ?? App.Tags.CreateTag(name, info?.Color, info?.Icon ?? TagIcons.Default)).Id;
             return tagIds[name] = id;
         }
 

@@ -10,11 +10,16 @@ database, so anything you do shows up in the app within a couple of seconds.
 
 Tags follow files through renames and moves on the same drive, so a path from `tagx find` is always the current one.
 
+Every tag is a **value of an attribute** (Orbit calls them attributes): `Squad: Red` is the value Red of the attribute
+Squad, and a name without an attribute (`Work`) is a value of the attribute **Tags**. `tagx tags` lists full names like
+"Tags: Work" and "Squad: Red"; `tagx attrs` lists attributes with their values. A bare name finds a value when only one
+attribute has it (Tags first).
+
 ## Commands
 
 ```
 tagx tags [--json]                                  list tags, colors and item counts
-tagx find --tag A [--tag B] [--any] [--not C] [--under <folder>] [--files|--dirs] [--json]
+tagx find --tag A [--tag B] [--attr S] [--any] [--not C] [--under <folder>] [--files|--dirs] [--json]
 tagx show <path>... [--json]                        tags on given files/folders
 tagx tag <path>... --tag A [--tag B] [--color <c>]  add tags (missing tags are created)
 tagx untag <path>... --tag A                        remove tags
@@ -25,9 +30,13 @@ tagx delete <name>                                  removes the tag from every i
 tagx search <everything query> [--limit N] [--json] search the whole PC with Everything
 tagx prune                                          forget items whose files were deleted
 tagx colors                                         color names
+tagx attrs [--json]                                 attributes, their icons and values
+tagx attr create|rename|icon|delete <name> ...
+tagx move <tag> <attribute>                         move a value to another attribute
 ```
 
 - `find` with several `--tag` means items with ALL of them; add `--any` for items with ANY of them. `--not` excludes.
+  `--attr Squad` means "any value of Squad" (`--attr Squad --tag Urgent` = some Squad value and Urgent).
 - Tag names are case-insensitive.
 - Paths: absolute paths are safest. `*` and `?` work in the last part of a path. `-` reads paths from stdin, one per line,
   which is the way to tag many files: `tagx search "ext:pdf invoice" --limit 500 | tagx tag - --tag Invoices`
@@ -38,7 +47,8 @@ tagx colors                                         color names
 ## How to work
 
 1. Before tagging with a name the user did not spell out exactly, run `tagx tags` and reuse an existing tag
-   (e.g. use "Work" rather than creating "work-stuff"). Create a new tag only when nothing fits; pick a color with
+   (e.g. use "Work" rather than creating "work-stuff"), in the attribute it already lives in. Use `Attribute: Value` when
+   the user names a kind of thing ("Squad: Red", "Client: Acme"); otherwise a plain name goes in Tags. Create a new tag only when nothing fits; pick a color with
    `--color` if the user named one, otherwise let tagx choose.
 2. When the files to tag come from a search, show the user how many items and a sample of paths before tagging
    more than about 20 items, unless they clearly asked for all of them.

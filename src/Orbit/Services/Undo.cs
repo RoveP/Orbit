@@ -106,8 +106,8 @@ public static class Undo
         if (affected.Count == 0) return;
         if (add) App.Tags.AddTag(affected, tagId); else App.Tags.RemoveTag(affected, tagId);
         AppEvents.RaiseTagsChanged();
-        var name = App.Tags.GetTag(tagId)?.Name ?? "tag";
-        Push(new TagAction(affected, tagId, add, $"{(add ? "tag" : "untag")} \"{name}\" on {Count(affected)}"));
+        var name = App.Tags.GetTag(tagId)?.FullName ?? "value";
+        Push(new TagAction(affected, tagId, add, $"{(add ? "add" : "remove")} \"{name}\" on {Count(affected)}"));
     }
 
     /// <summary>Runs several recorded changes and folds them into one undo step.</summary>
@@ -257,7 +257,7 @@ public sealed class TagAction(List<string> paths, long tagId, bool added, string
 
     private Task<bool> Apply(bool add)
     {
-        if (App.Tags.GetTag(tagId) == null) throw new InvalidOperationException("That tag has been deleted.");
+        if (App.Tags.GetTag(tagId) == null) throw new InvalidOperationException("That value has been deleted.");
         var existing = paths.Where(Path.Exists).ToList();
         if (add) App.Tags.AddTag(existing, tagId); else App.Tags.RemoveTag(existing, tagId);
         AppEvents.RaiseTagsChanged();

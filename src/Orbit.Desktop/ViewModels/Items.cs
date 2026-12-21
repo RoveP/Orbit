@@ -47,12 +47,26 @@ public static class TagLook
         return lum > 160 ? Avalonia.Media.Brushes.Black : Avalonia.Media.Brushes.White;
     }
 
+    // Tags store an icon name ("star", the SVG files in src/Orbit/TagIcons); older databases store a symbol. Until the SVG
+    // icons are ported, a name is drawn as the symbol it replaced.
+    private static readonly Dictionary<string, string> Symbols = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["orb"] = "●", ["team"] = "👥", ["person"] = "👤", ["star"] = "★", ["branch"] = "⬢", ["code"] = "</>", ["folder"] = "▰",
+        ["file"] = "▮", ["briefcase"] = "⬟", ["bug"] = "✹", ["tag"] = "◆", ["heart"] = "♥", ["flag"] = "⚑",
+        ["important"] = "!", ["priority"] = "▲", ["done"] = "✓", ["health"] = "✚", ["bolt"] = "⚡", ["sparkle"] = "✦",
+        ["cloud"] = "☁", ["home"] = "⌂", ["mail"] = "✉", ["pencil"] = "✎", ["music"] = "♬", ["coins"] = "$",
+        ["infinity"] = "∞", ["question"] = "?", ["calendar"] = "▦", ["lock"] = "⊡", ["package"] = "⬚", ["square"] = "■",
+        ["sun"] = "☀", ["hexagon"] = "⬣",
+    };
+
     /// <summary>One icon the WPF app stores is a Segoe Fluent Icons glyph (Code), which macOS has no font for.</summary>
     public static string Icon(string icon) => icon switch
     {
         "\uE943" => "</>",
         _ when icon.Length > 0 && icon[0] is >= '\uE000' and <= '\uF8FF' => "●",
         "" => "●",
+        _ when Symbols.TryGetValue(icon, out var s) => s,
+        _ when icon.Length > 2 => "●", // an icon name we don't know (a user's own SVG)
         _ => icon,
     };
 

@@ -45,6 +45,103 @@ public partial class PaneView : UserControl
         IconList.PreviewMouseLeftButtonUp += List_PreviewMouseLeftButtonUp;
         DetailsList.PreviewMouseWheel += List_PreviewMouseWheel;
         IconList.PreviewMouseWheel += List_PreviewMouseWheel;
+        Loaded += (_, _) => { AppEvents.TagsChanged += QueueTagColumns; UpdateTagColumns(); };
+        Unloaded += (_, _) => AppEvents.TagsChanged -= QueueTagColumns;
+    }
+
+    // ---------- tag columns ----------
+
+    private readonly Dictionary<long, GridViewColumn> _attributeColumns = [];
+    private static ItemsPanelTemplate? _chipPanel;
+    private bool _tagColumnsQueued;
+    private System.Collections.Specialized.INotifyCollectionChanged? _watchedItems;
+
+    /// <summary>Updates the attribute columns once things settle (after a batch of list or tag changes).</summary>
+    private void QueueTagColumns()
+    {
+        if (_tagColumnsQueued) return;
+        _tagColumnsQueued = true;
+        Dispatcher.BeginInvoke(() => { _tagColumnsQueued = false; UpdateTagColumns(); }, System.Windows.Threading.DispatcherPriority.Background);
+    }
+
+    /// <summary>Follows the shown items, so columns appear and disappear with the values in the list.</summary>
+    private void WatchItems()
+    {
+        if (_watchedItems != null) _watchedItems.CollectionChanged -= Items_CollectionChanged;
+        _watchedItems = Tab?.Items;
+        if (_watchedItems != null) _watchedItems.CollectionChanged += Items_CollectionChanged;
+        QueueTagColumns();
+    }
+
+    private void Items_CollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => QueueTagColumns();
+
+    /// <summary>
+    /// The details list's attribute columns: one per attribute that an item in the list has a value of; or, with
+    /// <see cref="AppSettings.TagsInOneColumn"/>, one Attributes column (when any item has a value). Columns keep the width
+    /// they were dragged to, also while hidden.
+    /// </summary>
+    private void UpdateTagColumns()
+    {
+        var cols = DetailsGrid.Columns;
+        var oneColumn = App.Settings?.TagsInOneColumn == true;
+        var used = (Tab?.Items ?? []).SelectMany(i => i.Tags).Select(c => c.AttributeId ?? 0).ToHashSet();
+        var all = Services.TagSort.SortedAttributes(App.Tags.GetAttributes()).ToList();
+        foreach (var (id, c) in _attributeColumns.ToList())
+            if (!all.Any(a => a.Id == id)) { cols.Remove(c); _attributeColumns.Remove(id); }
+        var attrs = oneColumn ? [] : all.Where(a => used.Contains(a.Id)).ToList();
+        foreach (var (id, c) in _attributeColumns)
+            if (!attrs.Any(a => a.Id == id)) cols.Remove(c);
+        for (var i = 0; i < attrs.Count; i++)
+        {
+            var a = attrs[i];
+            if (!_attributeColumns.TryGetValue(a.Id, out var col))
+            {
+                col = new GridViewColumn { Width = 130, CellTemplate = ChipsTemplate(a.Id) };
+                _attributeColumns[a.Id] = col;
+            }
+            if (!cols.Contains(col)) cols.Insert(1, col);
+            var header = new GridViewColumnHeader { Tag = "attr:" + a.Id, ToolTip = $"{a.Name}: its values. Click to sort." };
+            header.Click += Header_Click;
+            var content = new StackPanel { Orientation = Orientation.Horizontal };
+            content.Children.Add(new TagGlyph { Icon = a.Icon, Fill = TagBrushes.AttributeIcon, Width = 13, Height = 13, Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center });
+            content.Children.Add(new TextBlock { Text = a.Name, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+            header.Content = content;
+            col.Header = header;
+            var at = cols.IndexOf(col);
+            if (at != 1 + i) cols.Move(at, 1 + i);
+        }
+        // The one column with every value: when asked for and an item has a value.
+        var showAll = oneColumn && used.Count > 0;
+        if (showAll && !cols.Contains(TagsColumn)) cols.Insert(1, TagsColumn);
+        else if (!showAll) cols.Remove(TagsColumn);
+    }
+
+    /// <summary>A cell with chips (see <see cref="ChipsOfConverter"/> for <paramref name="which"/>).</summary>
+    private DataTemplate ChipsTemplate(object? which)
+    {
+        if (_chipPanel == null)
+        {
+            var panel = new FrameworkElementFactory(typeof(StackPanel));
+            panel.SetValue(StackPanel.OrientationProperty, Orientation.Horizontal);
+            _chipPanel = new ItemsPanelTemplate(panel);
+            _chipPanel.Seal();
+        }
+        var items = new FrameworkElementFactory(typeof(ItemsControl));
+        items.SetBinding(ItemsControl.ItemsSourceProperty, new Binding(nameof(ItemViewModel.Tags)) { Converter = ChipsOfConverter.Instance, ConverterParameter = which });
+        items.SetValue(ItemsControl.ItemTemplateProperty, FindResource("TagChipTemplate"));
+        items.SetValue(ItemsControl.ItemsPanelProperty, _chipPanel);
+        items.SetValue(ClipToBoundsProperty, true);
+        var t = new DataTemplate(typeof(ItemViewModel)) { VisualTree = items };
+        t.Seal();
+        return t;
+    }
+
+    /// <summary>Switches between a column per attribute and one Tags column (in every pane).</summary>
+    public static void ToggleTagColumns()
+    {
+        App.Settings.TagsInOneColumn = !App.Settings.TagsInOneColumn;
+        App.Settings.Save();
+        AppEvents.RaiseTagsChanged();
     }
 
     // ---------- view: details or icons ----------
@@ -113,6 +210,10 @@ public partial class PaneView : UserControl
         }
         menu.Items.Add(new Separator());
         menu.Items.Add(GroupMenu());
+        var oneCol = Add(menu, "All attributes in one column", "\uE8A4", ToggleTagColumns);
+        oneCol.IsCheckable = true;
+        oneCol.IsChecked = App.Settings.TagsInOneColumn;
+        oneCol.ToolTip = "Off: each attribute gets its own column in the details view.";
         Add(menu, "Calculate folder sizes", "\uE9F9", () => _ = CalculateFolderSizes()).IsEnabled = Tab?.Items.Any(i => i.IsDirectory) == true;
         menu.Items.Add(new Separator());
         Add(menu, "Use this view for all folders", "\uE8A9", () => Tab?.UseViewEverywhere()).ToolTip =
@@ -126,8 +227,23 @@ public partial class PaneView : UserControl
         foreach (var g in Enum.GetValues<GroupBy>())
         {
             if (g == GroupBy.Location && Tab?.ShowLocationColumn != true) continue;
+            if (g == GroupBy.Attribute) continue; // one entry per attribute, below
             var mi = new MenuItem { Header = Grouping.Label(g), IsChecked = Tab?.GroupBy == g };
             mi.Click += (_, _) => Tab?.SetGroupBy(g);
+            group.Items.Add(mi);
+        }
+        var attrs = Services.TagSort.SortedAttributes(App.Tags.GetAttributes()).ToList();
+        if (attrs.Count > 0) group.Items.Add(new Separator());
+        foreach (var a in attrs)
+        {
+            var id = a.Id;
+            var mi = new MenuItem
+            {
+                Header = a.Name.Replace("_", "__"),
+                IsChecked = Tab?.GroupBy == GroupBy.Attribute && Tab.GroupAttribute == id,
+                Icon = new TagGlyph { Icon = a.Icon, Fill = TagBrushes.AttributeIcon, Width = 16, Height = 16 },
+            };
+            mi.Click += (_, _) => Tab?.SetGroupBy(GroupBy.Attribute, id);
             group.Items.Add(mi);
         }
         return group;
@@ -192,7 +308,8 @@ public partial class PaneView : UserControl
     private MainWindow? Main => Window.GetWindow(this) as MainWindow;
     private List<ItemViewModel> Selected => List.SelectedItems.Cast<ItemViewModel>().ToList();
     private List<string> SelectedPaths => Selected.Where(i => !i.IsMissing).Select(i => i.FullPath).ToList();
-    private bool IsFileOpsLocation => Tab?.Current is not HomeLocation and not ArchiveLocation;
+    private bool IsFileOpsLocation => Tab?.Current is not HomeLocation and not ArchiveLocation and not RecycleBinLocation;
+    private bool InRecycleBin => Tab?.Current is RecycleBinLocation;
 
     /// <summary>Height of the tabs, address bar and command bar; the window lines the sidebar up below it.</summary>
     public double HeaderHeight => IsLoaded ? ListArea.TranslatePoint(new Point(0, 0), this).Y - ListArea.Margin.Top : 0;
@@ -246,6 +363,7 @@ public partial class PaneView : UserControl
         ApplyViewMode();
         ApplyGrouping();
         UpdateColumnsAndEmptyState();
+        WatchItems();
     }
 
     private void Tab_PropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -255,7 +373,7 @@ public partial class PaneView : UserControl
             case nameof(TabViewModel.ShowLocationColumn) or nameof(TabViewModel.Items) or nameof(TabViewModel.IsLoading)
                 or nameof(TabViewModel.StatusText) or nameof(TabViewModel.HasError):
                 UpdateColumnsAndEmptyState();
-                if (e.PropertyName == nameof(TabViewModel.Items)) ApplyGrouping();
+                if (e.PropertyName == nameof(TabViewModel.Items)) { ApplyGrouping(); WatchItems(); }
                 break;
             case nameof(TabViewModel.Current):
                 Main?.OnActiveTabChanged(this);
@@ -276,15 +394,17 @@ public partial class PaneView : UserControl
     {
         var t = Tab;
         LocationColumn.Width = t?.ShowLocationColumn == true ? 260 : 0;
+        ModifiedHeader.Content = t?.Current is RecycleBinLocation ? "Date deleted" : "Date modified";
         if (t == null || t.IsLoading || t.HasError || t.Items.Count > 0) { EmptyText.Visibility = Visibility.Collapsed; return; }
         EmptyText.Text = t.Current switch
         {
-            TagLocation { Include.Length: 0, Exclude.Length: 0 } => "Pick one or more tags in the sidebar.",
-            TagLocation => "Nothing has this tag yet.\nRight-click files or folders and choose Tags to tag them.",
+            TagLocation { IsEmpty: true } => "Pick one or more values or attributes in the sidebar.",
+            TagLocation => "Nothing has this yet.\nRight-click files or folders and choose Attributes to set them.",
             SearchLocation => "No results.",
             FolderLocation when t.IsSearching => "No results in this folder.",
             StartLocation when t.IsSearching => "No results.",
             StartLocation => "",
+            RecycleBinLocation => "The Recycle Bin is empty.",
             _ => "This folder is empty.",
         };
         EmptyText.Visibility = Visibility.Visible;
@@ -296,6 +416,12 @@ public partial class PaneView : UserControl
     public void Open(ItemViewModel item, OpenTarget target = OpenTarget.Here)
     {
         if (item.IsMissing) return;
+        if (item is RecycledItemViewModel)
+        {
+            // Files open as they are (read only, like Explorer's preview); folders have to be restored first.
+            if (!item.IsDirectory) Shell.Open(item.FullPath);
+            return;
+        }
         Location loc;
         if (Tab?.Current is ArchiveLocation a)
         {
@@ -426,8 +552,42 @@ public partial class PaneView : UserControl
     private void TabStrip_DragLeave(object sender, DragEventArgs e) => TabMarker.Visibility = Visibility.Collapsed;
 
     /// <summary>Tabs take the room they need, leaving space for the + button right after the last one.</summary>
-    private void TabHeader_SizeChanged(object sender, SizeChangedEventArgs e) =>
-        TabStrip.MaxWidth = Math.Max(0, TabHeader.ActualWidth - NewTabButton.Width - NewTabButton.Margin.Left);
+    private void TabHeader_SizeChanged(object sender, SizeChangedEventArgs e) => FitTabStrip();
+
+    /// <summary>Tabs get the row minus the icon, the new-tab button and a gap that's always free for dragging the window.</summary>
+    private void FitTabStrip()
+    {
+        var icon = AppIcon.Visibility == Visibility.Visible ? AppIcon.Width + AppIcon.Margin.Left + AppIcon.Margin.Right : 0;
+        TabStrip.MaxWidth = Math.Max(0, TabHeader.ActualWidth - icon - NewTabButton.Width - NewTabButton.Margin.Left - DragGap);
+    }
+
+    private const double DragGap = 40;
+
+    /// <summary>
+    /// This pane's part in the title bar: <paramref name="first"/> shows the Orbit icon; <paramref name="captionButtons"/> is the
+    /// width kept free on the right for Windows' minimize/maximize/close (0 except in the rightmost pane).
+    /// </summary>
+    public void SetTitleBar(bool first, double captionButtons)
+    {
+        AppIcon.Visibility = first ? Visibility.Visible : Visibility.Collapsed;
+        var m = new Thickness(first ? 2 : 6, 6, 6 + captionButtons, 0);
+        if (TabRow.Margin != m) TabRow.Margin = m;
+        FitTabStrip();
+    }
+
+    /// <summary>Bottom of the tab row: the height of the window's title bar area.</summary>
+    public double TabRowBottom => TabRow.Margin.Top + TabRow.ActualHeight;
+
+    private void AppIcon_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        // Like a title bar icon: click shows the window menu (move, size, minimize...), double-click closes.
+        if (Main == null) return;
+        if (e.ClickCount == 2) { Main.Close(); return; }
+        var p = AppIcon.PointToScreen(new Point(0, AppIcon.ActualHeight + 4));
+        var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(AppIcon);
+        SystemCommands.ShowSystemMenu(Main, new Point(p.X / dpi.DpiScaleX, p.Y / dpi.DpiScaleY));
+        e.Handled = true;
+    }
 
     /// <summary>Index a dropped tab goes to: before the first tab whose middle is right of the mouse.</summary>
     private int TabInsertIndex(DragEventArgs e)
@@ -670,6 +830,7 @@ public partial class PaneView : UserControl
 
     private void Header_Click(object sender, RoutedEventArgs e)
     {
+        if (sender is GridViewColumnHeader { Tag: string a } && a.StartsWith("attr:") && long.TryParse(a[5..], out var attr)) { Tab?.SortByAttribute(attr); return; }
         if (sender is not GridViewColumnHeader { Tag: string s } || !Enum.TryParse<SortColumn>(s, out var col)) return;
         if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) Tab?.SetThenBy(col); // Shift+click: sort by this second
         else Tab?.SortBy(col);
@@ -680,11 +841,24 @@ public partial class PaneView : UserControl
         var menu = new ContextMenu { PlacementTarget = (UIElement)sender, Placement = PlacementMode.Bottom };
         foreach (var col in Enum.GetValues<SortColumn>())
         {
-            if (col == SortColumn.Location && Tab?.ShowLocationColumn != true) continue;
+            if (col == SortColumn.Attribute || (col == SortColumn.Location && Tab?.ShowLocationColumn != true)) continue;
             var mi = new MenuItem { Header = ColumnName(col), IsChecked = Tab?.SortColumn == col };
             mi.Click += (_, _) => Tab?.SortBy(col);
             menu.Items.Add(mi);
         }
+        if (App.Settings.TagsInOneColumn != true)
+            foreach (var a in Services.TagSort.SortedAttributes(App.Tags.GetAttributes()))
+            {
+                var id = a.Id;
+                var mi = new MenuItem
+                {
+                    Header = a.Name.Replace("_", "__"),
+                    IsChecked = Tab?.SortColumn == SortColumn.Attribute && Tab.SortAttribute == id,
+                    Icon = new TagGlyph { Icon = a.Icon, Fill = TagBrushes.AttributeIcon, Width = 16, Height = 16 },
+                };
+                mi.Click += (_, _) => Tab?.SortByAttribute(id);
+                menu.Items.Add(mi);
+            }
         menu.Items.Add(new Separator());
         var dir = new MenuItem { Header = Tab?.SortDescending == true ? "Descending" : "Ascending", Icon = TagMenu.Glyph(Tab?.SortDescending == true ? "\uE74B" : "\uE74A") };
         dir.Click += (_, _) => { if (Tab != null) Tab.SortBy(Tab.SortColumn); };
@@ -695,7 +869,7 @@ public partial class PaneView : UserControl
         then.Items.Add(none);
         foreach (var col in Enum.GetValues<SortColumn>())
         {
-            if (col == Tab?.SortColumn || (col == SortColumn.Location && Tab?.ShowLocationColumn != true)) continue;
+            if (col == Tab?.SortColumn || col == SortColumn.Attribute || (col == SortColumn.Location && Tab?.ShowLocationColumn != true)) continue;
             var mi = new MenuItem { Header = ColumnName(col) + (Tab?.ThenBy == col ? (Tab.ThenDescending ? "  ↓" : "  ↑") : ""), IsChecked = Tab?.ThenBy == col };
             mi.Click += (_, _) => Tab?.SetThenBy(col);
             then.Items.Add(mi);
@@ -706,7 +880,12 @@ public partial class PaneView : UserControl
         menu.IsOpen = true;
     }
 
-    private static string ColumnName(SortColumn c) => c == SortColumn.Modified ? "Date modified" : c.ToString();
+    private string ColumnName(SortColumn c) => c switch
+    {
+        SortColumn.Modified => InRecycleBin ? "Date deleted" : "Date modified",
+        SortColumn.Tags => "Attributes",
+        _ => c.ToString(),
+    };
 
     private void More_Click(object sender, RoutedEventArgs e) => Main?.ShowMoreMenu((UIElement)sender);
 
@@ -747,6 +926,8 @@ public partial class PaneView : UserControl
             case Key.Enter: OpenSelection(ctrl ? OpenTarget.BackgroundTab : OpenTarget.Here); break;
             case Key.Back: Tab?.GoBack(); break;
             case Key.F2: StartRename(); break;
+            case Key.Delete when InRecycleBin: DeleteRecycledForever(); break;
+            case Key.R when ctrl && InRecycleBin: RestoreRecycled(); break;
             case Key.Delete: _ = DeleteSelection(permanent: shift); break;
             case Key.C when ctrl && shift: CopyPaths(); break;
             case Key.C when ctrl: Copy(cut: false); break;
@@ -932,7 +1113,11 @@ public partial class PaneView : UserControl
     private void Copy_Click(object sender, RoutedEventArgs e) => Copy(cut: false);
     private void Paste_Click(object sender, RoutedEventArgs e) => _ = Paste(null);
     private void Rename_Click(object sender, RoutedEventArgs e) => StartRename();
-    private void Delete_Click(object sender, RoutedEventArgs e) => _ = DeleteSelection(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
+    private void Delete_Click(object sender, RoutedEventArgs e)
+    {
+        if (InRecycleBin) DeleteRecycledForever();
+        else _ = DeleteSelection(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
+    }
 
     // ---------- tagging ----------
 
@@ -942,7 +1127,7 @@ public partial class PaneView : UserControl
         var sel = Selected;
         if (sel.Count == 0)
         {
-            MessageBox.Show(Main!, "Select the files or folders you want to tag first.", "Tag");
+            MessageBox.Show(Main!, "Select the files or folders first.", "Attributes");
             return;
         }
         var menu = TagMenu.BuildStandalone(Main!, sel);
@@ -1000,7 +1185,8 @@ public partial class PaneView : UserControl
             return;
         }
 
-        List.ContextMenu = Tab.Current is ArchiveLocation arc
+        List.ContextMenu = InRecycleBin ? (sel.Count > 0 ? BuildRecycledItemMenu(sel) : BuildRecycleBinBackgroundMenu())
+            : Tab.Current is ArchiveLocation arc
             ? (sel.Count > 0 ? BuildArchiveItemMenu(arc, sel) : BuildArchiveBackgroundMenu(arc))
             : sel.Count > 0 ? BuildItemMenu(sel, screen) : BuildBackgroundMenu(screen);
         if (List.ContextMenu.Items.Count == 0) e.Handled = true;
@@ -1110,6 +1296,84 @@ public partial class PaneView : UserControl
         return m;
     }
 
+    // ---------- Recycle Bin ----------
+
+    private List<RecycledItemViewModel> SelectedRecycled => Selected.OfType<RecycledItemViewModel>().ToList();
+
+    private ContextMenu BuildRecycledItemMenu(List<ItemViewModel> sel)
+    {
+        var m = new ContextMenu();
+        Add(m, "Restore", "\uE777", RestoreRecycled, "Ctrl+R").FontWeight = FontWeights.SemiBold;
+        if (sel.Count == 1 && !sel[0].IsDirectory) Add(m, "Open", "\uE8E5", () => OpenSelection(), "Enter");
+        m.Items.Add(new Separator());
+        m.Items.Add(TagMenu.Build(Main!, sel));
+        m.Items.Add(new Separator());
+        Add(m, "Delete permanently", "\uE74D", DeleteRecycledForever, "Del");
+        m.Items.Add(new Separator());
+        Add(m, "Refresh", "\uE72C", () => Tab?.Refresh(), "F5");
+        if (Tab?.Items.Count > 0) Add(m, "Empty Recycle Bin", "\uE74D", EmptyRecycleBin);
+        return m;
+    }
+
+    private ContextMenu BuildRecycleBinBackgroundMenu()
+    {
+        var m = new ContextMenu();
+        Add(m, "Refresh", "\uE72C", () => Tab?.Refresh(), "F5");
+        if (Tab?.Items.Count > 0) Add(m, "Empty Recycle Bin", "\uE74D", EmptyRecycleBin);
+        return m;
+    }
+
+    /// <summary>Puts the selected items back where they were deleted from; then shows where they went.</summary>
+    public void RestoreRecycled()
+    {
+        var sel = SelectedRecycled;
+        if (sel.Count == 0 || Main == null) return;
+        var failed = new List<string>();
+        var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var r in sel)
+        {
+            try { folders.Add(Path.GetDirectoryName(RecycleBinItems.Restore(r.Item))!); }
+            catch (Exception ex) { failed.Add($"{r.Name}: {ex.Message}"); }
+        }
+        AppEvents.RaiseFoldersChanged(folders);
+        AppEvents.RaiseTagsChanged(); // restored items count towards their tags again
+        Tab?.Refresh();
+        if (failed.Count > 0) MessageBox.Show(Main, "Couldn't restore:\n" + string.Join("\n", failed), "Restore", MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+
+    private void DeleteRecycledForever()
+    {
+        var sel = SelectedRecycled;
+        if (sel.Count == 0 || Main == null) return;
+        var what = sel.Count == 1 ? $"\"{sel[0].Name}\"" : $"these {sel.Count} items";
+        if (!App.IsTestRun && MessageBox.Show(Main, $"Delete {what} permanently? This can't be undone.", "Delete permanently",
+                MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
+        var index = List.SelectedIndex;
+        var failed = new List<string>();
+        foreach (var r in sel)
+        {
+            try { RecycleBinItems.DeleteForever(r.Item); }
+            catch (Exception ex) { failed.Add($"{r.Name}: {ex.Message}"); }
+        }
+        _ = RefreshAndSelect(index);
+        if (failed.Count > 0) MessageBox.Show(Main, "Couldn't delete:\n" + string.Join("\n", failed), "Delete", MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+
+    private async Task RefreshAndSelect(int index)
+    {
+        if (Tab == null) return;
+        await Tab.RefreshAsync();
+        if (List.Items.Count > 0) { List.SelectedIndex = Math.Min(Math.Max(index, 0), List.Items.Count - 1); FocusList(); }
+    }
+
+    /// <summary>Empties the Recycle Bin on every drive (Windows asks first).</summary>
+    public void EmptyRecycleBin()
+    {
+        if (Main == null) return;
+        RecycleBinItems.Empty(new System.Windows.Interop.WindowInteropHelper(Main).Handle);
+        Tab?.Refresh();
+    }
+
     // ---------- command palette ----------
 
     /// <summary>What this pane offers the command palette, given its location and selection.</summary>
@@ -1122,6 +1386,8 @@ public partial class PaneView : UserControl
         const string F = "File", V = "View", N = "Go";
 
         yield return new("Open", "\uE8E5", () => OpenSelection(), "Enter", F, any);
+        yield return new("Restore from Recycle Bin", "\uE777", RestoreRecycled, "Ctrl+R", F, any && InRecycleBin);
+        yield return new("Empty Recycle Bin", "\uE74D", EmptyRecycleBin, null, F, InRecycleBin);
         yield return new("Open in new tab", "\uEC6C", () => OpenSelection(OpenTarget.BackgroundTab), "Ctrl+Enter", F, sel.Any(i => i.IsDirectory));
         yield return new("Open in the other pane", "\uE89F", () => OpenSelection(OpenTarget.OtherPane), null, F, sel.Any(i => i.IsDirectory));
         yield return new("New folder", "\uE8F4", () => _ = NewFolder(), "Ctrl+Shift+N", F, files);
@@ -1137,7 +1403,7 @@ public partial class PaneView : UserControl
         yield return new("Delete permanently", "\uE74D", () => _ = DeleteSelection(true), "Shift+Del", F, files && any);
         yield return new("Properties", "\uE946", () => Shell.ShowProperties(SelectedPaths), "Alt+Enter", F, any && arc == null);
         yield return new("Select all", "\uE8B3", () => { FocusList(); List.SelectAll(); }, "Ctrl+A", F);
-        yield return new("Tag selection…", "\uE8EC", ShowTagFlyout, "Ctrl+G", F, any && arc == null);
+        yield return new("Set attributes on the selection…", "\uE8EC", ShowTagFlyout, "Ctrl+G", F, any && arc == null);
         yield return new("Compress to ZIP", "\uE7B8", () => _ = CompressSelection("zip"), null, F, files && any);
         yield return new("Compress to 7z", "\uE7B8", () => _ = CompressSelection("7z"), null, F, files && any);
         yield return new("Extract here", "\uE8B7", () => _ = ExtractSelected(), "Ctrl+Shift+E", F, sel.Any(i => !i.IsDirectory && Archives.IsArchive(i.FullPath)));
@@ -1145,10 +1411,22 @@ public partial class PaneView : UserControl
         yield return new("Calculate folder sizes", "\uE9F9", () => _ = CalculateFolderSizes(), null, F, Tab?.Current is FolderLocation or SearchLocation or TagLocation);
 
         foreach (var v in Views) yield return new("View: " + v.Name, v.Glyph, () => SetView(v.Size), v.Keys, V);
-        foreach (var g in Enum.GetValues<GroupBy>())
+        foreach (var g in Enum.GetValues<GroupBy>().Where(g => g != GroupBy.Attribute))
             yield return new("Group by: " + Grouping.Label(g), "\uF168", () => Tab?.SetGroupBy(g), null, V, g != GroupBy.Location || Tab?.ShowLocationColumn == true);
-        foreach (var c in Enum.GetValues<SortColumn>())
+        foreach (var a in Services.TagSort.SortedAttributes(App.Tags.GetAttributes()))
+        {
+            var id = a.Id;
+            yield return new("Group by: " + a.Name, "\uF168", () => Tab?.SetGroupBy(GroupBy.Attribute, id), null, V);
+        }
+        foreach (var c in Enum.GetValues<SortColumn>().Where(c => c != SortColumn.Attribute))
             yield return new("Sort by: " + ColumnName(c), "\uE8CB", () => Tab?.SortBy(c), null, V, c != SortColumn.Location || Tab?.ShowLocationColumn == true);
+        if (!App.Settings.TagsInOneColumn)
+            foreach (var a in Services.TagSort.SortedAttributes(App.Tags.GetAttributes()))
+            {
+                var id = a.Id;
+                yield return new("Sort by: " + a.Name, "\uE8CB", () => Tab?.SortByAttribute(id), null, V);
+            }
+        yield return new(App.Settings.TagsInOneColumn ? "Give each attribute its own column" : "Show all attributes in one column", "\uE8A4", ToggleTagColumns, null, V);
         yield return new("Use this view for all folders", "\uE8A9", () => Tab?.UseViewEverywhere(), null, V);
 
         yield return new("Back", "\uE72B", () => Tab?.GoBack(), "Alt+Left", N, Tab?.CanGoBack == true);
@@ -1290,7 +1568,7 @@ public partial class PaneView : UserControl
         {
             // Empty space: start a box selection (not on scroll bars or column headers).
             if (e.OriginalSource is DependencyObject o && (FindParent<ScrollBar>(o) != null || FindParent<GridViewColumnHeader>(o) != null)) return;
-            if (e.ClickCount != 1 || Tab?.Current is HomeLocation) return;
+            if (e.ClickCount != 1 || Tab?.Current is HomeLocation) return; // box selection works in the Recycle Bin too
             _marquee = new Marquee(List, e.GetPosition(List), Keyboard.Modifiers.HasFlag(ModifierKeys.Control));
             List.Focus();
             List.CaptureMouse();
@@ -1344,7 +1622,7 @@ public partial class PaneView : UserControl
         if (Math.Abs(p.X - _dragStart.X) < SystemParameters.MinimumHorizontalDragDistance &&
             Math.Abs(p.Y - _dragStart.Y) < SystemParameters.MinimumVerticalDragDistance) return;
         var paths = SelectedPaths;
-        if (paths.Count == 0 || Tab?.Current is HomeLocation) return;
+        if (paths.Count == 0 || Tab?.Current is HomeLocation or RecycleBinLocation) return;
         _pendingSingleSelect = null;
         _dragItem = null;
         if (Tab?.Current is ArchiveLocation arc)
@@ -1356,7 +1634,11 @@ public partial class PaneView : UserControl
             return;
         }
         var data = new DataObject(DataFormats.FileDrop, paths.ToArray());
-        DragDrop.DoDragDrop(List, data, DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link);
+        // The row under the mouse travels with it (with a count when several are selected).
+        var row = ItemsControl.ContainerFromElement(List, Mouse.DirectlyOver as DependencyObject) as FrameworkElement
+                  ?? List.ItemContainerGenerator.ContainerFromItem(List.SelectedItem) as FrameworkElement;
+        using (DragGhost.Start(row, List, paths.Count))
+            DragDrop.DoDragDrop(List, data, DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link);
     }
 
     /// <summary>Folder a drop lands in: the folder under the mouse, else the current folder.</summary>

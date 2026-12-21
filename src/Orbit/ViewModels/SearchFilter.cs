@@ -7,10 +7,14 @@ namespace Orbit.ViewModels;
 /// The search box language, shared by tag views (filtered here) and folder/PC searches (sent to Everything):
 ///   words           name contains all of them
 ///   tag:Work  #Work  item has the tag;  -tag:Work  !#Work  it doesn't.  tag:"Client: Acme" for spaces
+///   squad:red       an attribute's value (squad:red;blue: either; squad:* any value; -squad:red: not it).
+///                   Values of one attribute count as either-or, everything else must all match.
 ///   ext:pdf;docx    extension
 ///   type:folder  type:file
 ///   size:>10mb  size:&lt;500kb  size:1mb-5mb
 ///   dm:today  dm:thisweek  dm:lastmonth  dm:2026  dm:2026-12  dm:&gt;2026-12-01   (also modified:)
+///   content:invoice  content:"due date"   the file's text contains it (also text:); Everything reads the files, so keep
+///                   it to a folder or narrow it with other terms
 /// Everything understands ext:, size: and dm: itself, so only the tag terms are taken out before searching there.
 /// </summary>
 public sealed class SearchFilter
@@ -22,14 +26,17 @@ public sealed class SearchFilter
     public DateTime? From { get; private set; }
     public DateTime? To { get; private set; }
     public bool? FoldersOnly { get; private set; }
-    public List<long> Tags { get; } = [];
+    /// <summary>Values an item must have: one from each group (tag:Red is a group of one; squad:red;blue a group of two).</summary>
+    public List<IReadOnlyCollection<long>> Tags { get; } = [];
     public List<long> NotTags { get; } = [];
     public List<string> UnknownTags { get; } = [];
+    /// <summary>Text the file must contain (content: / text:).</summary>
+    public List<string> Contents { get; } = [];
     /// <summary>The query without tag terms, for Everything.</summary>
     public string EverythingQuery { get; private set; } = "";
 
     public bool HasTagTerms => Tags.Count > 0 || NotTags.Count > 0 || UnknownTags.Count > 0;
-    public bool IsEmpty => Words.Count == 0 && Extensions.Count == 0 && MinSize == null && MaxSize == null && From == null && To == null && FoldersOnly == null && !HasTagTerms;
+    public bool IsEmpty => Words.Count == 0 && Contents.Count == 0 && Extensions.Count == 0 && MinSize == null && MaxSize == null && From == null && To == null && FoldersOnly == null && !HasTagTerms;
 
     public static SearchFilter Parse(string text)
     {
@@ -51,7 +58,7 @@ public sealed class SearchFilter
             switch (key)
             {
                 case "tag" or "tags":
-                    if (App.Tags.FindTag(value) is { } tag) (neg ? f.NotTags : f.Tags).Add(tag.Id);
+                    if (App.Tags.FindTag(value) is { } tag) { if (neg) f.NotTags.Add(tag.Id); else f.Tags.Add([tag.Id]); }
                     else f.UnknownTags.Add(value);
                     continue; // never sent to Everything
                 case "ext":
@@ -62,6 +69,11 @@ public sealed class SearchFilter
                     // Everything's own spelling
                     rest.Add(f.FoldersOnly == true ? "folder:" : "file:");
                     continue;
+                case "content" or "text":
+                    if (value.Length == 0) continue;
+                    f.Contents.Add(value);
+                    rest.Add("content:" + (value.Contains(' ') ? $"\"{value}\"" : value));
+                    continue;
                 case "folder" when value.Length == 0: f.FoldersOnly = true; break;
                 case "file" when value.Length == 0: f.FoldersOnly = false; break;
                 case "size":
@@ -71,6 +83,26 @@ public sealed class SearchFilter
                     ParseDate(value, f);
                     if (key != "dm") { rest.Add((neg ? "!" : "") + "dm:" + value); continue; }
                     break;
+                case not "" when App.Tags.FindAttribute(key) is { } attr:
+                {
+                    // squad:red  squad:red;blue  squad:*  (-squad:… excludes)
+                    var values = App.Tags.GetValues(attr.Id);
+                    var target = new List<long>();
+                    if (value.Trim() == "*")
+                    {
+                        if (values.Count == 0) f.UnknownTags.Add(attr.Name + ": *");
+                        target.AddRange(values.Select(v => v.Id));
+                    }
+                    else
+                        foreach (var part in value.Split(';', ',', '|').Select(p => p.Trim()).Where(p => p.Length > 0))
+                        {
+                            if (values.FirstOrDefault(v => v.Name.Equals(part, StringComparison.CurrentCultureIgnoreCase)) is { } match) target.Add(match.Id);
+                            else f.UnknownTags.Add($"{attr.Name}: {part}");
+                        }
+                    if (neg) f.NotTags.AddRange(target);
+                    else if (target.Count > 0) f.Tags.Add(target);
+                    continue; // never sent to Everything
+                }
                 default:
                     if (token.Trim('"').Length > 0) f.Words.Add(token.Trim('"'));
                     break;
@@ -91,13 +123,15 @@ public sealed class SearchFilter
         if (MaxSize is { } max && (i.IsDirectory || i.Size > max)) return false;
         if (From is { } from && i.Modified < from) return false;
         if (To is { } to && i.Modified >= to) return false;
+        if (Contents.Count > 0 && (i.IsDirectory || !Contents.All(c => FileText.Contains(i.FullPath, c)))) return false;
         return MatchesTags(i);
     }
 
     public bool MatchesTags(ItemViewModel i)
     {
         if (UnknownTags.Count > 0) return false;
-        foreach (var t in Tags) if (!i.Tags.Any(c => c.Id == t)) return false;
+        foreach (var group in Tags)
+            if (!group.Any(t => i.Tags.Any(c => c.Id == t))) return false;
         foreach (var t in NotTags) if (i.Tags.Any(c => c.Id == t)) return false;
         return true;
     }

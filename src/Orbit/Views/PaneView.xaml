@@ -21,9 +21,14 @@
                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" />
 
             <!-- Tab strip -->
-            <Grid Grid.Row="0" Margin="6,6,6,0">
+            <!-- Also the window's title bar (no Windows title bar above it): empty space drags the window. The first pane
+                 shows the Orbit icon; the last leaves room on the right for Windows' own minimize/maximize/close (SetTitleBar). -->
+            <Grid x:Name="TabRow" Grid.Row="0" Margin="6,6,6,0">
             <DockPanel x:Name="TabHeader" LastChildFill="False" SizeChanged="TabHeader_SizeChanged">
-                <ListBox x:Name="TabStrip" ItemsSource="{Binding Tabs}" SelectedItem="{Binding SelectedTab}"
+                <Image x:Name="AppIcon" DockPanel.Dock="Left" Source="/app.ico" Width="18" Height="18" Margin="8,0,10,0"
+                       VerticalAlignment="Center" Visibility="Collapsed" RenderOptions.BitmapScalingMode="HighQuality"
+                       WindowChrome.IsHitTestVisibleInChrome="True" MouseLeftButtonDown="AppIcon_MouseLeftButtonDown" ToolTip="Orbit" />
+                <ListBox x:Name="TabStrip" WindowChrome.IsHitTestVisibleInChrome="True" ItemsSource="{Binding Tabs}" SelectedItem="{Binding SelectedTab}"
                          ItemContainerStyle="{StaticResource TabItemStyle}" Background="Transparent" BorderThickness="0"
                          ScrollViewer.HorizontalScrollBarVisibility="Hidden" ScrollViewer.VerticalScrollBarVisibility="Disabled"
                          PreviewMouseDown="TabStrip_PreviewMouseDown" AllowDrop="True" DragOver="TabStrip_DragOver" Padding="0"
@@ -56,9 +61,8 @@
                                         <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
-                                                <TextBlock FontFamily="Segoe UI Symbol, Segoe Fluent Icons, Segoe MDL2 Assets"
-                                                           Text="{Binding Icon}" Foreground="{Binding Brush}" FontSize="12" Width="22"
-                                                           TextAlignment="Center" Margin="0,0,-3,0" />
+                                                <v:TagGlyph
+                                                           Icon="{Binding Icon}" Fill="{Binding Brush}" Height="15" Width="22" Margin="0,0,-3,0" />
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
@@ -69,7 +73,8 @@
                     </ListBox.ItemTemplate>
                 </ListBox>
                 <Button DockPanel.Dock="Left" Style="{StaticResource IconButton}" Content="&#xE710;" ToolTip="New tab (Ctrl+T)"
-                        Click="NewTab_Click" Height="30" Width="30" FontSize="12" Margin="4,0,0,0" x:Name="NewTabButton" />
+                        Click="NewTab_Click" Height="30" Width="30" FontSize="12" Margin="4,0,0,0" x:Name="NewTabButton"
+                        WindowChrome.IsHitTestVisibleInChrome="True" />
             </DockPanel>
             <!-- Where a dragged tab will land -->
             <Canvas x:Name="TabMarkerCanvas" IsHitTestVisible="False">
@@ -146,13 +151,13 @@
                 <DockPanel>
                     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
                         <Button Style="{StaticResource CommandButton}" Click="Sort_Click" ToolTip="Sort">
-                            <StackPanel Orientation="Horizontal"><v:DuoIcon Kind="sort" Accent="{StaticResource DuoAccentBrush}" Margin="0,0,7,0" /><TextBlock Text="Sort" /></StackPanel>
+                            <StackPanel Orientation="Horizontal"><v:DuoIcon Kind="sort" Accent="{DynamicResource AccentTextFillColorPrimaryBrush}" Margin="0,0,7,0" /><TextBlock Text="Sort" /></StackPanel>
                         </Button>
                         <Button Style="{StaticResource CommandButton}" Click="View_Click" ToolTip="View (Ctrl+mouse wheel changes the size)">
-                            <StackPanel Orientation="Horizontal"><v:DuoIcon x:Name="ViewIcon" Kind="details" Accent="{StaticResource DuoAccentBrush}" Margin="0,0,7,0" /><TextBlock Text="View" /></StackPanel>
+                            <StackPanel Orientation="Horizontal"><v:DuoIcon x:Name="ViewIcon" Kind="details" Accent="{DynamicResource AccentTextFillColorPrimaryBrush}" Margin="0,0,7,0" /><TextBlock Text="View" /></StackPanel>
                         </Button>
                         <ToggleButton x:Name="PreviewToggle" Style="{StaticResource CommandToggle}" Click="PreviewToggle_Click" ToolTip="Preview pane (Alt+P)">
-                            <StackPanel Orientation="Horizontal"><v:DuoIcon Kind="preview" Accent="{StaticResource DuoAccentBrush}" Margin="0,0,7,0" /><TextBlock Text="Preview" /></StackPanel>
+                            <StackPanel Orientation="Horizontal"><v:DuoIcon Kind="preview" Accent="{DynamicResource AccentTextFillColorPrimaryBrush}" Margin="0,0,7,0" /><TextBlock Text="Preview" /></StackPanel>
                         </ToggleButton>
                         <Button Style="{StaticResource CommandButton}" Click="More_Click" ToolTip="More">
                             <TextBlock Style="{StaticResource Glyph}" Text="&#xE712;" />
@@ -160,17 +165,17 @@
                     </StackPanel>
                     <StackPanel Orientation="Horizontal">
                         <Button Style="{StaticResource CommandButton}" Click="NewFolder_Click" ToolTip="New folder (Ctrl+Shift+N)" IsEnabled="{Binding SelectedTab.IsFolder}">
-                            <StackPanel Orientation="Horizontal"><v:DuoIcon Kind="newfolder" Accent="{StaticResource DuoAccentBrush}" Margin="0,0,7,0" /><TextBlock Text="New folder" /></StackPanel>
+                            <StackPanel Orientation="Horizontal"><v:DuoIcon Kind="newfolder" Accent="{DynamicResource AccentTextFillColorPrimaryBrush}" Margin="0,0,7,0" /><TextBlock Text="New folder" /></StackPanel>
                         </Button>
                         <Rectangle Width="1" Height="18" Fill="{DynamicResource DividerStrokeColorDefaultBrush}" Margin="4,0" />
-                        <Button Style="{StaticResource IconButton}" ToolTip="Cut (Ctrl+X)" Click="Cut_Click"><v:DuoIcon Kind="cut" Accent="{StaticResource DuoAccentBrush}" /></Button>
-                        <Button Style="{StaticResource IconButton}" ToolTip="Copy (Ctrl+C)" Click="Copy_Click"><v:DuoIcon Kind="copy" Accent="{StaticResource DuoAccentBrush}" /></Button>
-                        <Button Style="{StaticResource IconButton}" ToolTip="Paste (Ctrl+V)" Click="Paste_Click" IsEnabled="{Binding SelectedTab.IsFolder}"><v:DuoIcon Kind="paste" Accent="{StaticResource DuoAccentBrush}" /></Button>
-                        <Button Style="{StaticResource IconButton}" ToolTip="Rename (F2)" Click="Rename_Click"><v:DuoIcon Kind="rename" Accent="{StaticResource DuoAccentBrush}" /></Button>
-                        <Button Style="{StaticResource IconButton}" ToolTip="Delete (Del)" Click="Delete_Click"><v:DuoIcon Kind="delete" Accent="{StaticResource DuoAccentBrush}" /></Button>
+                        <Button Style="{StaticResource IconButton}" ToolTip="Cut (Ctrl+X)" Click="Cut_Click"><v:DuoIcon Kind="cut" Accent="{DynamicResource AccentTextFillColorPrimaryBrush}" /></Button>
+                        <Button Style="{StaticResource IconButton}" ToolTip="Copy (Ctrl+C)" Click="Copy_Click"><v:DuoIcon Kind="copy" Accent="{DynamicResource AccentTextFillColorPrimaryBrush}" /></Button>
+                        <Button Style="{StaticResource IconButton}" ToolTip="Paste (Ctrl+V)" Click="Paste_Click" IsEnabled="{Binding SelectedTab.IsFolder}"><v:DuoIcon Kind="paste" Accent="{DynamicResource AccentTextFillColorPrimaryBrush}" /></Button>
+                        <Button Style="{StaticResource IconButton}" ToolTip="Rename (F2)" Click="Rename_Click"><v:DuoIcon Kind="rename" Accent="{DynamicResource AccentTextFillColorPrimaryBrush}" /></Button>
+                        <Button Style="{StaticResource IconButton}" ToolTip="Delete (Del)" Click="Delete_Click"><v:DuoIcon Kind="delete" Accent="{DynamicResource AccentTextFillColorPrimaryBrush}" /></Button>
                         <Rectangle Width="1" Height="18" Fill="{DynamicResource DividerStrokeColorDefaultBrush}" Margin="4,0" />
-                        <Button Style="{StaticResource CommandButton}" Click="TagButton_Click" ToolTip="Tag the selection (Ctrl+G)">
-                            <StackPanel Orientation="Horizontal"><v:DuoIcon Kind="tag" Accent="{StaticResource DuoAccentBrush}" Margin="0,0,7,0" /><TextBlock Text="Tag" /></StackPanel>
+                        <Button Style="{StaticResource CommandButton}" Click="TagButton_Click" ToolTip="Set attributes on the selection (Ctrl+G)">
+                            <StackPanel Orientation="Horizontal"><v:DuoIcon Kind="tag" Accent="{DynamicResource AccentTextFillColorPrimaryBrush}" Margin="0,0,7,0" /><TextBlock Text="Attributes" /></StackPanel>
                         </Button>
                     </StackPanel>
                 </DockPanel>
@@ -215,7 +220,7 @@
                         </ControlTemplate>
                     </ListView.Template>
                     <ListView.View>
-                        <GridView ColumnHeaderContainerStyle="{StaticResource ColumnHeader}">
+                        <GridView x:Name="DetailsGrid" ColumnHeaderContainerStyle="{StaticResource ColumnHeader}">
                             <GridViewColumn Width="320">
                                 <GridViewColumnHeader Content="Name" Tag="Name" Click="Header_Click" />
                                 <GridViewColumn.CellTemplate>
@@ -244,8 +249,8 @@
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
-                            <GridViewColumn Width="200">
-                                <GridViewColumnHeader Content="Tags" Tag="Tags" Click="Header_Click" />
+                            <GridViewColumn x:Name="TagsColumn" Width="200">
+                                <GridViewColumnHeader Content="Attributes" Tag="Tags" Click="Header_Click" />
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate DataType="vm:ItemViewModel">
                                         <ItemsControl ItemsSource="{Binding Tags}" ItemTemplate="{StaticResource TagChipTemplate}" ClipToBounds="True">
@@ -266,7 +271,7 @@
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
                             <GridViewColumn Width="150">
-                                <GridViewColumnHeader Content="Date modified" Tag="Modified" Click="Header_Click" />
+                                <GridViewColumnHeader x:Name="ModifiedHeader" Content="Date modified" Tag="Modified" Click="Header_Click" />
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate DataType="vm:ItemViewModel">
                                         <TextBlock Text="{Binding ModifiedText}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
@@ -371,8 +376,7 @@
                                     </ItemsControl.ItemsPanel>
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <TextBlock FontFamily="Segoe UI Symbol, Segoe Fluent Icons, Segoe MDL2 Assets" Text="{Binding Icon}" Foreground="{Binding Brush}" FontSize="11"
-                                                       Width="22" Margin="1,0" TextAlignment="Center" ToolTip="{Binding Name}" />
+                                            <v:TagGlyph Icon="{Binding Icon}" Fill="{Binding Brush}" Height="14" Width="22" Margin="1,0" ToolTip="{Binding Name}" />
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>

@@ -8,8 +8,10 @@ namespace Orbit.ViewModels;
 public sealed record Crumb(string Name, Location Target);
 public sealed record TagTabIcon(string Icon, System.Windows.Media.Brush Brush);
 
-public enum SortColumn { Name, Tags, Modified, Type, Size, Location }
-public enum GroupBy { None, Name, Type, Modified, Size, Tags, Location }
+/// <summary>Columns to sort by. Attribute is the column of one attribute (<see cref="TabViewModel.SortAttribute"/>).</summary>
+public enum SortColumn { Name, Tags, Modified, Type, Size, Location, Attribute }
+/// <summary>How a list is grouped. Attribute groups by the values of one attribute (<see cref="TabViewModel.GroupAttribute"/>).</summary>
+public enum GroupBy { None, Name, Type, Modified, Size, Tags, Location, Attribute }
 
 /// <summary>One tab: a location, its history, its items, search and sorting. Keeps itself up to date.</summary>
 public sealed class TabViewModel : ObservableObject, IDisposable
@@ -37,18 +39,38 @@ public sealed class TabViewModel : ObservableObject, IDisposable
     private SortColumn? _thenBy;
     private bool _thenDescending;
     private GroupBy _groupBy;
+    private long? _groupAttribute;
+    private long? _sortAttribute;
+
+    /// <summary>The attribute sorted by when <see cref="SortColumn"/> is Attribute.</summary>
+    public long? SortAttribute => _sortAttribute;
+
+    /// <summary>Sorts by one attribute's column (again: the other way round).</summary>
+    public void SortByAttribute(long attributeId)
+    {
+        if (_sortColumn == SortColumn.Attribute && _sortAttribute == attributeId) _sortDescending = !_sortDescending;
+        else { _sortColumn = SortColumn.Attribute; _sortAttribute = attributeId; _sortDescending = false; }
+        OnPropertyChanged(nameof(SortColumn));
+        OnPropertyChanged(nameof(SortDescending));
+        RememberView();
+        ApplyFilterAndSort();
+    }
 
     /// <summary>0 = details list; otherwise icons/thumbnails of this size.</summary>
     public int IconSize { get => _iconSize; set { if (Set(ref _iconSize, value)) RememberView(); } }
 
     public GroupBy GroupBy => _groupBy;
+    /// <summary>The attribute grouped by when <see cref="GroupBy"/> is Attribute.</summary>
+    public long? GroupAttribute => _groupAttribute;
     public SortColumn? ThenBy => _thenBy;
     public bool ThenDescending => _thenDescending;
 
-    public void SetGroupBy(GroupBy g)
+    public void SetGroupBy(GroupBy g, long? attribute = null)
     {
-        if (_groupBy == g) return;
+        if (g != GroupBy.Attribute) attribute = null;
+        if (_groupBy == g && _groupAttribute == attribute) return;
         _groupBy = g;
+        _groupAttribute = attribute;
         OnPropertyChanged(nameof(GroupBy));
         RememberView();
         ApplyFilterAndSort();
@@ -57,7 +79,7 @@ public sealed class TabViewModel : ObservableObject, IDisposable
     /// <summary>Second sort key (Shift+click a column header). Null clears it.</summary>
     public void SetThenBy(SortColumn? col)
     {
-        if (col == _sortColumn) col = null;
+        if (col == _sortColumn || col == SortColumn.Attribute) col = null;
         if (col != null && col == _thenBy) _thenDescending = !_thenDescending;
         else { _thenBy = col; _thenDescending = col is SortColumn.Modified or SortColumn.Size; }
         OnPropertyChanged(nameof(ThenBy));
@@ -75,6 +97,7 @@ public sealed class TabViewModel : ObservableObject, IDisposable
         ArchiveLocation a => "a:" + a.Archive.ToLowerInvariant(),
         HomeLocation => "home",
         StartLocation => "start",
+        RecycleBinLocation => "recyclebin",
         _ => null,
     };
 
@@ -88,7 +111,7 @@ public sealed class TabViewModel : ObservableObject, IDisposable
         if (views.Count > 5000) foreach (var k in views.Keys.Take(1000).ToList()) views.Remove(k);
     }
 
-    public FolderView CurrentView => new(_iconSize, _sortColumn, _sortDescending, _thenBy, _thenDescending, _groupBy);
+    public FolderView CurrentView => new(_iconSize, _sortColumn, _sortDescending, _thenBy, _thenDescending, _groupBy, _groupAttribute, _sortAttribute);
 
     /// <summary>Makes this tab's view the one for every folder without its own, and forgets the per-folder ones.</summary>
     public void UseViewEverywhere()
@@ -111,6 +134,10 @@ public sealed class TabViewModel : ObservableObject, IDisposable
             _sortColumn = v.Sort; _sortDescending = v.Descending;
             _thenBy = v.ThenBy; _thenDescending = v.ThenDescending;
             _groupBy = v.Group;
+            _groupAttribute = v.GroupAttribute;
+            if (_groupBy == GroupBy.Attribute && (_groupAttribute is not { } ga || App.Tags.GetAttribute(ga) == null)) { _groupBy = GroupBy.None; _groupAttribute = null; }
+            _sortAttribute = v.SortAttribute;
+            if (_sortColumn == SortColumn.Attribute && (_sortAttribute is not { } sa || App.Tags.GetAttribute(sa) == null)) { _sortColumn = SortColumn.Name; _sortAttribute = null; _sortDescending = false; }
             OnPropertyChanged(nameof(SortColumn)); OnPropertyChanged(nameof(SortDescending));
             OnPropertyChanged(nameof(ThenBy)); OnPropertyChanged(nameof(GroupBy));
         }
@@ -183,13 +210,13 @@ public sealed class TabViewModel : ObservableObject, IDisposable
     public bool CanGoForward => _forward.Count > 0;
     public bool CanGoUp => _current is FolderLocation or TagLocation or SearchLocation or ArchiveLocation;
     /// <summary>Views filtered in memory by the search box (the rest search with Everything).</summary>
-    private bool FiltersLocally => _current is TagLocation or HomeLocation or ArchiveLocation;
+    private bool FiltersLocally => _current is TagLocation or HomeLocation or ArchiveLocation or RecycleBinLocation;
     public string? FolderPath => (_current as FolderLocation)?.Path;
     public bool IsFolder => _current is FolderLocation;
     public bool IsSearching => _current is FolderLocation or StartLocation && _searchText.Trim().Length > 0;
     /// <summary>The Home page is showing (not search results typed on it).</summary>
     public bool IsStartPage => _current is StartLocation && _searchText.Trim().Length == 0;
-    public bool ShowLocationColumn => _current is TagLocation or SearchLocation || IsSearching;
+    public bool ShowLocationColumn => _current is TagLocation or SearchLocation or RecycleBinLocation || IsSearching;
     public string AddressText => _current switch
     {
         FolderLocation f => f.Path,
@@ -204,6 +231,7 @@ public sealed class TabViewModel : ObservableObject, IDisposable
         TagLocation => "Filter  ·  ext:pdf  dm:thisweek  tag:…",
         ArchiveLocation a => "Filter " + Path.GetFileName(a.Archive),
         StartLocation => "Search this PC  ·  tag:Work ext:pdf",
+        RecycleBinLocation => "Filter the Recycle Bin  ·  ext:pdf  tag:…",
         _ => "Search this PC",
     };
 
@@ -240,6 +268,7 @@ public sealed class TabViewModel : ObservableObject, IDisposable
 
     public void SortBy(SortColumn col)
     {
+        if (col == SortColumn.Attribute) { if (_sortAttribute is { } a) SortByAttribute(a); return; }
         if (_sortColumn == col) _sortDescending = !_sortDescending;
         else
         {
@@ -345,14 +374,13 @@ public sealed class TabViewModel : ObservableObject, IDisposable
             }
             case TagLocation t:
             {
-                var names = t.Include.Select(id => App.Tags.GetTag(id)?.Name ?? "?").ToList();
-                var sep = t.Match == TagMatch.All ? " + " : " | ";
-                Title = names.Count == 0 ? "Tags" : string.Join(sep, names);
-                if (t.Exclude.Length > 0) Title += " − " + string.Join(", ", t.Exclude.Select(id => App.Tags.GetTag(id)?.Name ?? "?"));
+                Title = TagTitle(t);
                 Glyph = "\uE8EC";
-                SetIcon(null, t.Include.Select(id => App.Tags.GetTag(id)).OfType<Tag>()
-                    .Select(tag => new TagTabIcon(tag.Icon, TagBrushes.For(tag.Color))).ToList());
-                Crumbs = [new Crumb("Tags", t), new Crumb(Title, t)];
+                // An icon per attribute (any of its values), then one per value in its color.
+                SetIcon(null, t.AnyOf.Select(App.Tags.GetAttribute).OfType<TagAttribute>().Select(a => new TagTabIcon(a.Icon, TagBrushes.AttributeIcon))
+                    .Concat(Services.TagSort.Sorted(t.Include.Select(App.Tags.GetTag).OfType<Tag>(), x => x.Id, x => x.Name)
+                        .Select(x => new TagTabIcon(x.Icon, TagBrushes.For(x.Color)))).ToList());
+                Crumbs = [new Crumb("Attributes", t), new Crumb(Title, t)];
                 SetupWatcher(null);
                 break;
             }
@@ -388,6 +416,13 @@ public sealed class TabViewModel : ObservableObject, IDisposable
                 Crumbs = [new Crumb("This PC", new HomeLocation()), new Crumb("Search results", s)];
                 SetupWatcher(null);
                 break;
+            case RecycleBinLocation:
+                Title = "Recycle Bin";
+                Glyph = "\uE74D";
+                SetIcon("::{645FF040-5081-101B-9F08-00AA002F954E}");
+                Crumbs = [new Crumb("Recycle Bin", new RecycleBinLocation())];
+                SetupWatcher(null);
+                break;
             case StartLocation:
                 Title = "Home";
                 Glyph = "\uE80F";
@@ -403,6 +438,21 @@ public sealed class TabViewModel : ObservableObject, IDisposable
                 SetupWatcher(null);
                 break;
         }
+    }
+
+    /// <summary>
+    /// "Feature + Squad: Red + Black + Tags: Urgent − Done": attributes (any of their values) by name, then the values of each
+    /// attribute together; joined by + (Match All) or | (Any).
+    /// </summary>
+    public static string TagTitle(TagLocation t)
+    {
+        var join = t.Match == TagMatch.All ? " + " : " | ";
+        var parts = t.AnyOf.Select(App.Tags.GetAttribute).OfType<TagAttribute>().Select(a => a.Name).ToList();
+        foreach (var g in Services.TagSort.Sorted(t.Include.Select(App.Tags.GetTag).OfType<Tag>(), x => x.Id, x => x.Name).GroupBy(x => x.AttributeId))
+            parts.Add($"{g.First().AttributeName}: {string.Join(join, g.Select(x => x.Name))}");
+        var title = parts.Count == 0 ? "Attributes" : string.Join(join, parts);
+        if (t.Exclude.Length > 0) title += " − " + string.Join(", ", t.Exclude.Select(id => App.Tags.GetTag(id)?.FullName ?? "?"));
+        return title;
     }
 
     private void SetupWatcher(string? folder)
@@ -438,7 +488,7 @@ public sealed class TabViewModel : ObservableObject, IDisposable
         if (_current is ArchiveLocation) return;
         if (_current is TagLocation) { UpdateHeader(); _ = LoadAsync(preserve: true); return; }
         foreach (var i in _all) i.RefreshTags();
-        if (_sortColumn == SortColumn.Tags || _thenBy == SortColumn.Tags || _groupBy == GroupBy.Tags) ApplyFilterAndSort();
+        if (_sortColumn is SortColumn.Tags or SortColumn.Attribute || _thenBy == SortColumn.Tags || _groupBy is GroupBy.Tags or GroupBy.Attribute) ApplyFilterAndSort();
     }
 
     private void OnFoldersChanged(IReadOnlyCollection<string> folders)
@@ -448,7 +498,7 @@ public sealed class TabViewModel : ObservableObject, IDisposable
         {
             if (folders.Contains(f.Path.TrimEnd('\\'))) _ = LoadAsync(preserve: true);
         }
-        else if (_current is TagLocation or SearchLocation || IsSearching) QueueRefresh();
+        else if (_current is TagLocation or SearchLocation or RecycleBinLocation || IsSearching) QueueRefresh();
     }
 
     // ---------- loading ----------
@@ -525,8 +575,8 @@ public sealed class TabViewModel : ObservableObject, IDisposable
             }
             case TagLocation t:
             {
-                if (t.Include.Length == 0 && t.Exclude.Length == 0) return ([], null);
-                var results = App.Tags.Query(t.Include, t.Match, t.Exclude);
+                if (t.IsEmpty) return ([], null);
+                var results = App.Tags.QueryGroups(t.Groups(), t.Match, t.Exclude);
                 ct.ThrowIfCancellationRequested();
                 var list = new List<ItemViewModel>();
                 var missing = 0;
@@ -541,6 +591,8 @@ public sealed class TabViewModel : ObservableObject, IDisposable
             }
             case SearchLocation s:
                 return Search(SearchFilter.Parse(s.Query), null, ct);
+            case RecycleBinLocation:
+                return (RecycleBinItems.List().Select(RecycledItemViewModel.From).OfType<ItemViewModel>().ToList(), null);
             case ArchiveLocation a:
             {
                 var list = new List<ItemViewModel>();
@@ -564,12 +616,12 @@ public sealed class TabViewModel : ObservableObject, IDisposable
     private static (List<ItemViewModel>, string?) Search(SearchFilter filter, string? folder, CancellationToken ct)
     {
         if (filter.UnknownTags.Count > 0)
-            return ([], "no tag called " + string.Join(", ", filter.UnknownTags.Select(t => $"\"{t}\"")));
+            return ([], "no value called " + string.Join(", ", filter.UnknownTags.Select(t => $"\"{t}\"")));
         var scope = folder == null ? null : folder.TrimEnd('\\') + "\\";
         if (filter.Tags.Count > 0)
         {
             var list = new List<ItemViewModel>();
-            foreach (var r in App.Tags.Query(filter.Tags.ToArray(), TagMatch.All, filter.NotTags.ToArray()))
+            foreach (var r in App.Tags.QueryGroups(filter.Tags, TagMatch.All, filter.NotTags.ToArray()))
             {
                 ct.ThrowIfCancellationRequested();
                 if (r.Entry == null) continue;
@@ -580,6 +632,10 @@ public sealed class TabViewModel : ObservableObject, IDisposable
             }
             return (list, null);
         }
+        // content: makes Everything read files. With nothing else to go on it would read every file on the PC.
+        if (filter.Contents.Count > 0 && scope == null && filter.Words.Count == 0 && filter.Extensions.Count == 0 && filter.MinSize == null
+            && filter.MaxSize == null && filter.From == null && filter.To == null)
+            return ([], "searching inside files needs a folder, or something to narrow it, like ext:txt or dm:thisyear");
         var query = (scope == null ? "" : $"\"{scope}\" ") + filter.EverythingQuery;
         var (items, note) = EverythingSearch(query, ct);
         if (filter.HasTagTerms) items = items.Where(filter.MatchesTags).ToList();
@@ -657,7 +713,7 @@ public sealed class TabViewModel : ObservableObject, IDisposable
         {
             var f = SearchFilter.Parse(_searchText);
             q = q.Where(f.Matches);
-            _filterNote = f.UnknownTags.Count > 0 ? "no tag called " + string.Join(", ", f.UnknownTags.Select(t => $"\"{t}\"")) : null;
+            _filterNote = f.UnknownTags.Count > 0 ? "no value called " + string.Join(", ", f.UnknownTags.Select(t => $"\"{t}\"")) : null;
         }
         else _filterNote = null;
         var sorted = Sort(q).ToList();
@@ -686,18 +742,24 @@ public sealed class TabViewModel : ObservableObject, IDisposable
         if (_groupBy != GroupBy.None)
         {
             var keys = new Dictionary<ItemViewModel, (int Order, string Name)>();
-            foreach (var i in items) { var k = Grouping.KeyOf(i, _groupBy); keys[i] = k; i.GroupName = k.Name; }
+            foreach (var i in items) { var k = Grouping.KeyOf(i, _groupBy, _groupAttribute); keys[i] = k; i.GroupName = k.Name; }
             o = keys.Keys.OrderBy(i => keys[i].Order).ThenBy(i => keys[i].Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(i => i.IsDirectory ? 0 : 1);
         }
         else o = items.OrderBy(i => i.IsDirectory ? 0 : 1);
-        o = ThenByColumn(o, _sortColumn, _sortDescending);
-        if (_thenBy is { } then) o = ThenByColumn(o, then, _thenDescending);
+        o = ThenByColumn(o, _sortColumn, _sortDescending, _sortAttribute);
+        if (_thenBy is { } then) o = ThenByColumn(o, then, _thenDescending, null);
         return o.ThenBy(i => i.Name, NaturalComparer.Instance);
     }
 
-    private static IOrderedEnumerable<ItemViewModel> ThenByColumn(IOrderedEnumerable<ItemViewModel> o, SortColumn col, bool desc)
+    private static IOrderedEnumerable<ItemViewModel> ThenByColumn(IOrderedEnumerable<ItemViewModel> o, SortColumn col, bool desc, long? attribute)
     {
         var cmp = StringComparer.CurrentCultureIgnoreCase;
+        // Empty cells go last either way.
+        if (col == SortColumn.Attribute)
+        {
+            o = o.ThenBy(i => i.SortKeyOf(attribute).Length == 0);
+            return desc ? o.ThenByDescending(i => i.SortKeyOf(attribute), cmp) : o.ThenBy(i => i.SortKeyOf(attribute), cmp);
+        }
         return (col, desc) switch
         {
             (SortColumn.Modified, false) => o.ThenBy(i => i.Modified),
@@ -723,6 +785,24 @@ public sealed class TabViewModel : ObservableObject, IDisposable
         _searchDebounce.Stop();
         AppEvents.TagsChanged -= OnTagsChanged;
         AppEvents.FoldersChanged -= OnFoldersChanged;
+    }
+}
+
+/// <summary>
+/// Something in the Recycle Bin. Shown under its original name, with the folder it was deleted from as its location and
+/// the time it was deleted as its date. Its path is the $R item Windows keeps, which still has the file id, so its tags show.
+/// </summary>
+public sealed class RecycledItemViewModel(FileEntry e, RecycledItem item) : ItemViewModel(e)
+{
+    public RecycledItem Item { get; } = item;
+    public override string Location => Path.GetDirectoryName(Item.OriginalPath) ?? "";
+
+    public static RecycledItemViewModel? From(RecycledItem item)
+    {
+        if (FileIdentity.GetEntry(item.Path) is not { } e) return null;
+        var vm = new RecycledItemViewModel(e with { Name = Path.GetFileName(item.OriginalPath), Modified = item.Deleted }, item);
+        vm.RefreshTags();
+        return vm;
     }
 }
 

@@ -5,7 +5,13 @@
         xmlns:v="clr-namespace:Orbit.Views"
         Title="Orbit" Icon="/app.ico" Width="1280" Height="780" MinWidth="640" MinHeight="400"
         PreviewKeyDown="Window_PreviewKeyDown" PreviewMouseDown="Window_PreviewMouseDown">
-    <Grid>
+    <!-- No Windows title bar: the tab row is the title bar (see UpdateTitleBar). Windows still draws minimize/maximize/close
+         (with snap layouts) at the top right, over the right end of the tab row. -->
+    <WindowChrome.WindowChrome>
+        <WindowChrome x:Name="Chrome" CaptionHeight="36" GlassFrameThickness="-1" ResizeBorderThickness="6" UseAeroCaptionButtons="True"
+                      CornerRadius="0" />
+    </WindowChrome.WindowChrome>
+    <Grid x:Name="RootGrid">
         <!-- The panes span the whole window, so their tabs, address and command bars reach both edges;
              the sidebar and the preview sit below the header, over space the panes leave free (see UpdateChrome). -->
         <Grid.ColumnDefinitions>
@@ -33,7 +39,7 @@
                             <StackPanel Orientation="Horizontal">
                                 <Grid Width="20" Height="20">
                                     <Image Source="{Binding Image}" Width="18" Height="18" RenderOptions.BitmapScalingMode="HighQuality" />
-                                    <TextBlock Style="{StaticResource Glyph}" Text="{Binding Glyph}" FontSize="15" HorizontalAlignment="Center" Foreground="{StaticResource DuoAccentBrush}"
+                                    <TextBlock Style="{StaticResource Glyph}" Text="{Binding Glyph}" FontSize="15" HorizontalAlignment="Center" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
                                                Visibility="{Binding ShowGlyph, Converter={StaticResource Vis}}" />
                                 </Grid>
                                 <TextBlock Text="{Binding Name}" Margin="8,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
@@ -54,7 +60,7 @@
                             <StackPanel Orientation="Horizontal">
                                 <Grid Width="20" Height="20">
                                     <Image Source="{Binding Image}" Width="18" Height="18" RenderOptions.BitmapScalingMode="HighQuality" />
-                                    <TextBlock Style="{StaticResource Glyph}" Text="{Binding Glyph}" FontSize="15" HorizontalAlignment="Center" Foreground="{StaticResource DuoAccentBrush}"
+                                    <TextBlock Style="{StaticResource Glyph}" Text="{Binding Glyph}" FontSize="15" HorizontalAlignment="Center" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
                                                Visibility="{Binding ShowGlyph, Converter={StaticResource Vis}}" />
                                 </Grid>
                                 <TextBlock Text="{Binding Name}" Margin="8,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
@@ -74,7 +80,7 @@
                             <StackPanel Orientation="Horizontal">
                                 <Grid Width="20" Height="20">
                                     <Image Source="{Binding Image}" Width="18" Height="18" RenderOptions.BitmapScalingMode="HighQuality" />
-                                    <TextBlock Style="{StaticResource Glyph}" Text="{Binding Glyph}" FontSize="15" HorizontalAlignment="Center" Foreground="{StaticResource DuoAccentBrush}"
+                                    <TextBlock Style="{StaticResource Glyph}" Text="{Binding Glyph}" FontSize="15" HorizontalAlignment="Center" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
                                                Visibility="{Binding ShowGlyph, Converter={StaticResource Vis}}" />
                                 </Grid>
                                 <TextBlock Text="{Binding Name}" Margin="8,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
@@ -84,12 +90,12 @@
                 </ListBox>
                 </Expander>
 
-                <!-- Tags -->
+                <!-- Attributes and their values -->
                 <Expander x:Name="TagsExpander" Style="{StaticResource SidebarExpander}" IsExpanded="{Binding TagsExpanded, Mode=TwoWay}">
                 <Expander.Header>
                 <DockPanel Margin="0,0,8,0">
                     <Button DockPanel.Dock="Right" Style="{StaticResource CommandButton}" Height="26" Padding="7,0" Click="Match_Click"
-                            ToolTip="With several tags selected: show items that have ALL of them, or ANY of them">
+                            ToolTip="With several selected: show items that have ALL of them, or ANY of them. An attribute counts as any one of its values.">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="Match " Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="11.5" />
                             <TextBlock Text="{Binding MatchLabel}" FontWeight="SemiBold" FontSize="11.5" />
@@ -97,12 +103,12 @@
                     </Button>
                     <Grid Margin="0,0,4,0" VerticalAlignment="Center">
                         <!-- Preview event: the header is inside the section's toggle button, which would otherwise take the click -->
-                        <TextBlock x:Name="TagsHeader" Text="Tags" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Left"
+                        <TextBlock x:Name="TagsHeader" Text="Attributes" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Left"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"
-                                   Cursor="IBeam" ToolTip="Filter tags" PreviewMouseLeftButtonDown="TagsHeader_Click" />
+                                   Cursor="IBeam" ToolTip="Filter attributes and values" PreviewMouseLeftButtonDown="TagsHeader_Click" />
                         <Border x:Name="TagSearchBorder" Style="{StaticResource FieldBorder}" Height="26" Visibility="Collapsed">
                             <TextBox x:Name="TagSearchBox" Style="{StaticResource PlainTextBox}" Padding="7,0"
-                                     ToolTip="Filter tags (Esc to close)" TextChanged="TagSearch_TextChanged" KeyDown="TagSearch_KeyDown" />
+                                     ToolTip="Filter attributes and values (Esc to close)" TextChanged="TagSearch_TextChanged" KeyDown="TagSearch_KeyDown" />
                         </Border>
                     </Grid>
                 </DockPanel>
@@ -111,34 +117,49 @@
                 <ListBox x:Name="TagList" Style="{StaticResource NavList}" ItemsSource="{Binding Tags}" SelectionMode="Extended"
                          SelectionChanged="TagList_SelectionChanged" PreviewMouseDown="TagList_PreviewMouseDown" PreviewMouseMove="TagList_PreviewMouseMove"
                          ContextMenuOpening="TagList_ContextMenuOpening"
-                         AllowDrop="True" DragOver="TagList_DragOver" Drop="TagList_Drop">
+                         AllowDrop="True" DragOver="TagList_DragOver" Drop="TagList_Drop" DragLeave="TagList_DragLeave">
                     <ListBox.ContextMenu><ContextMenu /></ListBox.ContextMenu>
-                    <ListBox.ItemTemplate>
-                        <DataTemplate DataType="vm:TagViewModel">
-                            <DockPanel>
+                    <ListBox.Resources>
+                        <!-- A value, indented under its attribute -->
+                        <DataTemplate DataType="{x:Type vm:TagViewModel}">
+                            <DockPanel x:Name="Row">
                                 <TextBlock DockPanel.Dock="Right" Text="{Binding Count}" FontSize="11.5" VerticalAlignment="Center" Margin="6,0,2,0"
                                            Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-                                <TextBlock FontFamily="Segoe UI Symbol, Segoe Fluent Icons, Segoe MDL2 Assets" Text="{Binding Icon}" Foreground="{Binding Brush}" FontSize="15"
-                                           Width="24" TextAlignment="Center" Margin="2,0,0,0" VerticalAlignment="Center" />
-                                <TextBlock Text="{Binding Name}" Margin="13,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                <v:TagGlyph Icon="{Binding Icon}" Fill="{Binding Brush}" Height="18" Width="24" Margin="2,0,0,0" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding Name}" Margin="13,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding FullName}" />
+                            </DockPanel>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding IsValue}" Value="True">
+                                    <Setter TargetName="Row" Property="Margin" Value="18,0,0,0" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                        <!-- An attribute: chevron folds its values; selecting it shows items with any of them -->
+                        <DataTemplate DataType="{x:Type vm:AttributeViewModel}">
+                            <DockPanel>
+                                <v:TagGlyph Icon="{Binding Icon}" Fill="{DynamicResource TextFillColorSecondaryBrush}" Height="18" Width="24" Margin="2,0,0,0" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding Name}" Margin="13,0,4,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" />
+                                <TextBlock x:Name="AttributeChevron" Text="{Binding Chevron}" FontFamily="{DynamicResource IconFont}" FontSize="9"
+                                           VerticalAlignment="Center" HorizontalAlignment="Left" Padding="4,4" Cursor="Hand" Background="Transparent"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" ToolTip="Show or hide its values" />
                             </DockPanel>
                         </DataTemplate>
-                    </ListBox.ItemTemplate>
+                    </ListBox.Resources>
                 </ListBox>
                 <Button Style="{StaticResource CommandButton}" Height="30" Margin="6,1,6,0" Padding="10,0,14,0" HorizontalAlignment="Left"
-                        ToolTip="New tag" Click="NewTag_Click">
+                        ToolTip="New attribute: a group of values, like Squad for Red, Blue and Green" Click="NewAttribute_Click">
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Style="{StaticResource Glyph}" Text="&#xE710;" FontSize="12" Width="24" TextAlignment="Center" Margin="2,0,0,0"
+                        <TextBlock Style="{StaticResource Glyph}" Text="&#xE8FD;" FontSize="12" Width="24" TextAlignment="Center" Margin="2,0,0,0"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                        <TextBlock Text="New tag" Margin="13,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <TextBlock Text="New attribute" Margin="13,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                     </StackPanel>
                 </Button>
                 <TextBlock x:Name="NoTagsHint" Margin="16,4,14,0" TextWrapping="Wrap" FontSize="12"
                            Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                           Text="No tags yet. Right-click any file or folder, choose Tags, then New tag. You can also drop files onto a tag here." />
+                           Text="Nothing here yet. Right-click any file or folder, choose Attributes, then a value or New value. You can also drop files onto a value here." />
                 <TextBlock x:Name="TagHint" Margin="16,8,14,0" TextWrapping="Wrap" FontSize="11.5"
                            Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                           Text="Ctrl+click to combine tags. Drop files on a tag to tag them." />
+                           Text="Ctrl+click to combine. Drop files on a value to give it to them." />
                 </StackPanel>
                 </Expander>
             </StackPanel>

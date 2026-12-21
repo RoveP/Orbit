@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -10,7 +11,7 @@ using Orbit.ViewModels;
 
 namespace Orbit.Views;
 
-/// <summary>Shows the selected item: images, video and audio, PDFs, code and text with highlighting, or Windows' thumbnail.</summary>
+/// <summary>Shows the selected item: a folder's photos or contents, images, video and audio, PDFs, code and text with highlighting, or Windows' thumbnail.</summary>
 public partial class PreviewPane : UserControl
 {
     private CancellationTokenSource? _cts;
@@ -102,6 +103,9 @@ public partial class PreviewPane : UserControl
         ImageView.Source = null;
         PdfScroll.Visibility = Visibility.Collapsed;
         PdfPages.Children.Clear();
+        FolderScroll.Visibility = Visibility.Collapsed;
+        PhotoGrid.Children.Clear();
+        FolderList.Children.Clear();
         _pdf = null;
         _pdfRendered = 0;
         StopMedia();
@@ -191,27 +195,132 @@ public partial class PreviewPane : UserControl
 
     // ---------- folders and thumbnails ----------
 
+    private const int MaxPhotos = 30, MaxListed = 40;
+
+    /// <summary>What a folder holds: counts, its first photos, and its first entries (folders first, then by name).</summary>
+    private sealed record FolderPeek(int Dirs, int Files, bool More, List<string> Photos, int PhotoCount, List<(string Path, bool IsDir)> Entries);
+
     private async Task ShowFolder(string path, CancellationToken ct)
     {
-        await ShowThumbnail(path, ct);
-        var (dirs, files, more) = await Task.Run(() =>
-        {
-            int d = 0, f = 0;
-            try
-            {
-                foreach (var e in new DirectoryInfo(path).EnumerateFileSystemInfos())
-                {
-                    if ((e.Attributes & FileAttributes.Hidden) != 0 && !App.Settings.ShowHidden) continue;
-                    if ((e.Attributes & FileAttributes.Directory) != 0) d++; else f++;
-                    if (d + f >= 100_000 || ct.IsCancellationRequested) return (d, f, true);
-                }
-            }
-            catch { }
-            return (d, f, false);
-        }, ct);
+        Busy.Visibility = Visibility.Visible;
+        var peek = await Task.Run(() => PeekFolder(path, ct), ct);
         if (ct.IsCancellationRequested) return;
-        AddFact("Contains", $"{files:N0}{(more ? "+" : "")} file{(files == 1 ? "" : "s")}, {dirs:N0} folder{(dirs == 1 ? "" : "s")}");
+        AddFact("Contains", $"{peek.Files:N0}{(peek.More ? "+" : "")} file{(peek.Files == 1 ? "" : "s")}, {peek.Dirs:N0} folder{(peek.Dirs == 1 ? "" : "s")}");
+        if (peek.Entries.Count == 0) { await ShowThumbnail(path, ct); if (!ct.IsCancellationRequested) Message("\uE8B7", "This folder is empty."); return; }
+
+        PhotoGrid.Children.Clear();
+        FolderList.Children.Clear();
+        FolderScroll.ScrollToTop();
+        FolderScroll.Visibility = Visibility.Visible;
+        UpdatePhotoColumns();
+        if (peek.Photos.Count > 0)
+        {
+            // Photos first: tiles are added straight away and fill in as their thumbnails load.
+            var tiles = peek.Photos.Select(p => (Path: p, Image: AddPhotoTile(p))).ToList();
+            var left = peek.PhotoCount - peek.Photos.Count;
+            PhotoMore.Text = left > 0 ? $"+ {left:N0} more photo{(left == 1 ? "" : "s")}" : "";
+            PhotoMore.Visibility = left > 0 ? Visibility.Visible : Visibility.Collapsed;
+            foreach (var (p, img) in tiles)
+            {
+                var bmp = await Thumbnails.GetAsync(p, 256, ct: ct);
+                if (ct.IsCancellationRequested) return;
+                img.Source = bmp;
+            }
+        }
+        else
+        {
+            PhotoMore.Visibility = Visibility.Collapsed;
+            var rows = peek.Entries.Select(e => (e.Path, Icon: AddFolderRow(e.Path, e.IsDir))).ToList();
+            var left = peek.Dirs + peek.Files - peek.Entries.Count;
+            if (left > 0)
+                FolderList.Children.Add(new TextBlock
+                {
+                    Text = $"+ {left:N0}{(peek.More ? "+" : "")} more", Margin = new Thickness(6, 6, 0, 2), FontSize = 12,
+                    Foreground = (Brush)FindResource("TextFillColorSecondaryBrush"),
+                });
+            foreach (var (p, icon) in rows)
+            {
+                var bmp = await Thumbnails.GetAsync(p, 32, iconOnly: true, ct: ct);
+                if (ct.IsCancellationRequested) return;
+                icon.Source = bmp;
+            }
+        }
     }
+
+    private static FolderPeek PeekFolder(string path, CancellationToken ct)
+    {
+        int d = 0, f = 0, photoCount = 0;
+        var photos = new List<string>();
+        var entries = new List<(string, bool)>();
+        var more = false;
+        try
+        {
+            foreach (var e in new DirectoryInfo(path).EnumerateFileSystemInfos())
+            {
+                if ((e.Attributes & FileAttributes.Hidden) != 0 && !App.Settings.ShowHidden) continue;
+                var isDir = (e.Attributes & FileAttributes.Directory) != 0;
+                if (isDir) d++; else f++;
+                entries.Add((e.FullName, isDir));
+                if (!isDir && ImageExt.Contains(e.Extension) && !Thumbnails.IsOnlineOnly(e.Attributes)) // never download cloud files for a peek
+                {
+                    photoCount++;
+                    photos.Add(e.FullName);
+                }
+                if (d + f >= 100_000 || ct.IsCancellationRequested) { more = true; break; }
+            }
+        }
+        catch { }
+        var byName = NaturalComparer.Instance; // same order as the file list
+        return new FolderPeek(d, f, more,
+            photos.OrderBy(p => Path.GetFileName(p), byName).Take(MaxPhotos).ToList(), photoCount,
+            entries.OrderByDescending(e => e.Item2).ThenBy(e => Path.GetFileName(e.Item1), byName).Take(MaxListed).ToList());
+    }
+
+    private Image AddPhotoTile(string path)
+    {
+        var img = new Image { Stretch = Stretch.UniformToFill, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+        var tile = new Border
+        {
+            Margin = new Thickness(2), CornerRadius = new CornerRadius(4), ClipToBounds = true, Cursor = Cursors.Hand,
+            Background = (Brush)FindResource("SubtleFillColorSecondaryBrush"),
+            ToolTip = Path.GetFileName(path) + "\nDouble-click to open",
+            Child = img,
+        };
+        tile.SizeChanged += (_, e) => tile.Height = e.NewSize.Width; // square tiles
+        tile.Clip = null;
+        tile.MouseLeftButtonDown += (_, e) => { if (e.ClickCount == 2) OpenPath(path); };
+        PhotoGrid.Children.Add(tile);
+        return img;
+    }
+
+    private Image AddFolderRow(string path, bool isDir)
+    {
+        var icon = new Image { Width = 18, Height = 18, Margin = new Thickness(0, 0, 8, 0) };
+        RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
+        var row = new DockPanel { Margin = new Thickness(4, 2, 4, 2), Background = Brushes.Transparent, ToolTip = "Double-click to open" };
+        DockPanel.SetDock(icon, Dock.Left);
+        row.Children.Add(icon);
+        row.Children.Add(new TextBlock
+        {
+            Text = Path.GetFileName(path), TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
+            FontWeight = isDir ? FontWeights.SemiBold : FontWeights.Normal,
+        });
+        row.MouseLeftButtonDown += (_, e) => { if (e.ClickCount == 2) OpenPath(path); };
+        FolderList.Children.Add(row);
+        return icon;
+    }
+
+    private void OpenPath(string path)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true }); }
+        catch (Exception ex) { MessageBox.Show(Window.GetWindow(this), ex.Message, "Open"); }
+    }
+
+    private void FolderScroll_SizeChanged(object sender, SizeChangedEventArgs e) => UpdatePhotoColumns();
+
+    /// <summary>About 110 px per photo, at least two across.</summary>
+    private void UpdatePhotoColumns() => PhotoGrid.Columns = Math.Max(2, (int)(Math.Max(FolderScroll.ActualWidth - 4, 0) / 110));
 
     private async Task ShowThumbnail(string path, CancellationToken ct)
     {

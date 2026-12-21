@@ -12,6 +12,12 @@ public sealed class AppSettings
     public double SidebarWidth { get; set; } = 250;
     public List<string> Pinned { get; set; } = [];
     public List<long> TagOrder { get; set; } = [];
+    /// <summary>Order of attributes in the sidebar (drag to reorder); ones not listed come after, by name.</summary>
+    public List<long> AttributeOrder { get; set; } = [];
+    /// <summary>Attributes folded shut in the sidebar.</summary>
+    public List<long> CollapsedAttributes { get; set; } = [];
+    /// <summary>Details list: every value in one Attributes column, instead of a column per attribute.</summary>
+    public bool TagsInOneColumn { get; set; }
     public bool QuickAccessExpanded { get; set; } = true;
     public bool CloudExpanded { get; set; } = true;
     public bool DrivesExpanded { get; set; } = true;
@@ -24,8 +30,10 @@ public sealed class AppSettings
     public double Width { get; set; } = 1280;
     public double Height { get; set; } = 780;
     public bool Maximized { get; set; }
-    public bool ShowPreview { get; set; }
+    public bool ShowPreview { get; set; } = true;
     public double PreviewWidth { get; set; } = 380;
+    /// <summary>False only in settings saved before the preview pane was on by default (see <see cref="Load"/>).</summary>
+    public bool PreviewOnByDefault { get; set; }
     /// <summary>View for new tabs: 0 = details, otherwise the icon size of the last icon view picked.</summary>
     public int IconSize { get; set; }
     /// <summary>View, sort and grouping remembered per folder (and per tag view / archive), keyed by <see cref="TabViewModel.ViewKey"/>.</summary>
@@ -41,8 +49,13 @@ public sealed class AppSettings
         if (App.IsTestRun) return Defaults();
         try
         {
-            if (File.Exists(FilePath))
-                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath)) ?? Defaults();
+            if (File.Exists(FilePath) && JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath)) is { } s)
+            {
+                // The preview became "on by default" (selecting something previews it); switch it on once for settings
+                // saved before that. Hiding it afterwards (Alt+P) is remembered as usual.
+                if (!s.PreviewOnByDefault) { s.ShowPreview = true; s.PreviewOnByDefault = true; }
+                return s;
+            }
         }
         catch { /* corrupt settings: start fresh */ }
         return Defaults();
@@ -50,7 +63,7 @@ public sealed class AppSettings
 
     private static AppSettings Defaults()
     {
-        var s = new AppSettings();
+        var s = new AppSettings { PreviewOnByDefault = true };
         foreach (var f in new[]
                  {
                      Environment.SpecialFolder.Desktop, Environment.SpecialFolder.MyDocuments,
@@ -74,4 +87,4 @@ public sealed class AppSettings
     }
 }
 
-public sealed record FolderView(int IconSize, SortColumn Sort, bool Descending, SortColumn? ThenBy, bool ThenDescending, GroupBy Group);
+public sealed record FolderView(int IconSize, SortColumn Sort, bool Descending, SortColumn? ThenBy, bool ThenDescending, GroupBy Group, long? GroupAttribute = null, long? SortAttribute = null);
