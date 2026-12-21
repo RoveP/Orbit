@@ -86,6 +86,27 @@ public sealed class SidebarViewModel : ObservableObject, IDisposable
 
     public string MatchLabel => _matchAll ? "All" : "Any";
 
+    public bool QuickAccessExpanded
+    {
+        get => App.Settings.QuickAccessExpanded;
+        set { App.Settings.QuickAccessExpanded = value; App.Settings.Save(); }
+    }
+    public bool CloudExpanded
+    {
+        get => App.Settings.CloudExpanded;
+        set { App.Settings.CloudExpanded = value; App.Settings.Save(); }
+    }
+    public bool DrivesExpanded
+    {
+        get => App.Settings.DrivesExpanded;
+        set { App.Settings.DrivesExpanded = value; App.Settings.Save(); }
+    }
+    public bool TagsExpanded
+    {
+        get => App.Settings.TagsExpanded;
+        set { App.Settings.TagsExpanded = value; App.Settings.Save(); }
+    }
+
     public SidebarViewModel()
     {
         LoadQuickAccess();
