@@ -79,7 +79,7 @@ public partial class MainWindow : Window
         AppEvents.TagsChanged += OnTagsChangedForPreview;
         AppEvents.OrbitsChanged += SyncOrbitSelection;
         _sidebar.Tags.CollectionChanged += (_, _) => UpdateTagHints();
-        Activated += (_, _) => LastActivated = DateTime.Now;
+        Activated += (_, _) => { LastActivated = DateTime.Now; Services.Tidy.Soon(); }; // deleted elsewhere: counts follow
         Closing += OnClosing;
         Loaded += (_, _) => _activePane?.FocusList();
         SourceInitialized += (_, _) => UpdateTitleBar();

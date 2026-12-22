@@ -28,10 +28,19 @@ public static class AppEvents
     }
 
     private static DispatcherTimer? _poll;
+    private static List<(long, int)> _counts = [];
+    private static List<(long, int)> Counts() => App.Tags.GetTags().Select(t => (t.Id, t.Count)).OrderBy(c => c.Item1).ToList();
 
     public static void Start()
     {
         App.Tags.CheckExternalChange(); // baseline
+        // A view that finds items recycled or restored stores their new paths: the counts in the sidebar change with them.
+        _counts = Counts();
+        TagsChanged += () => _counts = Counts();
+        App.Tags.PathsUpdated += () => System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
+        {
+            if (!Counts().SequenceEqual(_counts)) RaiseTagsChanged();
+        });
         _poll = new DispatcherTimer(TimeSpan.FromSeconds(1.5), DispatcherPriority.Background, (_, _) =>
         {
             if (App.Tags.CheckExternalChange()) TagsChanged?.Invoke();

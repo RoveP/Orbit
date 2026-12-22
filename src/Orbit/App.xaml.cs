@@ -83,6 +83,7 @@ public partial class App : Application
             Dispatcher.BeginInvoke(() => { Background.ShowTrayIcon(); Background.FixStartPath(); }, DispatcherPriority.ApplicationIdle);
         // Folder rules: watch their folders, and catch up on what arrived while Orbit wasn't running.
         Dispatcher.BeginInvoke(Services.Rules.Start, DispatcherPriority.ApplicationIdle);
+        Dispatcher.BeginInvoke(Services.Tidy.Soon, DispatcherPriority.ApplicationIdle); // files deleted while Orbit wasn't running
         if (background) return; // started at sign-in: wait quietly for the first folder
         var win = OpenWindow(target, restoreSession: target == null);
         Mark("window shown");

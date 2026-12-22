@@ -814,13 +814,31 @@ public sealed class TagStore : IDisposable
                 tx.Commit();
                 Touched();
             }
+        if (!pathUpdates.IsEmpty) PathsUpdated?.Invoke(); // counts may differ now (moved into or out of the Recycle Bin)
         // Recycled items keep their file id, so they resolve to C:\$Recycle.Bin\...: leave them out, but keep their tags for
         // when they're restored.
         return results.Where(r => !IsInRecycleBin(r.LastKnownPath)).ToList();
     }
 
+    /// <summary>A query found items moved, renamed or recycled and stored their new paths. Raised on the querying thread.</summary>
+    public event Action? PathsUpdated;
+
     /// <summary>True for paths inside a drive's Recycle Bin (X:\$Recycle.Bin\...).</summary>
     public static bool IsInRecycleBin(string path) => path.Contains(@"\$Recycle.Bin\", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Forgets these items (by id) and their tags. Returns how many there were.</summary>
+    public int ForgetItems(IEnumerable<long> ids)
+    {
+        var removed = 0;
+        lock (_lock)
+        {
+            using var tx = Begin();
+            foreach (var id in ids) removed += Exec("DELETE FROM items WHERE id=@id", ("@id", id));
+            tx.Commit();
+            Touched();
+        }
+        return removed;
+    }
 
     /// <summary>Removes items whose files no longer exist. Items on drives that are not connected are kept.</summary>
     public int Prune()

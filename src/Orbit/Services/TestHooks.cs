@@ -320,6 +320,16 @@ internal static class TestHooks
                 Check("tag view lists renamed file", paneB.Tab!.Items.Any(i => i.Name == "meeting-notes.txt"));
                 Check("tag view lists tagged folder", paneB.Tab!.Items.Any(i => i.Name == "Website" && i.IsDirectory));
 
+                // 4a. A value nothing has yet: the empty message names it.
+                var unused = App.Tags.CreateTag("Tags: Unused");
+                b.ShowTag(unused.Id);
+                await Task.Delay(800);
+                var emptyMessage = ((TextBlock)paneB.FindName("EmptyText")).Text;
+                Check($"an empty value's message names it ({emptyMessage.Split('\n')[0]})", emptyMessage.StartsWith("Nothing is tagged with Tags: Unused yet."));
+                App.Tags.DeleteTag(unused.Id);
+                b.ShowTag(App.Tags.FindTag("Work")!.Id);
+                await Task.Delay(800);
+
                 // 4b. Renamed outside Orbit (like in Obsidian), the tag view follows without being told.
                 var renamedFrom = paneB.Tab!.Items.First(i => i.Name == "meeting-notes.txt").FullPath;
                 var renamedTo = Path.Combine(Path.GetDirectoryName(renamedFrom)!, "minutes.txt");
@@ -422,6 +432,38 @@ internal static class TestHooks
                 Check("tag survived delete + restore", App.Tags.GetTagIds(notes).Contains(workId));
                 Check("restored item shows when filtering by tag again",
                       App.Tags.Query([workId], Core.TagMatch.Any).Any(r => r.LastKnownPath.Equals(notes, StringComparison.OrdinalIgnoreCase)));
+
+                // 8b. Deleted outside Orbit: counts follow. Gone for good: forgotten on the second check, not the first.
+                var gonePath = Path.Combine(folder, "deleted-elsewhere.txt");
+                File.WriteAllText(gonePath, "x");
+                App.Tags.AddTag([gonePath], workId);
+                var countWith = App.Tags.GetTag(workId)!.Count;
+                File.Delete(gonePath);
+                await Tidy.RunAsync();
+                var firstCheck = App.Tags.GetTag(workId)!.Count;
+                await Tidy.RunAsync();
+                Check($"a file deleted outside Orbit stops counting ({countWith} → {firstCheck} → {App.Tags.GetTag(workId)!.Count})",
+                      firstCheck == countWith && App.Tags.GetTag(workId)!.Count == countWith - 1);
+
+                // 8c. Recycled outside Orbit, then found by a view: the sidebar recounts.
+                var recycledPath = Path.Combine(folder, "recycled-elsewhere.txt");
+                File.WriteAllText(recycledPath, "recycled-elsewhere-marker");
+                App.Tags.AddTag([recycledPath], workId);
+                AppEvents.RaiseTagsChanged();
+                await Task.Delay(300);
+                var recycleSidebar = (ViewModels.SidebarViewModel)a.DataContext;
+                var rowBefore = recycleSidebar.TagRows.First(t => t.Name == "Work").Count;
+                Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(recycledPath, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+                await Task.Run(() => App.Tags.Query([workId], Core.TagMatch.Any));
+                await Task.Delay(500);
+                Check($"a file recycled elsewhere stops counting in the sidebar ({rowBefore} → {recycleSidebar.TagRows.First(t => t.Name == "Work").Count})",
+                      recycleSidebar.TagRows.First(t => t.Name == "Work").Count == rowBefore - 1);
+                try
+                {
+                    foreach (var f in Directory.EnumerateFiles(Path.Combine(Path.GetPathRoot(folder)!, "$Recycle.Bin", System.Security.Principal.WindowsIdentity.GetCurrent().User!.Value), "$R*.txt"))
+                        if (File.ReadAllText(f) == "recycled-elsewhere-marker") File.Delete(f);
+                }
+                catch { }
 
                 // 9. Tabs: move to the other pane, split, tear off into a new window.
                 var vmA = paneA.Vm!;

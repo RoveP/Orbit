@@ -509,7 +509,7 @@ public partial class PaneView : UserControl
         EmptyText.Text = t.Current switch
         {
             TagLocation { IsEmpty: true } => "Pick one or more values or attributes in the sidebar.",
-            TagLocation => "Nothing has this yet.\nRight-click files or folders and choose Attributes to set them.",
+            TagLocation tl => $"Nothing is tagged with {ViewModels.TabViewModel.TagTitle(tl)} yet.\nRight-click files or folders and choose Attributes to set them.",
             SearchLocation => "No results.",
             FolderLocation when t.IsSearching => "No results in this folder.",
             StartLocation when t.IsSearching => "No results.",
