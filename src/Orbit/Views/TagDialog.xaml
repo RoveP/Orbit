@@ -27,7 +27,7 @@
         <TextBlock x:Name="Heading" Text="New value" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,12" />
         <TextBox x:Name="NameBox" FontSize="14" Margin="0,0,0,4" TextChanged="NameBox_TextChanged" />
         <TextBlock x:Name="NameHint" FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,10" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                   Text="Tip: type &quot;Squad: Red&quot; to make Red a value of Squad (created if needed)." />
+                   Text="Tip: type &quot;Team: Red&quot; to make Red a value of Team (created if needed)." />
         <StackPanel x:Name="AttributeRow" Margin="0,0,0,12">
             <TextBlock Text="Attribute" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,0,6" />
             <ComboBox x:Name="AttributeBox" HorizontalAlignment="Stretch" SelectionChanged="AttributeBox_SelectionChanged" />

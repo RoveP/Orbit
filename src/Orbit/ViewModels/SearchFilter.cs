@@ -7,7 +7,7 @@ namespace Orbit.ViewModels;
 /// The search box language, shared by tag views (filtered here) and folder/PC searches (sent to Everything):
 ///   words           name contains all of them
 ///   tag:Work  #Work  item has the tag;  -tag:Work  !#Work  it doesn't.  tag:"Client: Acme" for spaces
-///   squad:red       an attribute's value (squad:red;blue: either; squad:* any value; -squad:red: not it).
+///   team:red       an attribute's value (team:red;blue: either; team:* any value; -team:red: not it).
 ///                   Values of one attribute count as either-or, everything else must all match.
 ///   ext:pdf;docx    extension
 ///   type:folder  type:file
@@ -26,7 +26,7 @@ public sealed class SearchFilter
     public DateTime? From { get; private set; }
     public DateTime? To { get; private set; }
     public bool? FoldersOnly { get; private set; }
-    /// <summary>Values an item must have: one from each group (tag:Red is a group of one; squad:red;blue a group of two).</summary>
+    /// <summary>Values an item must have: one from each group (tag:Red is a group of one; team:red;blue a group of two).</summary>
     public List<IReadOnlyCollection<long>> Tags { get; } = [];
     public List<long> NotTags { get; } = [];
     public List<string> UnknownTags { get; } = [];
@@ -85,7 +85,7 @@ public sealed class SearchFilter
                     break;
                 case not "" when App.Tags.FindAttribute(key) is { } attr:
                 {
-                    // squad:red  squad:red;blue  squad:*  (-squad:… excludes)
+                    // team:red  team:red;blue  team:*  (-team:… excludes)
                     var values = App.Tags.GetValues(attr.Id);
                     var target = new List<long>();
                     if (value.Trim() == "*")

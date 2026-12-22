@@ -81,9 +81,45 @@ internal static class TestHooks
                 FindChild<Views.PaneView>(win)!.Tab?.SetGroupBy(grp);
                 await Task.Delay(800);
             }
-            if (Environment.GetEnvironmentVariable("ORBIT_SHOT_GROUPATTR") is { Length: > 0 } groupAttr && App.Tags.FindAttribute(groupAttr) is { } ga)
+            if (Environment.GetEnvironmentVariable("ORBIT_SHOT_RULES") is { Length: > 0 } ruleSpec)
             {
-                FindChild<Views.PaneView>(win)!.Tab?.SetGroupBy(ViewModels.GroupBy.Attribute, ga.Id);
+                // "C:\x\Inbox|Tags: Work|md,txt|sub;C:\x\Projects|Team: Red": folder, value, optional extensions, "sub" for subfolders.
+                foreach (var spec in ruleSpec.Split(';'))
+                {
+                    var p = spec.Split('|');
+                    if (App.Tags.FindTag(p[1]) is not { } v) continue;
+                    var exts = p.Length > 2 && p[2].Length > 0 ? p[2].Split(',') : null;
+                    Services.Rules.Add(new Core.RuleDef("", p[0], p.Length > 3 && p[3] == "sub", [v.Id], exts));
+                }
+                FindChild<Views.PaneView>(win)!.Tab!.Refresh();
+                await Task.Delay(800);
+            }
+            if (Environment.GetEnvironmentVariable("ORBIT_SHOT_ORBITS") is { Length: > 0 } orbitSpec)
+            {
+                // "Red squad=Squad: Red;UI tests=Feature+Tags: Urgent": Orbits from values (full names) and attributes (any value). Shows the first.
+                ViewModels.TagLocation? first = null;
+                foreach (var spec in orbitSpec.Split(';'))
+                {
+                    var parts = spec.Split('=');
+                    var items = parts[1].Split('+');
+                    var values = items.Select(x => App.Tags.FindTag(x)?.Id).OfType<long>().ToArray();
+                    var attrs = items.Select(x => App.Tags.FindAttribute(x)?.Id).OfType<long>().ToArray();
+                    var o = Services.Orbits.Create(parts[0], new ViewModels.TagLocation(values, Core.TagMatch.All, [], attrs.Length > 0 ? attrs : null));
+                    first ??= Services.Orbits.Resolve(o.Id);
+                }
+                FindChild<Views.PaneView>(win)!.Tab?.Navigate(first!);
+                await Task.Delay(1200);
+            }
+            if (Environment.GetEnvironmentVariable("ORBIT_SHOT_GROUPATTR") is { Length: > 0 } groupAttr)
+            {
+                // One attribute, or several ("Squad,Feature") nested.
+                var tab = FindChild<Views.PaneView>(win)!.Tab!;
+                foreach (var (name, i) in groupAttr.Split(',').Select((x, i) => (x, i)))
+                    if (App.Tags.FindAttribute(name) is { } ga)
+                    {
+                        if (i == 0) tab.SetGroupBy(ViewModels.GroupBy.Attribute, ga.Id);
+                        else tab.ToggleGroupLevel(ga.Id);
+                    }
                 await Task.Delay(800);
             }
             if (int.TryParse(Environment.GetEnvironmentVariable("ORBIT_SHOT_VIEW"), out var view))
@@ -108,6 +144,25 @@ internal static class TestHooks
                 await Task.Delay(300);
                 ((TextBox)win.FindName("TagSearchBox")).Text = tagFilter;
                 await Task.Delay(300);
+            }
+            if (Environment.GetEnvironmentVariable("ORBIT_SHOT_DEFAULTBANNER") == "1")
+            {
+                // Show the "Make Orbit your file explorer" banners as on a PC where Orbit isn't the default yet.
+                foreach (var b in FindAll<Border>(win).Where(b => b.Name == "DefaultBanner")) b.Visibility = Visibility.Visible;
+                await Task.Delay(300);
+            }
+            if (Environment.GetEnvironmentVariable("ORBIT_SHOT_EXPANDALL") == "1")
+            {
+                // Press the Attributes section's expand/collapse all button.
+                ((Button)win.FindName("ExpandAllButton")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                await Task.Delay(400);
+            }
+            if (Environment.GetEnvironmentVariable("ORBIT_SHOT_SCROLLTO") is { Length: > 0 } scrollTo)
+            {
+                // Bring the first text that starts with this to the top of the view (pages taller than the window).
+                if (FindAll<TextBlock>(win).FirstOrDefault(t => t.IsVisible && t.Text.StartsWith(scrollTo)) is { } target)
+                    target.BringIntoView(new Rect(0, 0, 1, 520));
+                await Task.Delay(400);
             }
             if (Environment.GetEnvironmentVariable("ORBIT_SHOT_SIDEBAREND") == "1")
             {
@@ -172,7 +227,13 @@ internal static class TestHooks
             if (Environment.GetEnvironmentVariable("ORBIT_SHOT_DIALOG") is { Length: > 0 } dialogFor)
             {
                 // Render the tag dialog: "new" (plain), "value:<attribute>" (a new value) or "attribute".
-                var d = Views.TagDialog.ForScreenshot(win, dialogFor);
+                Window d = dialogFor switch
+                {
+                    "orbit" => Views.OrbitDialog.ForScreenshot(win),
+                    "rule" => Views.RuleDialog.ForScreenshot(win, FindChild<Views.PaneView>(win)!.Tab!.FolderPath ?? Path.GetTempPath()),
+                    "rules" => Views.RulesDialog.ForScreenshot(win),
+                    _ => Views.TagDialog.ForScreenshot(win, dialogFor),
+                };
                 d.Show();
                 await Task.Delay(800);
                 Save((FrameworkElement)d.Content, Path.ChangeExtension(file, null) + "-dialog.png");
@@ -185,10 +246,13 @@ internal static class TestHooks
                 await Task.Delay(1500);
                 Save((FrameworkElement)win.Content, Path.ChangeExtension(file, null) + "-after.png");
             }
-            if (Environment.GetEnvironmentVariable("ORBIT_SHOT_TOOLTIP") == "1")
+            if (Environment.GetEnvironmentVariable("ORBIT_SHOT_TOOLTIP") is "1" or "chevron")
             {
                 // Open a toolbar button's tooltip the way WPF does (as the button's ToolTip value) and render it.
-                var btn = FindAll<Button>(win).First(b => b.ToolTip as string == "Cut (Ctrl+X)");
+                // ORBIT_SHOT_TOOLTIP=chevron: an attribute's fold chevron in the sidebar instead.
+                FrameworkElement btn = Environment.GetEnvironmentVariable("ORBIT_SHOT_TOOLTIP") == "chevron"
+                    ? FindAll<Border>(win).First(b => b.Name == "AttributeChevron")
+                    : FindAll<Button>(win).First(b => b.ToolTip as string == "Cut (Ctrl+X)");
                 var tt = new ToolTip { Content = btn.ToolTip };
                 btn.ToolTip = tt;
                 tt.IsOpen = true;
@@ -275,7 +339,26 @@ internal static class TestHooks
                 Check("tag view lists renamed file", paneB.Tab!.Items.Any(i => i.Name == "meeting-notes.txt"));
                 Check("tag view lists tagged folder", paneB.Tab!.Items.Any(i => i.Name == "Website" && i.IsDirectory));
 
-                // 5. A change from outside the app (like tagx) appears in both windows.
+                // 4a. A value nothing has yet: the empty message names it.
+                var unused = App.Tags.CreateTag("Tags: Unused");
+                b.ShowTag(unused.Id);
+                await Task.Delay(800);
+                var emptyMessage = ((TextBlock)paneB.FindName("EmptyText")).Text;
+                Check($"an empty value's message names it ({emptyMessage.Split('\n')[0]})", emptyMessage.StartsWith("Nothing is tagged with Tags: Unused yet."));
+                App.Tags.DeleteTag(unused.Id);
+                b.ShowTag(App.Tags.FindTag("Work")!.Id);
+                await Task.Delay(800);
+
+                // 4b. Renamed outside Orbit (like in Obsidian), the tag view follows without being told.
+                var renamedFrom = paneB.Tab!.Items.First(i => i.Name == "meeting-notes.txt").FullPath;
+                var renamedTo = Path.Combine(Path.GetDirectoryName(renamedFrom)!, "minutes.txt");
+                File.Move(renamedFrom, renamedTo);
+                await Task.Delay(1500);
+                Check("tag view follows a rename made outside Orbit", paneB.Tab!.Items.Any(i => i.Name == "minutes.txt") && !paneB.Tab!.Items.Any(i => i.Name == "meeting-notes.txt"));
+                File.Move(renamedTo, renamedFrom);
+                await Task.Delay(1000);
+
+                // 5. A change from outside the app (like orbitx) appears in both windows.
                 using (var other = new Core.TagStore())
                 {
                     var urgent = other.FindTag("Urgent")!;
@@ -369,6 +452,38 @@ internal static class TestHooks
                 Check("restored item shows when filtering by tag again",
                       App.Tags.Query([workId], Core.TagMatch.Any).Any(r => r.LastKnownPath.Equals(notes, StringComparison.OrdinalIgnoreCase)));
 
+                // 8b. Deleted outside Orbit: counts follow. Gone for good: forgotten on the second check, not the first.
+                var gonePath = Path.Combine(folder, "deleted-elsewhere.txt");
+                File.WriteAllText(gonePath, "x");
+                App.Tags.AddTag([gonePath], workId);
+                var countWith = App.Tags.GetTag(workId)!.Count;
+                File.Delete(gonePath);
+                await Tidy.RunAsync();
+                var firstCheck = App.Tags.GetTag(workId)!.Count;
+                await Tidy.RunAsync();
+                Check($"a file deleted outside Orbit stops counting ({countWith} → {firstCheck} → {App.Tags.GetTag(workId)!.Count})",
+                      firstCheck == countWith && App.Tags.GetTag(workId)!.Count == countWith - 1);
+
+                // 8c. Recycled outside Orbit, then found by a view: the sidebar recounts.
+                var recycledPath = Path.Combine(folder, "recycled-elsewhere.txt");
+                File.WriteAllText(recycledPath, "recycled-elsewhere-marker");
+                App.Tags.AddTag([recycledPath], workId);
+                AppEvents.RaiseTagsChanged();
+                await Task.Delay(300);
+                var recycleSidebar = (ViewModels.SidebarViewModel)a.DataContext;
+                var rowBefore = recycleSidebar.TagRows.First(t => t.Name == "Work").Count;
+                Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(recycledPath, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+                await Task.Run(() => App.Tags.Query([workId], Core.TagMatch.Any));
+                await Task.Delay(500);
+                Check($"a file recycled elsewhere stops counting in the sidebar ({rowBefore} → {recycleSidebar.TagRows.First(t => t.Name == "Work").Count})",
+                      recycleSidebar.TagRows.First(t => t.Name == "Work").Count == rowBefore - 1);
+                try
+                {
+                    foreach (var f in Directory.EnumerateFiles(Path.Combine(Path.GetPathRoot(folder)!, "$Recycle.Bin", System.Security.Principal.WindowsIdentity.GetCurrent().User!.Value), "$R*.txt"))
+                        if (File.ReadAllText(f) == "recycled-elsewhere-marker") File.Delete(f);
+                }
+                catch { }
+
                 // 9. Tabs: move to the other pane, split, tear off into a new window.
                 var vmA = paneA.Vm!;
                 vmA.AddTab(new ViewModels.HomeLocation());
@@ -404,6 +519,15 @@ internal static class TestHooks
                 var preview = a.Preview;
                 var nameText = (TextBlock)preview.FindName("NameText");
                 Check("preview shows the selected file", nameText.Text == "meeting-notes.txt");
+                // Saved elsewhere (an editor), the preview reloads by itself.
+                var previewCode = (ICSharpCode.AvalonEdit.TextEditor)preview.FindName("Code");
+                var notesPath = Item(paneA, "meeting-notes.txt")!.FullPath;
+                var notesBefore = File.ReadAllText(notesPath);
+                File.WriteAllText(notesPath, "changed in an editor");
+                await Task.Delay(1500);
+                Check($"preview reloads when the file changes ({previewCode.Document.Text.Length} chars)", previewCode.Document.Text == "changed in an editor");
+                File.WriteAllText(notesPath, notesBefore);
+                await Task.Delay(1000);
 
                 var photosDir = Path.Combine(folder, "Holiday photos");
                 Directory.CreateDirectory(photosDir);
@@ -675,6 +799,9 @@ internal static class TestHooks
                     { RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent });
                 await Task.Delay(300);
                 var tagBox = (TextBox)a.FindName("TagSearchBox");
+                var sideVm = (ViewModels.SidebarViewModel)a.DataContext;
+                var tagsAttr = sideVm.AttributeRows.First(r => r.Name == "Tags");
+                if (tagsAttr.IsExpanded) sideVm.ToggleAttribute(tagsAttr); // folded: the filter must still show Urgent
                 tagBox.Text = "urg";
                 await Task.Delay(200);
                 var shownTags = ((ListBox)a.FindName("TagList")).Items.Count;
@@ -683,6 +810,162 @@ internal static class TestHooks
                 tagBox.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(tagBox)!, Environment.TickCount, System.Windows.Input.Key.Escape)
                     { RoutedEvent = UIElement.KeyDownEvent });
                 Check("Esc closes the tag filter", tagsHeader.IsVisible && tagBox.Text.Length == 0);
+                Check("a folded attribute folds again after filtering", !sideVm.TagRows.Any(r => r.Tag.AttributeId == tagsAttr.Id));
+                tagsHeader.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount, System.Windows.Input.MouseButton.Left)
+                    { RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent });
+                await Task.Delay(300);
+                tagBox.Text = "wo";
+                tagBox.Text = "";
+                System.Windows.Input.Keyboard.Focus(list);
+                await Task.Delay(200);
+                Check("an emptied filter closes when it loses focus", tagsHeader.IsVisible && !((Border)a.FindName("TagSearchBorder")).IsVisible);
+                sideVm.ToggleAttribute(tagsAttr);
+
+                // 18b. Orbits: saved attribute views, with their own view settings; grouping puts items in each of their groups.
+                {
+                    var side = (ViewModels.SidebarViewModel)a.DataContext;
+                    var urgent = App.Tags.FindTag("Urgent")!; var wk = App.Tags.FindTag("Work")!;
+                    var orbit = Services.Orbits.Create("Busy", new ViewModels.TagLocation([wk.Id, urgent.Id], Core.TagMatch.Any, []));
+                    var entry = side.Orbits.FirstOrDefault(o => o.Id == orbit.Id);
+                    Check($"an Orbit shows in its section ({entry?.Name})", entry != null && entry.Name == "Busy");
+                    paneA.Tab.Navigate(entry!.Target);
+                    await Task.Delay(1000);
+                    var orbitList = (ListBox)a.FindName("OrbitList");
+                    Check($"an Orbit tab has its name and highlights it ({paneA.Tab.Title})", paneA.Tab.Title == "Busy" && orbitList.SelectedItem is ViewModels.OrbitEntry { Id: var sel } && sel == orbit.Id);
+                    Check($"a new Orbit is grouped by its attribute ({paneA.Tab.GroupSignature})",
+                        paneA.Tab.GroupBy == ViewModels.GroupBy.Attribute && paneA.Tab.GroupAttributes.SequenceEqual([urgent.AttributeId!.Value]));
+                    var groupBar = FindAll<WrapPanel>(a).First(w => w.Name == "GroupBar" && w.IsVisible);
+                    var chips = groupBar.Children.OfType<System.Windows.Controls.Primitives.ToggleButton>().ToList();
+                    var usedAttrs = paneA.Tab.Items.SelectMany(i => i.Tags).Select(t => t.AttributeId).Distinct().Count();
+                    Check($"an Orbit's header offers only attributes its items have ({chips.Count} chips, {usedAttrs} used)", chips.Count == usedAttrs && chips[0].IsChecked == true);
+                    chips[0].RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                    await Task.Delay(300);
+                    Check("clicking the on chip stops grouping", paneA.Tab.GroupBy == ViewModels.GroupBy.None);
+                    paneA.Vm!.AddTab(new ViewModels.WelcomeLocation());
+                    await Task.Delay(400);
+                    Check($"a new tab shows the welcome page ({paneA.Tab.Title})", paneA.Tab.IsWelcomePage && FindAll<Views.WelcomePage>(a).Any(w => w.IsVisible));
+                    Check("file operations are off on the welcome page", !((Button)paneA.FindName("CutButton")).IsEnabled && !((Button)paneA.FindName("DeleteButton")).IsEnabled && !((Button)paneA.FindName("TagButton")).IsEnabled);
+                    paneA.Tab.Navigate(new ViewModels.StartLocation());
+                    await Task.Delay(600);
+                    var homeColumns = FindAll<Views.StartPage>(a).First(p => p.IsVisible).TagCards.Items.OfType<Views.StartAttribute>().ToList();
+                    Check($"Home shows a column per attribute with its values ({homeColumns.Count})",
+                        homeColumns.Count == App.Tags.GetAttributes().Count && homeColumns.Sum(c => c.Values.Count) == App.Tags.GetTags().Count);
+                    paneA.Vm!.CloseTab(paneA.Tab);
+                    await Task.Delay(300);
+                    var md = Views.MarkdownView.Render("# Title\n\nSome **bold** text.\n\n- a\n- b\n\n| x | y |\n|---|---|\n| 1 | 2 |\n", null);
+                    Check($"Markdown renders as a document ({md.Blocks.Count} blocks)",
+                        md.Blocks.Count == 4 && md.Blocks.OfType<System.Windows.Documents.List>().Any() && md.Blocks.OfType<System.Windows.Documents.Table>().Any());
+                    // A code block in a list item whose code isn't indented (as Obsidian allows) stays in the list.
+                    var listCode = Views.MarkdownView.Render("1. **One**\n\n    ```\nhttp://localhost:49704\n    ```\n\n2. **Two**\n", null);
+                    var listItems = listCode.Blocks.OfType<System.Windows.Documents.List>().FirstOrDefault()?.ListItems;
+                    Check($"a code block in a list item stays there ({listCode.Blocks.Count} blocks)", listCode.Blocks.Count == 1 && listItems?.Count == 2
+                        && listItems.First().Blocks.OfType<System.Windows.Documents.Paragraph>().Any(b => (string?)b.Tag == "code"));
+                    // Text and code can be selected and copied: the viewer takes focus, and code is part of the document's text.
+                    var mdPanel = (FlowDocumentScrollViewer)a.Preview.FindName("MarkdownPanel");
+                    var allText = new System.Windows.Documents.TextRange(listCode.ContentStart, listCode.ContentEnd).Text;
+                    Check("Markdown preview text and code can be selected", mdPanel.IsSelectionEnabled && mdPanel.Focusable && allText.Contains("One") && allText.Contains("http://localhost:49704"));
+                    var srcToggle = (System.Windows.Controls.Primitives.ToggleButton)a.Preview.FindName("SourceToggle");
+                    Check("the source button's tooltip uses the text font", !srcToggle.FontFamily.Source.Contains("Icons"));
+                    var anyCount = paneA.Tab.Items.Count;
+                    paneA.Tab.SortByAttribute(urgent.AttributeId!.Value);
+                    await Task.Delay(300);
+                    var sortKeys = paneA.Tab.Items.Select(i => i.SortKeyOf(urgent.AttributeId)).ToList();
+                    var expected = sortKeys.OrderBy(k => k.Length == 0).ThenBy(k => k, StringComparer.CurrentCultureIgnoreCase).ToList();
+                    Check($"sorting by an attribute mixes folders and files ({string.Join(" | ", sortKeys)})",
+                        paneA.Tab.Items.Any(i => i.IsDirectory) && sortKeys.SequenceEqual(expected));
+                    paneA.Tab.SortBy(ViewModels.SortColumn.Name);
+                    paneA.Tab.SetGroupBy(ViewModels.GroupBy.Tags);
+                    await Task.Delay(500);
+                    var view = System.Windows.Data.CollectionViewSource.GetDefaultView(paneA.Tab.Items);
+                    var shown = view.Groups.OfType<System.Windows.Data.CollectionViewGroup>().Sum(g => g.ItemCount);
+                    var both = paneA.Tab.Items.Count(i => i.Tags.Any(t => t.Id == urgent.Id) && i.Tags.Any(t => t.Id == wk.Id));
+                    Check($"grouping by values shows an item in each of its groups ({shown} rows for {anyCount} items, {both} in both)", both > 0 && shown >= anyCount + both);
+                    Services.Orbits.Update(orbit.Id, "Busy work", new ViewModels.TagLocation([wk.Id, urgent.Id], Core.TagMatch.All, []));
+                    await Task.Delay(800);
+                    Check($"editing an Orbit updates its tab ({paneA.Tab.Title}, {paneA.Tab.Items.Count} items)", paneA.Tab.Title == "Busy work" && paneA.Tab.Items.Count == both);
+                    paneA.Tab.Navigate(new ViewModels.TagLocation([wk.Id], Core.TagMatch.All, []));
+                    await Task.Delay(600);
+                    paneA.Tab.Navigate(Services.Orbits.Resolve(orbit.Id)!);
+                    await Task.Delay(600);
+                    Check("an Orbit remembers its grouping", paneA.Tab.GroupBy == ViewModels.GroupBy.Tags);
+                    paneA.Tab.SetGroupBy(ViewModels.GroupBy.None);
+                    Services.Orbits.Delete(orbit.Id);
+                    await Task.Delay(300);
+                    Check("deleting an Orbit removes it", side.Orbits.Count == 0 && paneA.Tab.Title != "Busy work");
+                    App.Settings.Pinned.Add($"tags:all:{urgent.Id}:");
+                    Services.Orbits.MigratePins();
+                    var migrated = Services.Orbits.All.FirstOrDefault();
+                    Check($"a pinned attribute view becomes an Orbit ({migrated?.Name})", migrated?.Name == "Tags: Urgent" && !App.Settings.Pinned.Any(p => p.StartsWith("tags:")));
+                    if (migrated != null) Services.Orbits.Delete(migrated.Id);
+                    // Orbits kept in settings by earlier versions move to the tag database.
+                    App.Settings.Orbits.Add(new Core.OrbitDef("legacy1234", "Old Orbit", $"tags:all:{urgent.Id}:"));
+                    Services.Orbits.MigratePins();
+                    await Task.Delay(300);
+                    Check("Orbits from settings move to the tag database", App.Settings.Orbits.Count == 0 && App.Tags.GetOrbits().Any(o => o.Name == "Old Orbit") && side.Orbits.Any(o => o.Name == "Old Orbit"));
+                    Services.Orbits.Delete("legacy1234");
+                    // One made with orbitx (another connection to the database) shows up in the sidebar.
+                    using (var other = new Core.TagStore(App.Tags.DbPath))
+                        other.SaveOrbit(new Core.OrbitDef("", "Made by orbitx", Core.OrbitDef.ViewOf([urgent.Id], Core.TagMatch.All)));
+                    await Task.Delay(3000);
+                    var external = side.Orbits.FirstOrDefault(o => o.Name == "Made by orbitx");
+                    Check($"an Orbit made with orbitx shows up in the sidebar ({side.Orbits.Count} Orbits)", external != null);
+                    if (Services.Orbits.All.FirstOrDefault(o => o.Name == "Made by orbitx") is { } made) Services.Orbits.Delete(made.Id);
+                }
+
+                // 18c. Folder rules: what arrives in a folder gets values; filters narrow it; folders show a Rules count.
+                {
+                    var rulesDir = Path.Combine(Path.GetTempPath(), "Orbit.rules." + Environment.ProcessId);
+                    var inbox = Path.Combine(rulesDir, "Inbox");
+                    Directory.CreateDirectory(Path.Combine(inbox, "sub"));
+                    var wkTag = App.Tags.FindTag("Work")!; var urgTag = App.Tags.FindTag("Urgent")!;
+                    try
+                    {
+                        var everything = Services.Rules.Add(new Core.RuleDef("", inbox, false, [wkTag.Id]));
+                        var mdOnly = Services.Rules.Add(new Core.RuleDef("", inbox, true, [urgTag.Id], ["md"]));
+                        Check("a rule matches by folder, subfolders and extension",
+                            Services.Rules.Matches(mdOnly, Path.Combine(inbox, "sub", "a.md"), false) && !Services.Rules.Matches(mdOnly, Path.Combine(inbox, "a.txt"), false)
+                            && !Services.Rules.Matches(everything, Path.Combine(inbox, "sub", "a.txt"), false) && Services.Rules.Matches(everything, Path.Combine(inbox, "a.txt"), false)
+                            && Services.Rules.Wildcard("invoice-*.pdf", "Invoice-12.PDF") && !Services.Rules.Matches(everything, Path.Combine(inbox, "x.pdf.crdownload"), false));
+                        File.WriteAllText(Path.Combine(inbox, "notes.md"), "x");
+                        File.WriteAllText(Path.Combine(inbox, "plan.txt"), "x");
+                        File.WriteAllText(Path.Combine(inbox, "sub", "deep.md"), "x");
+                        await Task.Delay(2800);
+                        long[] Ids(params string[] p) => App.Tags.GetTagIds(Path.Combine([inbox, .. p]));
+                        var rNotes = Ids("notes.md"); var rPlan = Ids("plan.txt"); var rDeep = Ids("sub", "deep.md");
+                        Check($"rules give values to what arrives (notes {rNotes.Length}, plan {rPlan.Length}, deep {rDeep.Length})",
+                            rNotes.Contains(wkTag.Id) && rNotes.Contains(urgTag.Id) && rPlan.SequenceEqual([wkTag.Id]) && rDeep.SequenceEqual([urgTag.Id]));
+                        App.Tags.RemoveTag([Path.Combine(inbox, "plan.txt")], wkTag.Id);
+                        File.WriteAllText(Path.Combine(inbox, "later.txt"), "x");
+                        await Task.Delay(2800);
+                        Check("a value removed by hand stays removed", Ids("plan.txt").Length == 0 && Ids("later.txt").Contains(wkTag.Id));
+                        Check($"a rule finds what's already there ({Services.Rules.Existing(mdOnly).Count})", Services.Rules.Existing(mdOnly).Count == 2);
+                        paneA.Tab.Navigate(new ViewModels.FolderLocation(rulesDir));
+                        await Task.Delay(1500);
+                        var inboxRow = paneA.Tab.Items.FirstOrDefault(i => i.Name == "Inbox");
+                        var shownList = FindAll<ListView>(a).First(l => l.IsVisible);
+                        shownList.SelectedItems.Clear();
+                        await Task.Delay(100);
+                        var offWithout = !((Button)paneA.FindName("CopyButton")).IsEnabled;
+                        if (inboxRow != null) shownList.SelectedItems.Add(inboxRow);
+                        await Task.Delay(100);
+                        Check("file operations follow the selection (off without one, on with one)", offWithout && ((Button)paneA.FindName("CopyButton")).IsEnabled && ((Button)paneA.FindName("RenameButton")).IsEnabled);
+                        shownList.SelectedItems.Clear();
+                        // A rule made by orbitx (another connection to the database) is picked up and shown.
+                        using (var other = new Core.TagStore(App.Tags.DbPath))
+                            other.SaveRule(new Core.RuleDef("", inbox, false, [urgTag.Id], NamePattern: "*report*"));
+                        await Task.Delay(3000);
+                        var external = Services.Rules.All.FirstOrDefault(r => r.NamePattern == "*report*");
+                        Check($"a rule made with orbitx shows up in Orbit ({Services.Rules.All.Count} rules)", external != null && inboxRow?.RuleCount == "3");
+                        if (external != null) Services.Rules.Delete(external.Id);
+                        var rulesColumn = (GridViewColumn)paneA.FindName("RulesColumn");
+                        Check($"a folder with rules shows how many in the Rules column ({inboxRow?.RuleCount}, width {rulesColumn.Width})", inboxRow?.RuleCount == "2" && rulesColumn.Width > 0);
+                        Services.Rules.Delete(everything.Id);
+                        Services.Rules.Delete(mdOnly.Id);
+                        await Task.Delay(200);
+                        Check("deleting the rules hides the Rules column", rulesColumn.Width == 0 && inboxRow?.RuleCount == "");
+                    }
+                    finally { try { Directory.Delete(rulesDir, true); } catch { } }
+                }
 
                 // 19. Home page.
                 paneA.Tab.Navigate(new ViewModels.StartLocation());
@@ -690,7 +973,7 @@ internal static class TestHooks
                 var start = (Views.StartPage)paneA.FindName("StartPage");
                 var pinned = (ItemsControl)start.FindName("Pinned");
                 var tagCards = (ItemsControl)start.FindName("TagCards");
-                Check($"Home page shows (quick access {pinned.Items.Count}, tags {tagCards.Items.Count})", start.IsVisible && pinned.Items.Count > 0 && tagCards.Items.Count >= 5 && !list.IsVisible);
+                Check($"Home page shows (quick access {pinned.Items.Count}, attribute columns {tagCards.Items.Count})", start.IsVisible && pinned.Items.Count > 0 && tagCards.Items.Count == App.Tags.GetAttributes().Count && tagCards.Items.Count > 0 && !list.IsVisible);
                 paneA.Tab.SearchText = "budget-2027";
                 await Task.Delay(1500);
                 Check("searching from Home shows results", !start.IsVisible && paneA.Tab.Items.Any(i => i.Name == "budget-2027.xlsx"));

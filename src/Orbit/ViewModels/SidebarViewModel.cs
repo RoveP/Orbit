@@ -72,6 +72,9 @@ public sealed record NavEntry(string Name, string Glyph, Location Target, bool I
 
     public string? Path => (Target as FolderLocation)?.Path;
 
+    /// <summary>How the pin is stored in <see cref="AppSettings.Pinned"/>: the folder's path.</summary>
+    public static string PinKey(Location l) => l is FolderLocation f ? f.Path : l.Serialize();
+
     /// <summary>What to ask Windows for the colored icon: a folder path, or a shell location like "::{CLSID}".</summary>
     public string? IconSource { get; init; }
 
@@ -106,12 +109,21 @@ public sealed record NavEntry(string Name, string Glyph, Location Target, bool I
     public bool ShowGlyph => Image == null && _loaded;
 }
 
-/// <summary>Left sidebar of a window: quick access, drives, and the tag list.</summary>
+/// <summary>A row of the Orbits section.</summary>
+public sealed record OrbitEntry(string Id, string Name, string Icon, System.Windows.Media.Brush Brush, TagLocation Target)
+{
+    public string Color { get; init; } = Services.Orbits.DefaultColor;
+}
+
+/// <summary>Left sidebar of a window: quick access, drives, Orbits, and the attribute list.</summary>
 public sealed class SidebarViewModel : ObservableObject, IDisposable
 {
     private bool _matchAll = true;
 
     public ObservableCollection<NavEntry> QuickAccess { get; } = [];
+    /// <summary>The Orbits section: saved attribute views.</summary>
+    public ObservableCollection<OrbitEntry> Orbits { get; } = [];
+    public bool HasOrbits => Orbits.Count > 0;
     public ObservableCollection<NavEntry> Drives { get; } = [];
     public ObservableCollection<NavEntry> CloudFolders { get; } = [];
     public bool HasCloudFolders => CloudFolders.Count > 0;
@@ -138,6 +150,16 @@ public sealed class SidebarViewModel : ObservableObject, IDisposable
         get => App.Settings.QuickAccessExpanded;
         set { App.Settings.QuickAccessExpanded = value; App.Settings.Save(); }
     }
+    public bool PlacesExpanded
+    {
+        get => App.Settings.PlacesExpanded;
+        set { App.Settings.PlacesExpanded = value; App.Settings.Save(); }
+    }
+    public bool OrbitsExpanded
+    {
+        get => App.Settings.OrbitsExpanded;
+        set { App.Settings.OrbitsExpanded = value; App.Settings.Save(); }
+    }
     public bool CloudExpanded
     {
         get => App.Settings.CloudExpanded;
@@ -156,12 +178,29 @@ public sealed class SidebarViewModel : ObservableObject, IDisposable
 
     public SidebarViewModel()
     {
+        Services.Orbits.MigratePins();
+        LoadOrbits();
+        AppEvents.OrbitsChanged += LoadOrbits;
+        AppEvents.TagsChanged += LoadOrbits;
         LoadQuickAccess();
         LoadDrives();
         foreach (var r in Cloud.Roots) CloudFolders.Add(new NavEntry(r.Name, "\uE753", new FolderLocation(r.Path)));
         LoadTags();
         AppEvents.TagsChanged += LoadTags;
         AppEvents.PinnedChanged += LoadQuickAccess;
+    }
+
+    public void LoadOrbits()
+    {
+        var rows = Services.Orbits.All.Select(o =>
+        {
+            var (icon, brush) = Services.Orbits.IconOf(o);
+            return new OrbitEntry(o.Id, o.Name, icon, brush, Services.Orbits.ViewOf(o)) { Color = o.Color ?? Services.Orbits.DefaultColor };
+        }).ToList();
+        if (rows.SequenceEqual(Orbits)) return;
+        Orbits.Clear();
+        foreach (var r in rows) Orbits.Add(r);
+        OnPropertyChanged(nameof(HasOrbits));
     }
 
     public void LoadQuickAccess()
@@ -171,7 +210,10 @@ public sealed class SidebarViewModel : ObservableObject, IDisposable
         QuickAccess.Add(new NavEntry("This PC", "\uE7F8", new HomeLocation()) { IconSource = "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}" });
         QuickAccess.Add(new NavEntry(Environment.UserName, "\uE77B", new FolderLocation(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))));
         foreach (var p in App.Settings.Pinned)
+        {
+            if (p.StartsWith("tags:")) continue; // pinned attribute views became Orbits
             QuickAccess.Add(new NavEntry(System.IO.Path.GetFileName(p.TrimEnd('\\')) is { Length: > 0 } n ? n : p, GlyphFor(p), new FolderLocation(p), true));
+        }
         QuickAccess.Add(new NavEntry("Recycle Bin", "\uE74D", new RecycleBinLocation()) { IconSource = "::{645FF040-5081-101B-9F08-00AA002F954E}" });
     }
 
@@ -202,6 +244,9 @@ public sealed class SidebarViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>The sidebar's attribute filter: while set, folded attributes show their values too, so matches are visible.</summary>
+    public string TagFilter { get; set; } = "";
+
     public void LoadTags()
     {
         var tags = App.Tags.GetTags();
@@ -216,7 +261,7 @@ public sealed class SidebarViewModel : ObservableObject, IDisposable
             var avm = oldAttrs.GetValueOrDefault(a.Id) ?? new AttributeViewModel(a);
             avm.Update(a, values.Select(v => v.Id).ToArray());
             rows.Add(avm);
-            if (avm.IsExpanded) rows.AddRange(values.Select(v => Row(v)));
+            if (avm.IsExpanded || TagFilter.Length > 0) rows.AddRange(values.Select(v => Row(v)));
         }
 
         TagViewModel Row(Tag t)
@@ -235,6 +280,17 @@ public sealed class SidebarViewModel : ObservableObject, IDisposable
             else if (cur != i) Tags.Move(cur, i);
         }
         OnPropertyChanged(nameof(IsEmpty));
+        OnPropertyChanged(nameof(AnyAttributeExpanded));
+    }
+
+    /// <summary>Whether any attribute shows its values (the section's button then folds them all).</summary>
+    public bool AnyAttributeExpanded => AttributeRows.Any(a => a.IsExpanded);
+
+    /// <summary>Opens or folds every attribute's values at once.</summary>
+    public void SetAllAttributesExpanded(bool open)
+    {
+        foreach (var a in AttributeRows.ToList()) a.IsExpanded = open;
+        LoadTags();
     }
 
     /// <summary>Opens or folds an attribute's values in the sidebar.</summary>
@@ -275,5 +331,7 @@ public sealed class SidebarViewModel : ObservableObject, IDisposable
     {
         AppEvents.TagsChanged -= LoadTags;
         AppEvents.PinnedChanged -= LoadQuickAccess;
+        AppEvents.OrbitsChanged -= LoadOrbits;
+        AppEvents.TagsChanged -= LoadOrbits;
     }
 }

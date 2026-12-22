@@ -5,7 +5,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <AssemblyName>tagx</AssemblyName>
+    <AssemblyName>orbitx</AssemblyName>
   </PropertyGroup>
 
   <ItemGroup>

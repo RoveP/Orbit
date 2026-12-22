@@ -7,7 +7,7 @@ using Orbit.ViewModels;
 namespace Orbit.Views;
 
 /// <summary>
-/// Small dialog to create and edit values (Squad: Red) and attributes (Squad). The attribute decides the icon (a value
+/// Small dialog to create and edit values (Team: Red) and attributes (Team). The attribute decides the icon (a value
 /// shows a note instead of the picker); the value decides the color (an attribute has none, so its dialog has no colors).
 /// </summary>
 public partial class TagDialog : Window
@@ -161,7 +161,7 @@ public partial class TagDialog : Window
         if (d.ShowDialog() != true) return null;
         try
         {
-            // "Squad: Red" puts Red in Squad whatever attribute is chosen.
+            // "Team: Red" puts Red in Team whatever attribute is chosen.
             if (TagStore.SplitAttribute(d.TagName) != null) return App.Tags.CreateTag(d.TagName, d.TagColor);
             return d.AttributeId is { } id ? App.Tags.CreateValue(id, d.TagName, d.TagColor) : App.Tags.CreateTag(d.TagName, d.TagColor);
         }
@@ -196,7 +196,7 @@ public partial class TagDialog : Window
     public static TagAttribute? CreateAttribute(Window owner, string? initialValueName = null)
     {
         var d = new TagDialog(owner, "New attribute", "Create", "", null, null, null, isAttribute: true);
-        if (initialValueName != null) d.NameHint.Text = $"An attribute groups values, like Squad for Red, Blue and Green. \"{initialValueName}\" becomes one of its values.";
+        if (initialValueName != null) d.NameHint.Text = $"An attribute groups values, like Team for Red, Blue and Green. \"{initialValueName}\" becomes one of its values.";
         if (d.ShowDialog() != true) return null;
         try { return App.Tags.CreateAttribute(d.TagName, d.TagIcon); }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)

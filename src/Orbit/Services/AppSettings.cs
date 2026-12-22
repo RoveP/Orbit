@@ -1,3 +1,4 @@
+using Orbit.Core;
 using Orbit.ViewModels;
 using System.Text.Json;
 
@@ -11,6 +12,15 @@ public sealed class AppSettings
     public bool BackgroundHintShown { get; set; }
     public double SidebarWidth { get; set; } = 250;
     public List<string> Pinned { get; set; } = [];
+    /// <summary>Orbits as earlier versions kept them; they move to the tag database at start.</summary>
+    public List<OrbitDef> Orbits { get; set; } = [];
+    /// <summary>Automatic rules: what arrives in a folder gets values (see <see cref="Rules"/>).</summary>
+    public List<RuleDef> Rules { get; set; } = [];
+    /// <summary>When the rules last looked at their folders; at start they catch up on what arrived after it.</summary>
+    public DateTime? RulesCheckedAt { get; set; }
+    public bool OrbitsExpanded { get; set; } = true;
+    /// <summary>The Locations section (quick access, cloud, drives): the regular file explorer.</summary>
+    public bool PlacesExpanded { get; set; } = true;
     public List<long> TagOrder { get; set; } = [];
     /// <summary>Order of attributes in the sidebar (drag to reorder); ones not listed come after, by name.</summary>
     public List<long> AttributeOrder { get; set; } = [];
@@ -87,4 +97,5 @@ public sealed class AppSettings
     }
 }
 
-public sealed record FolderView(int IconSize, SortColumn Sort, bool Descending, SortColumn? ThenBy, bool ThenDescending, GroupBy Group, long? GroupAttribute = null, long? SortAttribute = null);
+/// <summary>A remembered view. Grouping by attributes nests one level per entry of <see cref="GroupAttributes"/> (older settings: <see cref="GroupAttribute"/>).</summary>
+public sealed record FolderView(int IconSize, SortColumn Sort, bool Descending, SortColumn? ThenBy, bool ThenDescending, GroupBy Group, long? GroupAttribute = null, long? SortAttribute = null, long[]? GroupAttributes = null);

@@ -9,10 +9,16 @@ using Orbit.ViewModels;
 
 namespace Orbit.Views;
 
-/// <summary>A tag card on the Home page; a value shows its attribute first, dimmed ("Squad  Red").</summary>
+/// <summary>A tag card on the Home page; a value shows its attribute first, dimmed ("Team  Red").</summary>
 public sealed record StartTag(long Id, string Name, string Color, string Icon, int Count, string? Attribute = null)
 {
     public string AttributePrefix => Attribute == null ? "" : Attribute + "  ";
+}
+/// <summary>An attribute column on the Home page: the attribute, then its values.</summary>
+public sealed record StartAttribute(long Id, string Name, string Icon, IReadOnlyList<StartTag> Values)
+{
+    public int Count => Values.Sum(v => v.Count);
+    public bool IsEmpty => Values.Count == 0;
 }
 public sealed record StartRecent(string Path, string Name, string Folder, string When, ImageSource? Icon);
 
@@ -73,9 +79,13 @@ public partial class StartPage : UserControl
 
     private void LoadTags()
     {
-        var tags = Services.TagSort.Sorted(App.Tags.GetTags(), t => t.Id, t => t.Name).Select(t => new StartTag(t.Id, t.Name, t.Color, t.Icon, t.Count, t.AttributeName)).ToList();
-        TagCards.ItemsSource = tags;
-        var vis = tags.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        var values = Services.TagSort.Sorted(App.Tags.GetTags(), t => t.Id, t => t.Name).ToList();
+        var columns = Services.TagSort.SortedAttributes(App.Tags.GetAttributes())
+            .Select(a => new StartAttribute(a.Id, a.Name, a.Icon,
+                values.Where(v => v.AttributeId == a.Id).Select(t => new StartTag(t.Id, t.Name, t.Color, t.Icon, t.Count, t.AttributeName)).ToList()))
+            .ToList();
+        TagCards.ItemsSource = columns;
+        var vis = columns.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         TagsHeader.Visibility = vis;
         TagCards.Visibility = vis;
     }
@@ -126,6 +136,20 @@ public partial class StartPage : UserControl
     {
         if (e.ChangedButton != MouseButton.Middle || sender is not FrameworkElement { DataContext: StartTag t }) return;
         NavigateRequested?.Invoke(new TagLocation([t.Id], TagMatch.All, []), OpenTarget.BackgroundTab);
+        e.Handled = true;
+    }
+
+    private static TagLocation AttributeView(StartAttribute a) => new([], TagMatch.All, [], [a.Id]);
+
+    private void Attribute_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: StartAttribute a }) NavigateRequested?.Invoke(AttributeView(a), TargetFor(null));
+    }
+
+    private void Attribute_MiddleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Middle || sender is not FrameworkElement { DataContext: StartAttribute a }) return;
+        NavigateRequested?.Invoke(AttributeView(a), OpenTarget.BackgroundTab);
         e.Handled = true;
     }
 

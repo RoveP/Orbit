@@ -11,6 +11,7 @@ public abstract record Location
     {
         if (string.IsNullOrWhiteSpace(s) || s == "start:") return new StartLocation();
         if (s == "home:") return new HomeLocation();
+        if (s == "welcome:") return new WelcomeLocation();
         if (s == "recyclebin:") return new RecycleBinLocation();
         if (s.StartsWith("tags:"))
         {
@@ -19,6 +20,7 @@ public abstract record Location
             long[] Ids(int i) => parts.Length > i && parts[i].Length > 0 ? parts[i].Split(',').Select(long.Parse).ToArray() : [];
             return new TagLocation(Ids(2), parts.ElementAtOrDefault(1) == "any" ? TagMatch.Any : TagMatch.All, Ids(3), Ids(4));
         }
+        if (s.StartsWith("orbit:")) return Services.Orbits.Resolve(s[6..]) ?? new TagLocation([], TagMatch.All, []);
         if (s.StartsWith("search:")) return new SearchLocation(s[7..]);
         if (s.StartsWith("archive:"))
         {
@@ -33,6 +35,12 @@ public abstract record Location
 public sealed record StartLocation : Location
 {
     public override string Serialize() => "start:";
+}
+
+/// <summary>A new tab: welcome to Orbit, what it's about and how to start.</summary>
+public sealed record WelcomeLocation : Location
+{
+    public override string Serialize() => "welcome:";
 }
 
 /// <summary>This PC: the drives.</summary>
@@ -51,10 +59,15 @@ public sealed record FolderLocation(string Path) : Location
 /// <summary>
 /// Items by value: each value in <see cref="Include"/>, and any value of each attribute in <see cref="Attributes"/>
 /// (clicking an attribute in the sidebar). Match All needs every one of them, Any at least one. <see cref="Exclude"/> hides values.
+/// <see cref="Orbit"/>: the saved Orbit this is (the tab shows its name, and follows it when it is edited).
 /// </summary>
-public sealed record TagLocation(long[] Include, TagMatch Match, long[] Exclude, long[]? Attributes = null) : Location
+public sealed record TagLocation(long[] Include, TagMatch Match, long[] Exclude, long[]? Attributes = null, string? Orbit = null) : Location
 {
     public long[] AnyOf => Attributes ?? [];
+
+    /// <summary>The same view with its ids in order, so two selections of the same values compare equal.</summary>
+    public TagLocation Normalized() => new(Include.Distinct().Order().ToArray(), Match, Exclude.Distinct().Order().ToArray(),
+        AnyOf.Length > 0 ? AnyOf.Distinct().Order().ToArray() : null);
     public bool IsEmpty => Include.Length == 0 && Exclude.Length == 0 && AnyOf.Length == 0;
 
     /// <summary>For <see cref="Orbit.Core.TagStore.QueryGroups"/>: one group per value, and one per attribute with all its values.</summary>
@@ -63,10 +76,10 @@ public sealed record TagLocation(long[] Include, TagMatch Match, long[] Exclude,
             .Concat(AnyOf.Select(a => (IReadOnlyCollection<long>)App.Tags.GetValues(a).Select(v => v.Id).ToList()))
             .ToList();
 
-    public override string Serialize() =>
+    public override string Serialize() => Orbit != null ? "orbit:" + Orbit :
         $"tags:{(Match == TagMatch.Any ? "any" : "all")}:{string.Join(",", Include)}:{string.Join(",", Exclude)}"
         + (AnyOf.Length > 0 ? ":" + string.Join(",", AnyOf) : "");
-    public bool Equals(TagLocation? o) => o != null && Match == o.Match && Include.SequenceEqual(o.Include) && Exclude.SequenceEqual(o.Exclude) && AnyOf.SequenceEqual(o.AnyOf);
+    public bool Equals(TagLocation? o) => o != null && Match == o.Match && Orbit == o.Orbit && Include.SequenceEqual(o.Include) && Exclude.SequenceEqual(o.Exclude) && AnyOf.SequenceEqual(o.AnyOf);
     public override int GetHashCode() => HashCode.Combine(Match, Include.Length, Exclude.Length, AnyOf.Length);
 }
 

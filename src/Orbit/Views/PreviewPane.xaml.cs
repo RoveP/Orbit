@@ -53,9 +53,64 @@ public partial class PreviewPane : UserControl
 
     // ---------- showing a selection ----------
 
+    // ---------- following changes ----------
+
+    private FileSystemWatcher? _watcher;
+    private DispatcherTimer? _reloadTimer;
+    private (double Code, double Markdown)? _keepScroll;
+
+    /// <summary>
+    /// Watches what's shown: when the file is saved (or a folder's contents change), the preview reloads in place, at the
+    /// same scroll position. Editors that save by writing a temp file and renaming it over the original count too.
+    /// Video and audio aren't reloaded, which would stop them playing.
+    /// </summary>
+    private void Watch(string? path, bool isDir)
+    {
+        _watcher?.Dispose();
+        _watcher = null;
+        if (path == null) return;
+        try
+        {
+            var w = isDir
+                ? new FileSystemWatcher(path) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName }
+                : new FileSystemWatcher(Path.GetDirectoryName(path)!, Path.GetFileName(path)) { NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.FileName };
+            FileSystemEventHandler changed = (_, _) => Dispatcher.BeginInvoke(QueueReload);
+            w.Changed += changed; w.Created += changed; w.Deleted += changed;
+            w.Renamed += (_, _) => Dispatcher.BeginInvoke(QueueReload);
+            w.EnableRaisingEvents = true;
+            _watcher = w;
+        }
+        catch { /* can't watch it (a network drive, an archive): it just doesn't follow changes */ }
+    }
+
+    private void QueueReload()
+    {
+        _reloadTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(400), DispatcherPriority.Background, (_, _) => Reload(), Dispatcher);
+        _reloadTimer.Stop();
+        _reloadTimer.Start();
+    }
+
+    private void Reload()
+    {
+        _reloadTimer?.Stop();
+        if (_item is not { } item || !IsVisible) return;
+        if (CodePanel.Visibility == Visibility.Visible || MarkdownPanel.Visibility == Visibility.Visible)
+            _keepScroll = (Code.VerticalOffset, ScrollerOf(MarkdownPanel)?.VerticalOffset ?? 0);
+        Show([item]);
+    }
+
+    private static ScrollViewer? ScrollerOf(DependencyObject o)
+    {
+        if (o is ScrollViewer s) return s;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++)
+            if (ScrollerOf(VisualTreeHelper.GetChild(o, i)) is { } found) return found;
+        return null;
+    }
+
     public async void Show(IReadOnlyList<ItemViewModel> selection)
     {
         _cts?.Cancel();
+        Watch(null, false);
         var cts = _cts = new CancellationTokenSource();
         var ct = cts.Token;
         Reset();
@@ -76,6 +131,7 @@ public partial class PreviewPane : UserControl
             if (ct.IsCancellationRequested) return;
         }
         var ext = Path.GetExtension(path);
+        if (!VideoExt.Contains(ext) && !AudioExt.Contains(ext) && (item.IsDirectory ? Directory.Exists(path) : File.Exists(path))) Watch(path, item.IsDirectory);
         try
         {
             if (item.IsDirectory) await ShowFolder(path, ct);
@@ -92,7 +148,11 @@ public partial class PreviewPane : UserControl
             Reset(keepDetails: true);
             Message("\uE7BA", "Can't preview this file.\n" + ex.Message);
         }
-        finally { if (!ct.IsCancellationRequested) Busy.Visibility = Visibility.Collapsed; }
+        finally
+        {
+            if (!ct.IsCancellationRequested) Busy.Visibility = Visibility.Collapsed;
+            _keepScroll = null; // only for the text it was taken from
+        }
     }
 
     private void Reset(bool keepDetails = false)
@@ -112,6 +172,9 @@ public partial class PreviewPane : UserControl
         MediaPanel.Visibility = Visibility.Collapsed;
         CodePanel.Visibility = Visibility.Collapsed;
         Code.Document.Text = "";
+        MarkdownPanel.Visibility = Visibility.Collapsed;
+        MarkdownPanel.Document = null;
+        SourceToggle.Visibility = Visibility.Collapsed;
         Busy.Visibility = Visibility.Collapsed;
         OpenButton.Visibility = Visibility.Collapsed;
         if (!keepDetails) DetailsPanel.Visibility = Visibility.Collapsed;
@@ -569,6 +632,19 @@ public partial class PreviewPane : UserControl
     }
 
     private const int MaxTextChars = 400_000;
+    private static bool _showMarkdownSource;
+
+    private void ShowMarkdown(bool formatted)
+    {
+        MarkdownPanel.Visibility = formatted ? Visibility.Visible : Visibility.Collapsed;
+        CodePanel.Visibility = formatted ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void SourceToggle_Click(object sender, RoutedEventArgs e)
+    {
+        _showMarkdownSource = SourceToggle.IsChecked == true;
+        ShowMarkdown(!_showMarkdownSource);
+    }
 
     private async Task ShowText(string path, string ext, CancellationToken ct)
     {
@@ -590,11 +666,30 @@ public partial class PreviewPane : UserControl
         if (HighlightingFor(ext) is { } def) lts.Insert(0, new ThemedColorizer(def, IsDarkTheme()));
         Code.Document.Text = text;
         Code.ScrollToHome();
-        CodePanel.Visibility = Visibility.Visible;
+        if (_keepScroll is { } keep)
+        {
+            // Reloaded after a save: back to where the reader was, once the new text is laid out.
+            _keepScroll = null;
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+            {
+                Code.ScrollToVerticalOffset(keep.Code);
+                ScrollerOf(MarkdownPanel)?.ScrollToVerticalOffset(keep.Markdown);
+            });
+        }
+        if (ext.ToLowerInvariant() is ".md" or ".markdown")
+        {
+            // Formatted; the toolbar button switches to the source (remembered for the next file).
+            try { MarkdownPanel.Document = MarkdownView.Render(text, Path.GetDirectoryName(path)); }
+            catch { MarkdownPanel.Document = null; }
+            SourceToggle.Visibility = MarkdownPanel.Document != null ? Visibility.Visible : Visibility.Collapsed;
+            SourceToggle.IsChecked = _showMarkdownSource;
+            ShowMarkdown(MarkdownPanel.Document != null && !_showMarkdownSource);
+        }
+        else CodePanel.Visibility = Visibility.Visible;
         AddFact("Lines", (truncated ? "more than " : "") + lines.ToString("N0"));
     }
 
-    private static IHighlightingDefinition? HighlightingFor(string ext)
+    internal static IHighlightingDefinition? HighlightingFor(string ext)
     {
         var m = HighlightingManager.Instance;
         var name = ext.ToLowerInvariant() switch
@@ -617,7 +712,7 @@ public partial class PreviewPane : UserControl
     private bool IsDarkTheme() => TryFindResource("TextFillColorPrimaryBrush") is SolidColorBrush { Color: var c } && c.R + c.G + c.B > 384;
 
     /// <summary>AvalonEdit's built-in colors are made for white backgrounds; brighten them on a dark theme.</summary>
-    private sealed class ThemedColorizer(IHighlightingDefinition def, bool dark) : HighlightingColorizer(def)
+    internal sealed class ThemedColorizer(IHighlightingDefinition def, bool dark) : HighlightingColorizer(def)
     {
         private readonly Dictionary<HighlightingColor, HighlightingColor> _map = [];
 
@@ -636,7 +731,7 @@ public partial class PreviewPane : UserControl
             base.ApplyColorToElement(element, color);
         }
 
-        private static Color Brighten(Color c)
+        internal static Color Brighten(Color c)
         {
             // Mix toward white until the color is light enough to read on a dark background.
             double Lum(Color x) => (0.299 * x.R + 0.587 * x.G + 0.114 * x.B) / 255;
@@ -664,6 +759,7 @@ public partial class PreviewPane : UserControl
     public void Clear()
     {
         _cts?.Cancel();
+        Watch(null, false);
         Reset();
     }
 }

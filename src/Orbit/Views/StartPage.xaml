@@ -93,19 +93,40 @@
             </ItemsControl>
 
             <TextBlock x:Name="TagsHeader" Style="{StaticResource Header}" Text="Attributes" />
+            <!-- One column per attribute: its name on top (opens any of its values), its values as rows below -->
             <ItemsControl x:Name="TagCards" ItemsPanel="{StaticResource Wrap}">
                 <ItemsControl.ItemTemplate>
-                    <DataTemplate DataType="v:StartTag">
-                        <Button Style="{StaticResource Card}" Padding="12,7" Click="Tag_Click" PreviewMouseDown="Tag_MiddleClick">
-                            <StackPanel Orientation="Horizontal">
-                                <v:TagGlyph Icon="{Binding Icon}" Fill="{Binding Color}" Height="20" Width="24" VerticalAlignment="Center" />
-                                <TextBlock Text="{Binding AttributePrefix}" Margin="8,0,0,0" FontSize="13" VerticalAlignment="Center"
-                                           Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-                                <TextBlock Text="{Binding Name}" FontSize="13" VerticalAlignment="Center" />
-                                <TextBlock Text="{Binding Count}" Margin="10,1,0,0" FontSize="12" VerticalAlignment="Center"
-                                           Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                    <DataTemplate DataType="v:StartAttribute">
+                        <Border Width="232" Margin="0,0,8,8" CornerRadius="6" BorderThickness="1" Padding="4" VerticalAlignment="Top"
+                                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                            <StackPanel>
+                                <Button Style="{StaticResource Row}" Click="Attribute_Click" PreviewMouseDown="Attribute_MiddleClick" ToolTip="Show everything with a value of this attribute">
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Count}" FontSize="12" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                                        <v:TagGlyph Icon="{Binding Icon}" Fill="{DynamicResource TextFillColorSecondaryBrush}" Height="16" Width="18" VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding Name}" Margin="8,0,0,0" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                    </DockPanel>
+                                </Button>
+                                <Rectangle Height="1" Margin="8,2,8,4" Fill="{DynamicResource DividerStrokeColorDefaultBrush}" />
+                                <ItemsControl ItemsSource="{Binding Values}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="v:StartTag">
+                                            <Button Style="{StaticResource Row}" Padding="8,5" Click="Tag_Click" PreviewMouseDown="Tag_MiddleClick">
+                                                <DockPanel>
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Count}" FontSize="12" VerticalAlignment="Center"
+                                                               Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                                                    <v:TagGlyph Icon="{Binding Icon}" Fill="{Binding Color}" Height="15" Width="18" VerticalAlignment="Center" />
+                                                    <TextBlock Text="{Binding Name}" Margin="8,0,0,0" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                                </DockPanel>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Text="No values yet" Margin="10,2,0,6" FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                           Visibility="{Binding IsEmpty, Converter={StaticResource Vis}}" />
                             </StackPanel>
-                        </Button>
+                        </Border>
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>

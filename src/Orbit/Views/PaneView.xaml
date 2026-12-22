@@ -148,6 +148,7 @@
             <Border x:Name="CommandBar" Grid.Row="2" Background="{DynamicResource LayerFillColorDefaultBrush}" Padding="6,0,6,6"
                     SizeChanged="Header_SizeChanged"
                     BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
+                <StackPanel>
                 <DockPanel>
                     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
                         <Button Style="{StaticResource CommandButton}" Click="Sort_Click" ToolTip="Sort">
@@ -168,22 +169,44 @@
                             <StackPanel Orientation="Horizontal"><v:DuoIcon Kind="newfolder" Accent="{DynamicResource AccentTextFillColorPrimaryBrush}" Margin="0,0,7,0" /><TextBlock Text="New folder" /></StackPanel>
                         </Button>
                         <Rectangle Width="1" Height="18" Fill="{DynamicResource DividerStrokeColorDefaultBrush}" Margin="4,0" />
-                        <Button Style="{StaticResource IconButton}" ToolTip="Cut (Ctrl+X)" Click="Cut_Click"><v:DuoIcon Kind="cut" Accent="{DynamicResource AccentTextFillColorPrimaryBrush}" /></Button>
-                        <Button Style="{StaticResource IconButton}" ToolTip="Copy (Ctrl+C)" Click="Copy_Click"><v:DuoIcon Kind="copy" Accent="{DynamicResource AccentTextFillColorPrimaryBrush}" /></Button>
+                        <Button x:Name="CutButton" Style="{StaticResource IconButton}" ToolTip="Cut (Ctrl+X)" Click="Cut_Click"><v:DuoIcon Kind="cut" Accent="{DynamicResource AccentTextFillColorPrimaryBrush}" /></Button>
+                        <Button x:Name="CopyButton" Style="{StaticResource IconButton}" ToolTip="Copy (Ctrl+C)" Click="Copy_Click"><v:DuoIcon Kind="copy" Accent="{DynamicResource AccentTextFillColorPrimaryBrush}" /></Button>
                         <Button Style="{StaticResource IconButton}" ToolTip="Paste (Ctrl+V)" Click="Paste_Click" IsEnabled="{Binding SelectedTab.IsFolder}"><v:DuoIcon Kind="paste" Accent="{DynamicResource AccentTextFillColorPrimaryBrush}" /></Button>
-                        <Button Style="{StaticResource IconButton}" ToolTip="Rename (F2)" Click="Rename_Click"><v:DuoIcon Kind="rename" Accent="{DynamicResource AccentTextFillColorPrimaryBrush}" /></Button>
-                        <Button Style="{StaticResource IconButton}" ToolTip="Delete (Del)" Click="Delete_Click"><v:DuoIcon Kind="delete" Accent="{DynamicResource AccentTextFillColorPrimaryBrush}" /></Button>
+                        <Button x:Name="RenameButton" Style="{StaticResource IconButton}" ToolTip="Rename (F2)" Click="Rename_Click"><v:DuoIcon Kind="rename" Accent="{DynamicResource AccentTextFillColorPrimaryBrush}" /></Button>
+                        <Button x:Name="DeleteButton" Style="{StaticResource IconButton}" ToolTip="Delete (Del)" Click="Delete_Click"><v:DuoIcon Kind="delete" Accent="{DynamicResource AccentTextFillColorPrimaryBrush}" /></Button>
                         <Rectangle Width="1" Height="18" Fill="{DynamicResource DividerStrokeColorDefaultBrush}" Margin="4,0" />
-                        <Button Style="{StaticResource CommandButton}" Click="TagButton_Click" ToolTip="Set attributes on the selection (Ctrl+G)">
+                        <Button x:Name="TagButton" Style="{StaticResource CommandButton}" Click="TagButton_Click" ToolTip="Set attributes on the selection (Ctrl+G)">
                             <StackPanel Orientation="Horizontal"><v:DuoIcon Kind="tag" Accent="{DynamicResource AccentTextFillColorPrimaryBrush}" Margin="0,0,7,0" /><TextBlock Text="Attributes" /></StackPanel>
                         </Button>
                     </StackPanel>
                 </DockPanel>
+                </StackPanel>
             </Border>
 
             <!-- File list -->
             <Grid x:Name="ListArea" Grid.Row="3" DataContext="{Binding SelectedTab}" Margin="1,7,9,0">
-                <ListView x:Name="DetailsList" ItemsSource="{Binding Items}" SelectionMode="Extended" BorderThickness="0"
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                <!-- An Orbit's dashboard header: its name, what it shows, and grouping by its attributes (filled in code) -->
+                <Border x:Name="OrbitHeader" Visibility="Collapsed" Margin="10,6,4,10" Padding="18,14,18,14" CornerRadius="8"
+                        BorderThickness="1" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+                    <StackPanel>
+                        <DockPanel>
+                            <Button x:Name="OrbitEdit" DockPanel.Dock="Right" Style="{StaticResource CommandButton}" Click="OrbitEdit_Click"
+                                    ToolTip="Change what this Orbit shows, its name or color" VerticalAlignment="Top">
+                                <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE70F;" Margin="0,0,7,0" /><TextBlock Text="Edit" /></StackPanel>
+                            </Button>
+                            <v:TagGlyph x:Name="OrbitGlyph" Width="30" Height="30" VerticalAlignment="Center" Margin="0,0,14,0" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock x:Name="OrbitTitle" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                <WrapPanel x:Name="OrbitShows" Margin="0,4,0,0" />
+                            </StackPanel>
+                        </DockPanel>
+                        <Rectangle Height="1" Margin="0,12,0,10" Fill="{DynamicResource DividerStrokeColorDefaultBrush}" />
+                        <WrapPanel x:Name="GroupBar" />
+                    </StackPanel>
+                </Border>
+                <ListView x:Name="DetailsList" Grid.Row="1" ItemsSource="{Binding Items}" SelectionMode="Extended" BorderThickness="0"
                           Background="Transparent" ItemContainerStyle="{StaticResource FileRow}" Padding="0,2,0,0"
                           VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                           VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.IsVirtualizingWhenGrouping="True"
@@ -201,11 +224,23 @@
                         <GroupStyle>
                             <GroupStyle.HeaderTemplate>
                                 <DataTemplate>
-                                    <DockPanel Margin="10,10,0,4">
-                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                    <DockPanel x:Name="Head" Margin="10,10,0,4">
+                                        <v:TagGlyph Width="14" Height="14" Margin="0,0,7,0" VerticalAlignment="Center">
+                                            <v:TagGlyph.Icon><MultiBinding Converter="{StaticResource GroupValue}" ConverterParameter="icon"><Binding Path="Name" /><Binding Path="DataContext" RelativeSource="{RelativeSource AncestorType=ListView}" /></MultiBinding></v:TagGlyph.Icon>
+                                            <v:TagGlyph.Fill><MultiBinding Converter="{StaticResource GroupValue}" ConverterParameter="brush"><Binding Path="Name" /><Binding Path="DataContext" RelativeSource="{RelativeSource AncestorType=ListView}" /></MultiBinding></v:TagGlyph.Fill>
+                                            <v:TagGlyph.Visibility><MultiBinding Converter="{StaticResource GroupValue}" ConverterParameter="vis"><Binding Path="Name" /><Binding Path="DataContext" RelativeSource="{RelativeSource AncestorType=ListView}" /></MultiBinding></v:TagGlyph.Visibility>
+                                        </v:TagGlyph>
+                                        <TextBlock x:Name="HeadName" Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                                         <TextBlock Text="{Binding ItemCount, StringFormat=' ({0})'}" FontSize="13" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                                         <Rectangle Height="1" Margin="10,1,12,0" VerticalAlignment="Center" Fill="{DynamicResource DividerStrokeColorDefaultBrush}" />
                                     </DockPanel>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsBottomLevel}" Value="False">
+                                            <Setter TargetName="HeadName" Property="FontSize" Value="15" />
+                                            <Setter TargetName="HeadName" Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                                            <Setter TargetName="Head" Property="Margin" Value="8,16,0,2" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
                                 </DataTemplate>
                             </GroupStyle.HeaderTemplate>
                         </GroupStyle>
@@ -246,6 +281,22 @@
                                                      IsVisibleChanged="RenameBox_IsVisibleChanged" PreviewKeyDown="RenameBox_KeyDown"
                                                      LostKeyboardFocus="RenameBox_LostFocus" />
                                         </Grid>
+                                    </DataTemplate>
+                                </GridViewColumn.CellTemplate>
+                            </GridViewColumn>
+                            <!-- Folders with rules: how many (shown only when a folder in the list has some) -->
+                            <GridViewColumn x:Name="RulesColumn" Width="0">
+                                <GridViewColumnHeader Content="Rules" ToolTip="Rules on these folders give values to what arrives in them" />
+                                <GridViewColumn.CellTemplate>
+                                    <DataTemplate DataType="vm:ItemViewModel">
+                                        <Button Style="{StaticResource PillButton}" Height="22" Padding="7,0,9,0" Margin="0" HorizontalAlignment="Left"
+                                                Visibility="{Binding HasRules, Converter={StaticResource Vis}}" ToolTip="{Binding RuleTip}" Click="RulesCell_Click">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Style="{StaticResource Glyph}" Text="&#xE9F5;" FontSize="11" Margin="0,0,5,0" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                                                <TextBlock Text="{Binding RuleCount}" FontSize="12" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Button>
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
@@ -299,7 +350,7 @@
                 </ListView>
 
                 <!-- Icons and thumbnails (same items, same handlers as the details list) -->
-                <ListView x:Name="IconList" ItemsSource="{Binding Items}" SelectionMode="Extended" BorderThickness="0" Visibility="Collapsed"
+                <ListView x:Name="IconList" Grid.Row="1" ItemsSource="{Binding Items}" SelectionMode="Extended" BorderThickness="0" Visibility="Collapsed"
                           Background="Transparent" ItemContainerStyle="{StaticResource IconTile}" Padding="6,6,0,0"
                           VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                           VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.CacheLengthUnit="Page" VirtualizingPanel.CacheLength="1"
@@ -332,11 +383,23 @@
                         <GroupStyle>
                             <GroupStyle.HeaderTemplate>
                                 <DataTemplate>
-                                    <DockPanel Margin="4,8,0,6">
-                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                    <DockPanel x:Name="Head" Margin="4,8,0,6">
+                                        <v:TagGlyph Width="14" Height="14" Margin="0,0,7,0" VerticalAlignment="Center">
+                                            <v:TagGlyph.Icon><MultiBinding Converter="{StaticResource GroupValue}" ConverterParameter="icon"><Binding Path="Name" /><Binding Path="DataContext" RelativeSource="{RelativeSource AncestorType=ListView}" /></MultiBinding></v:TagGlyph.Icon>
+                                            <v:TagGlyph.Fill><MultiBinding Converter="{StaticResource GroupValue}" ConverterParameter="brush"><Binding Path="Name" /><Binding Path="DataContext" RelativeSource="{RelativeSource AncestorType=ListView}" /></MultiBinding></v:TagGlyph.Fill>
+                                            <v:TagGlyph.Visibility><MultiBinding Converter="{StaticResource GroupValue}" ConverterParameter="vis"><Binding Path="Name" /><Binding Path="DataContext" RelativeSource="{RelativeSource AncestorType=ListView}" /></MultiBinding></v:TagGlyph.Visibility>
+                                        </v:TagGlyph>
+                                        <TextBlock x:Name="HeadName" Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                                         <TextBlock Text="{Binding ItemCount, StringFormat=' ({0})'}" FontSize="13" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                                         <Rectangle Height="1" Margin="10,1,12,0" VerticalAlignment="Center" Fill="{DynamicResource DividerStrokeColorDefaultBrush}" />
                                     </DockPanel>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsBottomLevel}" Value="False">
+                                            <Setter TargetName="HeadName" Property="FontSize" Value="15" />
+                                            <Setter TargetName="HeadName" Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                                            <Setter TargetName="Head" Property="Margin" Value="2,14,0,2" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
                                 </DataTemplate>
                             </GroupStyle.HeaderTemplate>
                             <GroupStyle.Panel>
@@ -386,17 +449,18 @@
                 </ListView>
 
                 <!-- Loading bar, error, empty state -->
-                <ProgressBar IsIndeterminate="True" Height="2" VerticalAlignment="Top" Margin="0,30,0,0"
+                <ProgressBar Grid.Row="1" IsIndeterminate="True" Height="2" VerticalAlignment="Top" Margin="0,30,0,0"
                              Visibility="{Binding IsLoading, Converter={StaticResource Vis}}" />
-                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="{Binding HasError, Converter={StaticResource Vis}}">
+                <StackPanel Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="{Binding HasError, Converter={StaticResource Vis}}">
                     <TextBlock Style="{StaticResource Glyph}" Text="&#xE7BA;" FontSize="32" HorizontalAlignment="Center"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                     <TextBlock Text="{Binding Error}" Margin="0,10,0,0" TextWrapping="Wrap" MaxWidth="360" TextAlignment="Center"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
-                <TextBlock x:Name="EmptyText" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False"
+                <TextBlock x:Name="EmptyText" Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False"
                            Foreground="{DynamicResource TextFillColorTertiaryBrush}" Visibility="Collapsed" TextAlignment="Center" />
-                <v:StartPage x:Name="StartPage" Visibility="{Binding IsStartPage, Converter={StaticResource Vis}}"
+                <v:WelcomePage x:Name="WelcomePage" Grid.RowSpan="2" Visibility="{Binding IsWelcomePage, Converter={StaticResource Vis}}" />
+                <v:StartPage x:Name="StartPage" Grid.RowSpan="2" Visibility="{Binding IsStartPage, Converter={StaticResource Vis}}"
                              Background="Transparent" />
             </Grid>
 
