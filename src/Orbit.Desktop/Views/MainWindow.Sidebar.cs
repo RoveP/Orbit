@@ -5,6 +5,8 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Orbit.Core;
 using Orbit.Desktop.Services;
@@ -15,7 +17,7 @@ namespace Orbit.Desktop.Views;
 /// <summary>
 /// The sidebar's attributes and values: click to show (Cmd/Ctrl+click to combine, Option/Alt+click to hide a value,
 /// middle-click for a new tab), the caret folds an attribute, drag to reorder or to move a value to another attribute,
-/// right-click for the rest. As the WPF app's sidebar.
+/// right-click for the rest. Clicking the Attributes title filters them; files dropped on a value get it. As the WPF app's sidebar.
 /// </summary>
 public partial class MainWindow
 {
@@ -230,6 +232,68 @@ public partial class MainWindow
         try { App.Tags.SetTagAttribute(t.Id, attributeId); }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { await MessageWindow.Show(this, "Attribute", ex.Message); return; }
         TagCatalog.AfterOwnWrite();
+    }
+
+    // ---------- files dropped on a value ----------
+
+    /// <summary>The value files would be given if dropped here. Attribute rows take no files, as in the WPF app.</summary>
+    private (TagViewModel? Tag, Control? Container) FileDropTarget(DragEventArgs e)
+    {
+        if (!e.DataTransfer.Contains(DataFormat.File) || !TagsList.IsEffectivelyVisible) return (null, null);
+        var (row, container) = RowAtY(e.GetPosition(TagsList).Y);
+        return row is TagViewModel t ? (t, container) : (null, null);
+    }
+
+    /// <summary>
+    /// Link: the files stay where they are. Copy where the source offers no link. Never Move: a source may delete its files after one.
+    /// </summary>
+    private static DragDropEffects TagEffect(DragDropEffects offered) =>
+        offered.HasFlag(DragDropEffects.Link) ? DragDropEffects.Link : offered & DragDropEffects.Copy;
+
+    private void OnSidebarDragOver(object? sender, DragEventArgs e)
+    {
+        var (tag, container) = FileDropTarget(e);
+        e.DragEffects = tag != null ? TagEffect(e.DragEffects) : DragDropEffects.None;
+        SetDropTarget(e.DragEffects != DragDropEffects.None ? container : null);
+        e.Handled = true;
+    }
+
+    private async void OnSidebarDrop(object? sender, DragEventArgs e)
+    {
+        SetDropTarget(null);
+        var (tag, _) = FileDropTarget(e);
+        e.DragEffects = tag != null ? TagEffect(e.DragEffects) : DragDropEffects.None;
+        e.Handled = true;
+        if (tag == null || e.DragEffects == DragDropEffects.None) return;
+        // Read the files now: the dragged data is gone once this handler returns.
+        var paths = (e.DataTransfer.TryGetFiles() ?? []).Select(f => f.TryGetLocalPath()).OfType<string>().ToList();
+        if (paths.Count == 0) return;
+        try { App.Tags.AddTag(paths, tag.Id); }
+        catch (Exception ex) { await MessageWindow.Show(this, "Attributes", ex.Message); return; }
+        TagCatalog.AfterOwnWrite();
+    }
+
+    // ---------- filter ----------
+
+    private void OnTagsHeaderPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        Vm.TagsExpanded = true; // filtering a folded list would show nothing
+        TagsHeader.IsVisible = false;
+        TagSearchBox.IsVisible = true;
+        e.Handled = true;
+        // After the click is done and the box is laid out.
+        Dispatcher.UIThread.Post(() => TagSearchBox.Focus(), DispatcherPriority.Input);
+    }
+
+    private void OnTagSearchKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape) return;
+        Vm.TagFilter = "";
+        TagSearchBox.IsVisible = false;
+        TagsHeader.IsVisible = true;
+        ActivePaneView?.FocusList();
+        e.Handled = true;
     }
 
     // ---------- right-click ----------

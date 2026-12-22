@@ -10,6 +10,7 @@ using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Orbit.Desktop.Services;
@@ -77,6 +78,11 @@ public partial class PaneView : UserControl
 
         // Cmd+mouse wheel: bigger or smaller icons, down to the details list.
         ListHost.AddHandler(PointerWheelChangedEvent, OnWheel, RoutingStrategies.Tunnel);
+
+        // Dragging items out of the list. Tunnel: before the list changes the selection on the press.
+        ListHost.AddHandler(PointerPressedEvent, OnListPressed, RoutingStrategies.Tunnel);
+        ListHost.AddHandler(PointerMovedEvent, OnListMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
+        ListHost.AddHandler(PointerReleasedEvent, OnListReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
     }
 
     /// <summary>The window this pane is in (set by the window).</summary>
@@ -436,10 +442,76 @@ public partial class PaneView : UserControl
         PathBox.SelectAll();
     }
 
+    private static ItemViewModel? ItemAt(object? source) =>
+        (source as Visual)?.FindAncestorOfType<DataGridRow>(true)?.DataContext as ItemViewModel
+        ?? (source as Visual)?.FindAncestorOfType<ListBoxItem>(true)?.DataContext as ItemViewModel;
+
+    // ---------- dragging items out (onto a value in the sidebar, or to another app) ----------
+
+    private PointerPressedEventArgs? _itemPress;
+    private ItemViewModel? _pressedItem;
+    private bool _selectOnRelease;
+
+    private void OnListPressed(object? sender, PointerPressedEventArgs e)
+    {
+        EndItemPress();
+        if (_tab is not { IsTrash: false } || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || ItemAt(e.Source) is not { } item) return;
+        _itemPress = e;
+        _pressedItem = item;
+        // On one of several selected items: keep them all selected so they can be dragged; a plain click selects it on release.
+        if (e.KeyModifiers == KeyModifiers.None && e.ClickCount == 1 && SelectedList.Count > 1 && SelectedList.Contains(item))
+        {
+            _selectOnRelease = true;
+            FocusList();
+            e.Handled = true;
+        }
+    }
+
+    private void OnListReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (_selectOnRelease && _pressedItem is { } item && SelectedList.Contains(item))
+        {
+            SelectedList.Clear();
+            SelectedList.Add(item);
+        }
+        EndItemPress();
+    }
+
+    private void EndItemPress()
+    {
+        _itemPress = null;
+        _pressedItem = null;
+        _selectOnRelease = false;
+    }
+
+    private async void OnListMoved(object? sender, PointerEventArgs e)
+    {
+        if (_itemPress is not { } press || _pressedItem is not { } item) return;
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) { EndItemPress(); return; }
+        var moved = e.GetPosition(this) - press.GetPosition(this);
+        if (Math.Abs(moved.X) < 5 && Math.Abs(moved.Y) < 5) return;
+        EndItemPress();
+        var selected = SelectedItems();
+        try { await DragItems(press, selected.Contains(item) ? selected : [item]); }
+        catch (Exception ex) { if (_tab != null) _tab.Error = ex.Message; }
+    }
+
+    private async Task DragItems(PointerPressedEventArgs press, IReadOnlyList<ItemViewModel> items)
+    {
+        if (TopLevel.GetTopLevel(this)?.StorageProvider is not { } storage) return;
+        var data = new DataTransfer();
+        foreach (var i in items)
+        {
+            IStorageItem? file = i.IsDirectory ? await storage.TryGetFolderFromPathAsync(i.FullPath) : await storage.TryGetFileFromPathAsync(i.FullPath);
+            if (file != null) data.Add(DataTransferItem.CreateFile(file));
+        }
+        if (data.Items.Count == 0) return;
+        await DragDrop.DoDragDropAsync(press, data, DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link);
+    }
+
     private void OnDoubleTapped(object? sender, TappedEventArgs e)
     {
-        var item = (e.Source as Visual)?.FindAncestorOfType<DataGridRow>(true)?.DataContext as ItemViewModel
-                   ?? (e.Source as Visual)?.FindAncestorOfType<ListBoxItem>(true)?.DataContext as ItemViewModel;
+        var item = ItemAt(e.Source);
         if (item != null) _tab?.Open(item);
     }
 
@@ -683,9 +755,7 @@ public partial class PaneView : UserControl
     private void OnListContextRequested(object? sender, ContextRequestedEventArgs e)
     {
         if (_tab == null) return;
-        var source = e.Source as Visual;
-        var item = source?.FindAncestorOfType<DataGridRow>(true)?.DataContext as ItemViewModel
-                   ?? source?.FindAncestorOfType<ListBoxItem>(true)?.DataContext as ItemViewModel;
+        var item = ItemAt(e.Source);
         ContextMenu menu;
         if (item != null)
         {

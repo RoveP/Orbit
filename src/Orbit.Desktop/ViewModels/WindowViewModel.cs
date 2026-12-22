@@ -23,6 +23,11 @@ public sealed partial class WindowViewModel : ObservableObject, IDisposable
     public IEnumerable<AttributeViewModel> AttributeRows => Tags.OfType<AttributeViewModel>();
     /// <summary>No attributes at all (a hint shows instead).</summary>
     [ObservableProperty] private bool _noAttributes;
+    /// <summary>A tip under the attributes while there are only a few values, as in the WPF app.</summary>
+    [ObservableProperty] private bool _showTagHint;
+    public string TagHint => $"{(OperatingSystem.IsMacOS() ? "Cmd" : "Ctrl")}+click to combine. Drop files on a value to give it to them.";
+    /// <summary>What's typed in the sidebar's attribute filter; empty shows everything.</summary>
+    [ObservableProperty] private string _tagFilter = "";
     public ObservableCollection<PaneViewModel> Panes { get; } = [];
 
     [ObservableProperty] private PaneViewModel _activePane = null!;
@@ -102,9 +107,16 @@ public sealed partial class WindowViewModel : ObservableObject, IDisposable
     private readonly Dictionary<long, TagViewModel> _tagRows = new();
     private readonly Dictionary<long, AttributeViewModel> _attrRows = new();
 
-    /// <summary>Rebuilds the attribute rows (in sidebar order) with their values under the open ones, updating rows in place.</summary>
+    partial void OnTagFilterChanged(string value) => LoadTags();
+
+    /// <summary>
+    /// Rebuilds the attribute rows (in sidebar order) with their values under the open ones, updating rows in place. With a
+    /// filter: an attribute shows when its name or one of its values matches, a value when it or its attribute's name does.
+    /// </summary>
     public void LoadTags()
     {
+        var filter = (TagFilter ?? "").Trim();
+        bool Has(string s) => filter.Length == 0 || s.Contains(filter, StringComparison.CurrentCultureIgnoreCase);
         var rows = new List<object>();
         var liveTags = new HashSet<long>();
         var liveAttrs = new HashSet<long>();
@@ -114,13 +126,13 @@ public sealed partial class WindowViewModel : ObservableObject, IDisposable
             if (!_attrRows.TryGetValue(a.Id, out var avm)) _attrRows[a.Id] = avm = new AttributeViewModel(a);
             avm.Update(a, values.Select(v => v.Id).ToArray());
             liveAttrs.Add(a.Id);
-            rows.Add(avm);
+            if (Has(a.Name) || values.Any(v => Has(v.Name))) rows.Add(avm);
             foreach (var v in values)
             {
                 if (!_tagRows.TryGetValue(v.Id, out var tvm)) _tagRows[v.Id] = tvm = new TagViewModel(v);
                 tvm.Update(v);
                 liveTags.Add(v.Id);
-                if (avm.IsExpanded) rows.Add(tvm);
+                if (avm.IsExpanded && Has(v.FullName)) rows.Add(tvm);
             }
         }
         foreach (var id in _tagRows.Keys.Where(k => !liveTags.Contains(k)).ToList()) _tagRows.Remove(id);
@@ -134,7 +146,8 @@ public sealed partial class WindowViewModel : ObservableObject, IDisposable
             if (cur < 0) Tags.Insert(i, rows[i]);
             else if (cur != i) Tags.Move(cur, i);
         }
-        NoAttributes = Tags.Count == 0;
+        NoAttributes = TagCatalog.Attributes.Count == 0;
+        ShowTagHint = TagCatalog.Ordered.Count is > 0 and < 4;
         SyncTagSelection();
     }
 

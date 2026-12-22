@@ -19,7 +19,7 @@
       <Grid Name="PanesHost" Grid.ColumnSpan="3" />
 
       <!-- Sidebar, below the panes' header -->
-      <ScrollViewer Name="Sidebar" Grid.Column="0" Margin="0,78,0,0" Background="{DynamicResource OrbitChromeBrush}">
+      <ScrollViewer Name="Sidebar" Grid.Column="0" Margin="0,78,0,0" Background="{DynamicResource OrbitChromeBrush}" DragDrop.AllowDrop="True">
         <StackPanel Margin="0,0,0,12">
           <ToggleButton Classes="section" IsChecked="{Binding PlacesExpanded}">
             <StackPanel Orientation="Horizontal" Spacing="4">
@@ -55,14 +55,18 @@
           </StackPanel>
 
           <!-- Attributes and their values -->
-          <Grid ColumnDefinitions="*,Auto">
+          <Grid ColumnDefinitions="Auto,*,Auto">
             <ToggleButton Classes="section" IsChecked="{Binding TagsExpanded}">
               <StackPanel Orientation="Horizontal" Spacing="4">
                 <Path Classes="icon caret" Data="{StaticResource CaretRight}" Width="12" Height="16" RenderTransformOrigin="50%,50%" Margin="-2,0,0,0" />
-                <TextBlock Text="Attributes" FontWeight="SemiBold" FontSize="12" Opacity="0.75" VerticalAlignment="Center" />
+                <!-- Clicking the title opens the filter in its place; the caret folds the section -->
+                <TextBlock Name="TagsHeader" Text="Attributes" FontWeight="SemiBold" FontSize="12" Opacity="0.75" VerticalAlignment="Center"
+                           Background="Transparent" Cursor="IBeam" ToolTip.Tip="Filter attributes and values" />
               </StackPanel>
             </ToggleButton>
-            <Border Grid.Column="1" Margin="0,10,12,2" VerticalAlignment="Center" CornerRadius="5" Padding="1"
+            <TextBox Name="TagSearchBox" Grid.Column="1" IsVisible="False" Text="{Binding TagFilter}" Margin="0,8,6,0" VerticalAlignment="Center"
+                     MinWidth="0" MinHeight="24" Height="24" Padding="7,0" FontSize="12" VerticalContentAlignment="Center" ToolTip.Tip="Filter attributes and values (Esc to close)" />
+            <Border Grid.Column="2" Margin="0,10,12,2" VerticalAlignment="Center" CornerRadius="5" Padding="1"
                     BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1"
                     ToolTip.Tip="With several selected (Cmd/Ctrl+click): show items that have ALL of them, or ANY of them. An attribute counts as any one of its values.">
               <StackPanel Orientation="Horizontal">
@@ -103,7 +107,7 @@
               </ItemsControl.DataTemplates>
             </ItemsControl>
             <TextBlock Margin="16,4,14,4" TextWrapping="Wrap" FontSize="12" Opacity="0.55" IsVisible="{Binding NoAttributes}"
-                       Text="Nothing here yet. Right-click any file or folder, choose Attributes, then a value or New value." />
+                       Text="Nothing here yet. Right-click any file or folder, choose Attributes, then a value or New value. You can also drop files onto a value here." />
             <Button Name="NewAttributeButton" Classes="flat" Margin="8,2,0,0"
                     ToolTip.Tip="New attribute: a group of values, like Squad for Red, Blue and Green">
               <StackPanel Orientation="Horizontal" Spacing="6">
@@ -111,6 +115,7 @@
                 <TextBlock Text="New attribute" Opacity="0.75" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
+            <TextBlock Margin="16,8,14,0" TextWrapping="Wrap" FontSize="11.5" Opacity="0.55" IsVisible="{Binding ShowTagHint}" Text="{Binding TagHint}" />
           </StackPanel>
         </StackPanel>
       </ScrollViewer>

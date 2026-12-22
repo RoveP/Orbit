@@ -32,6 +32,14 @@ public partial class MainWindow : Window
         TagsList.AddHandler(PointerReleasedEvent, OnTagRowReleased, RoutingStrategies.Bubble);
         TagsList.AddHandler(PointerCaptureLostEvent, (_, _) => EndTagDrag(), RoutingStrategies.Bubble);
         TagsList.ContextRequested += OnTagRowContextRequested;
+        // Tunnel: the title sits in the section's toggle button, which would otherwise take the click.
+        TagsHeader.AddHandler(PointerPressedEvent, OnTagsHeaderPressed, RoutingStrategies.Tunnel);
+        TagSearchBox.AddHandler(KeyDownEvent, OnTagSearchKeyDown, RoutingStrategies.Tunnel);
+        // On the whole sidebar, not just the rows, so the thin gaps between rows count too.
+        DragDrop.AddDragEnterHandler(Sidebar, OnSidebarDragOver);
+        DragDrop.AddDragOverHandler(Sidebar, OnSidebarDragOver);
+        DragDrop.AddDragLeaveHandler(Sidebar, (_, _) => SetDropTarget(null));
+        DragDrop.AddDropHandler(Sidebar, OnSidebarDrop);
 
         vm.Panes.CollectionChanged += OnPanesChanged;
         vm.PropertyChanged += OnVmChanged;
