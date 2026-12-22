@@ -2,6 +2,6 @@
   <Folder Name="/src/">
     <Project Path="src/Orbit.Core/Orbit.Core.csproj" />
     <Project Path="src/Orbit/Orbit.csproj" />
-    <Project Path="src/tagx/tagx.csproj" />
+    <Project Path="src/orbitx/orbitx.csproj" />
   </Folder>
 </Solution>

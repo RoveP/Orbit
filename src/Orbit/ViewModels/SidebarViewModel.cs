@@ -72,18 +72,8 @@ public sealed record NavEntry(string Name, string Glyph, Location Target, bool I
 
     public string? Path => (Target as FolderLocation)?.Path;
 
-    /// <summary>For a pinned attribute selection: the icon and color to show (the first attribute's icon, or the first value's).</summary>
-    public string? TagIcon { get; init; }
-    public System.Windows.Media.Brush? TagBrush { get; init; }
-    public bool HasTagIcon => TagIcon != null;
-
-    /// <summary>How the pin is stored in <see cref="AppSettings.Pinned"/>: a folder path, or a "tags:" view.</summary>
-    public static string PinKey(Location l) => l switch
-    {
-        FolderLocation f => f.Path,
-        TagLocation t => t.Normalized().Serialize(),
-        _ => l.Serialize(),
-    };
+    /// <summary>How the pin is stored in <see cref="AppSettings.Pinned"/>: the folder's path.</summary>
+    public static string PinKey(Location l) => l is FolderLocation f ? f.Path : l.Serialize();
 
     /// <summary>What to ask Windows for the colored icon: a folder path, or a shell location like "::{CLSID}".</summary>
     public string? IconSource { get; init; }
@@ -116,15 +106,24 @@ public sealed record NavEntry(string Name, string Glyph, Location Target, bool I
     public bool HasImage => Image != null;
 
     /// <summary>The plain glyph, only when Windows has no icon for this place (not while it's loading).</summary>
-    public bool ShowGlyph => Image == null && _loaded && TagIcon == null;
+    public bool ShowGlyph => Image == null && _loaded;
 }
 
-/// <summary>Left sidebar of a window: quick access, drives, and the tag list.</summary>
+/// <summary>A row of the Orbits section.</summary>
+public sealed record OrbitEntry(string Id, string Name, string Icon, System.Windows.Media.Brush Brush, TagLocation Target)
+{
+    public string Color { get; init; } = Services.Orbits.DefaultColor;
+}
+
+/// <summary>Left sidebar of a window: quick access, drives, Orbits, and the attribute list.</summary>
 public sealed class SidebarViewModel : ObservableObject, IDisposable
 {
     private bool _matchAll = true;
 
     public ObservableCollection<NavEntry> QuickAccess { get; } = [];
+    /// <summary>The Orbits section: saved attribute views.</summary>
+    public ObservableCollection<OrbitEntry> Orbits { get; } = [];
+    public bool HasOrbits => Orbits.Count > 0;
     public ObservableCollection<NavEntry> Drives { get; } = [];
     public ObservableCollection<NavEntry> CloudFolders { get; } = [];
     public bool HasCloudFolders => CloudFolders.Count > 0;
@@ -151,6 +150,16 @@ public sealed class SidebarViewModel : ObservableObject, IDisposable
         get => App.Settings.QuickAccessExpanded;
         set { App.Settings.QuickAccessExpanded = value; App.Settings.Save(); }
     }
+    public bool PlacesExpanded
+    {
+        get => App.Settings.PlacesExpanded;
+        set { App.Settings.PlacesExpanded = value; App.Settings.Save(); }
+    }
+    public bool OrbitsExpanded
+    {
+        get => App.Settings.OrbitsExpanded;
+        set { App.Settings.OrbitsExpanded = value; App.Settings.Save(); }
+    }
     public bool CloudExpanded
     {
         get => App.Settings.CloudExpanded;
@@ -169,13 +178,29 @@ public sealed class SidebarViewModel : ObservableObject, IDisposable
 
     public SidebarViewModel()
     {
+        Services.Orbits.MigratePins();
+        LoadOrbits();
+        AppEvents.OrbitsChanged += LoadOrbits;
+        AppEvents.TagsChanged += LoadOrbits;
         LoadQuickAccess();
         LoadDrives();
         foreach (var r in Cloud.Roots) CloudFolders.Add(new NavEntry(r.Name, "\uE753", new FolderLocation(r.Path)));
         LoadTags();
         AppEvents.TagsChanged += LoadTags;
-        AppEvents.TagsChanged += LoadQuickAccess;
         AppEvents.PinnedChanged += LoadQuickAccess;
+    }
+
+    public void LoadOrbits()
+    {
+        var rows = Services.Orbits.All.Select(o =>
+        {
+            var (icon, brush) = Services.Orbits.IconOf(o);
+            return new OrbitEntry(o.Id, o.Name, icon, brush, Services.Orbits.ViewOf(o)) { Color = o.Color ?? Services.Orbits.DefaultColor };
+        }).ToList();
+        if (rows.SequenceEqual(Orbits)) return;
+        Orbits.Clear();
+        foreach (var r in rows) Orbits.Add(r);
+        OnPropertyChanged(nameof(HasOrbits));
     }
 
     public void LoadQuickAccess()
@@ -186,30 +211,10 @@ public sealed class SidebarViewModel : ObservableObject, IDisposable
         QuickAccess.Add(new NavEntry(Environment.UserName, "\uE77B", new FolderLocation(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))));
         foreach (var p in App.Settings.Pinned)
         {
-            if (p.StartsWith("tags:") && Location.Parse(p) is TagLocation t)
-            {
-                if (PinnedView(t) is { } entry) QuickAccess.Add(entry);
-                continue;
-            }
+            if (p.StartsWith("tags:")) continue; // pinned attribute views became Orbits
             QuickAccess.Add(new NavEntry(System.IO.Path.GetFileName(p.TrimEnd('\\')) is { Length: > 0 } n ? n : p, GlyphFor(p), new FolderLocation(p), true));
         }
         QuickAccess.Add(new NavEntry("Recycle Bin", "\uE74D", new RecycleBinLocation()) { IconSource = "::{645FF040-5081-101B-9F08-00AA002F954E}" });
-    }
-
-    /// <summary>A pinned attribute selection, named like its tab ("Squad: Red + Black"). Null when all its values are gone.</summary>
-    private static NavEntry? PinnedView(TagLocation t)
-    {
-        var view = new TagLocation(t.Include.Where(id => App.Tags.GetTag(id) != null).ToArray(), t.Match,
-            t.Exclude.Where(id => App.Tags.GetTag(id) != null).ToArray(),
-            t.AnyOf.Where(id => App.Tags.GetAttribute(id) != null).ToArray() is { Length: > 0 } a ? a : null);
-        if (view.Include.Length == 0 && view.AnyOf.Length == 0) return null;
-        var attr = view.AnyOf.Select(App.Tags.GetAttribute).OfType<Orbit.Core.TagAttribute>().FirstOrDefault();
-        var value = Services.TagSort.Sorted(view.Include.Select(App.Tags.GetTag).OfType<Orbit.Core.Tag>(), x => x.Id, x => x.Name).FirstOrDefault();
-        return new NavEntry(TabViewModel.TagTitle(view), "\uE8EC", t, true)
-        {
-            TagIcon = attr?.Icon ?? value?.Icon,
-            TagBrush = attr != null ? TagBrushes.AttributeIcon : TagBrushes.For(value!.Color),
-        };
     }
 
     public static string GlyphFor(string path)
@@ -315,6 +320,7 @@ public sealed class SidebarViewModel : ObservableObject, IDisposable
     {
         AppEvents.TagsChanged -= LoadTags;
         AppEvents.PinnedChanged -= LoadQuickAccess;
-        AppEvents.TagsChanged -= LoadQuickAccess;
+        AppEvents.OrbitsChanged -= LoadOrbits;
+        AppEvents.TagsChanged -= LoadOrbits;
     }
 }

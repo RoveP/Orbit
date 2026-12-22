@@ -1,3 +1,8 @@
+using System.Collections;
+using System.ComponentModel;
+using System.Globalization;
+using System.Windows.Data;
+
 namespace Orbit.ViewModels;
 
 /// <summary>Group names and their order, like Explorer's "Group by".</summary>
@@ -7,29 +12,41 @@ public static class Grouping
     {
         GroupBy.None => "(None)",
         GroupBy.Modified => "Date modified",
-        GroupBy.Tags => "First attribute value",
+        GroupBy.Tags => "Attribute values",
         _ => g.ToString(),
     };
 
-    public static (int Order, string Name) KeyOf(ItemViewModel i, GroupBy g, long? attribute = null) => g switch
+    /// <summary>
+    /// The groups an item goes in at one level. Usually one; by attribute (or attribute values) one per value it has,
+    /// so a file that is Red and Blue shows under both.
+    /// </summary>
+    public static List<(int Order, string Name)> KeysOf(ItemViewModel i, GroupBy g, long? attribute = null) => g switch
     {
         GroupBy.Attribute => ByAttribute(i, attribute),
-        GroupBy.Name => ByName(i.Name),
-        GroupBy.Type => (i.IsDirectory ? 0 : 1, i.TypeName),
-        GroupBy.Modified => ByDate(i.Modified),
-        GroupBy.Size => BySize(i),
-        GroupBy.Tags => i.Tags.Count == 0 ? (1, "No attributes") : (0, i.Tags[0].FullName), // Tags are already in sidebar order
-        GroupBy.Location => (0, i.Location),
-        _ => (0, ""),
+        GroupBy.Tags => i.Tags.Count == 0 ? [(int.MaxValue, "No attributes")] : i.Tags.Select((t, n) => (Rank(t.Id), t.FullName)).ToList(),
+        GroupBy.Name => [ByName(i.Name)],
+        GroupBy.Type => [(i.IsDirectory ? 0 : 1, i.TypeName)],
+        GroupBy.Modified => [ByDate(i.Modified)],
+        GroupBy.Size => [BySize(i)],
+        GroupBy.Location => [(0, i.Location)],
+        _ => [(0, "")],
     };
 
-    /// <summary>The item's values of the attribute ("Red", or "Red, Blue" when it has several), or "No Squad".</summary>
-    private static (int, string) ByAttribute(ItemViewModel i, long? attribute)
+    /// <summary>Where a value is in the sidebar order (groups of values follow it).</summary>
+    private static int Rank(long tagId)
+    {
+        var order = App.Settings?.TagOrder;
+        var i = order?.IndexOf(tagId) ?? -1;
+        return i < 0 ? 1_000_000 : i;
+    }
+
+    /// <summary>Each of the item's values of the attribute (in sidebar order), or "No Team".</summary>
+    private static List<(int, string)> ByAttribute(ItemViewModel i, long? attribute)
     {
         var attr = attribute is { } a ? App.Tags.GetAttribute(a) : null;
-        if (attr == null) return (1, "No attribute");
-        var values = i.Tags.Where(c => App.Tags.GetTag(c.Id)?.AttributeId == attr.Id).Select(c => c.Name).ToList(); // already in sidebar order
-        return values.Count == 0 ? (1, "No " + attr.Name) : (0, string.Join(", ", values));
+        if (attr == null) return [(int.MaxValue, "No attribute")];
+        var values = i.Tags.Where(c => c.AttributeId == attr.Id).Select(c => (Rank(c.Id), c.Name)).ToList();
+        return values.Count == 0 ? [(int.MaxValue, "No " + attr.Name)] : values;
     }
 
     private static (int, string) ByName(string name)
@@ -73,5 +90,38 @@ public static class Grouping
             < 4L * 1024 * 1024 * 1024 => (6, "Huge (1–4 GB)"),
             _ => (7, "Gigantic (over 4 GB)"),
         };
+    }
+}
+
+/// <summary>
+/// One level of grouping in a list: the item's <see cref="ItemViewModel.GroupKeys"/> at that level. Several names put the
+/// item in several groups. Groups are ordered by <paramref name="rank"/> (sidebar order for values, "No …" last).
+/// </summary>
+public sealed class LevelGroup : GroupDescription
+{
+    private readonly int _level;
+
+    public LevelGroup(int level, Func<int, string, int> rank)
+    {
+        _level = level;
+        CustomSort = new GroupOrder(level, rank);
+    }
+
+    public override object GroupNameFromItem(object item, int level, CultureInfo culture)
+    {
+        if (item is not ItemViewModel i || i.GroupKeys.Length <= _level || i.GroupKeys[_level].Length == 0) return "";
+        var names = i.GroupKeys[_level];
+        return names.Length == 1 ? names[0] : names; // an array is a collection: one group per name
+    }
+
+    private sealed class GroupOrder(int level, Func<int, string, int> rank) : IComparer
+    {
+        public int Compare(object? x, object? y)
+        {
+            var a = (x as CollectionViewGroup)?.Name as string ?? "";
+            var b = (y as CollectionViewGroup)?.Name as string ?? "";
+            var c = rank(level, a).CompareTo(rank(level, b));
+            return c != 0 ? c : string.Compare(a, b, StringComparison.CurrentCultureIgnoreCase);
+        }
     }
 }

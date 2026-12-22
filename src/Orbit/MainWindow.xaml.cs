@@ -54,17 +54,17 @@ public partial class MainWindow : Window
                 if (p == 1 && !s.DualPane) break;
                 var pane = AddPane();
                 foreach (var loc in s.PaneTabs[p]) pane.AddTab(SafeParse(loc), select: false);
-                if (pane.Tabs.Count == 0) pane.AddTab(new StartLocation());
+                if (pane.Tabs.Count == 0) pane.AddTab(new WelcomeLocation());
                 var sel = s.PaneSelectedTab.ElementAtOrDefault(p);
                 pane.SelectedTab = pane.Tabs[Math.Clamp(sel, 0, pane.Tabs.Count - 1)];
             }
         }
         else
         {
-            AddPane().AddTab(path == null || !Path.Exists(path) ? new StartLocation()
+            AddPane().AddTab(path == null || !Path.Exists(path) ? new WelcomeLocation()
                 : Archives.IsArchive(path) ? new ArchiveLocation(Path.GetFullPath(path), "")
                 : new FolderLocation(Path.GetFullPath(path)));
-            if (s.DualPane && others.Count == 0) AddPane().AddTab(new StartLocation());
+            if (s.DualPane && others.Count == 0) AddPane().AddTab(new WelcomeLocation());
         }
 
         LayoutPanes();
@@ -77,6 +77,7 @@ public partial class MainWindow : Window
         if (s.ShowPreview) SetPreviewVisible(true);
         App.Mark("window: preview set up");
         AppEvents.TagsChanged += OnTagsChangedForPreview;
+        AppEvents.OrbitsChanged += SyncOrbitSelection;
         _sidebar.Tags.CollectionChanged += (_, _) => UpdateTagHints();
         Activated += (_, _) => LastActivated = DateTime.Now;
         Closing += OnClosing;
@@ -214,7 +215,7 @@ public partial class MainWindow : Window
         }
         else
         {
-            AddPane().AddTab(ActiveTab?.Current is FolderLocation f ? f : new StartLocation());
+            AddPane().AddTab(new WelcomeLocation());
         }
         App.Settings.DualPane = IsDualPane;
         LayoutPanes();
@@ -278,7 +279,7 @@ public partial class MainWindow : Window
         var vm = view.Vm!;
         foreach (var t in vm.Tabs) _closedTabs.Push(t.Current);
         if (IsDualPane) { RemovePane(view); return; }
-        var fresh = vm.AddTab(new StartLocation());
+        var fresh = vm.AddTab(new WelcomeLocation());
         CloseOtherTabs(view, fresh);
         _closedTabs.Pop(); // CloseOtherTabs pushed them again
     }
@@ -371,18 +372,18 @@ public partial class MainWindow : Window
             TagList.SelectedItems.Clear();
             if (tab?.Current is TagLocation t)
             {
-                SelectTagRows(t);
+                if (t.Orbit == null) SelectTagRows(t);
                 _sidebar.MatchAll = t.Match == TagMatch.All;
             }
         }
         finally { _syncingTags = false; }
+        SyncOrbitSelection();
 
         var folder = (tab?.Current as FolderLocation)?.Path?.TrimEnd('\\');
         QuickList.SelectedItem = _sidebar.QuickAccess.FirstOrDefault(n =>
             (n.Target is HomeLocation && tab?.Current is HomeLocation) ||
             (n.Target is StartLocation && tab?.Current is StartLocation) ||
             (n.Target is RecycleBinLocation && tab?.Current is RecycleBinLocation) ||
-            (n.Target is TagLocation pin && tab?.Current is TagLocation cur && pin.Normalized().Equals(cur.Normalized())) ||
             (n.Path != null && folder != null && n.Path.TrimEnd('\\').Equals(folder, StringComparison.OrdinalIgnoreCase)));
         DriveList.SelectedItem = QuickList.SelectedItem == null
             ? _sidebar.Drives.FirstOrDefault(n => n.Path != null && folder != null && n.Path.TrimEnd('\\').Equals(folder, StringComparison.OrdinalIgnoreCase))
@@ -701,10 +702,21 @@ public partial class MainWindow : Window
     private void TagSearch_KeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.Escape) return;
+        CloseTagSearch();
+        e.Handled = true;
+    }
+
+    /// <summary>Leaving the filter empty closes it, as Esc does.</summary>
+    private void TagSearch_LostFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (TagSearchBox.Text.Trim().Length == 0) CloseTagSearch();
+    }
+
+    private void CloseTagSearch()
+    {
         TagSearchBox.Clear();
         TagSearchBorder.Visibility = Visibility.Collapsed;
         TagsHeader.Visibility = Visibility.Visible;
-        e.Handled = true;
     }
 
     private void ExcludeTag(TagViewModel t)
@@ -719,14 +731,26 @@ public partial class MainWindow : Window
     private void Match_Click(object sender, RoutedEventArgs e)
     {
         _sidebar.MatchAll = !_sidebar.MatchAll;
+        // On an Orbit this makes an unsaved view (the Orbit itself changes in Edit Orbit).
         if (ActiveTab?.Current is TagLocation t)
-            ActiveTab.Replace(t with { Match = _sidebar.MatchAll ? TagMatch.All : TagMatch.Any });
+            ActiveTab.Replace(t with { Match = _sidebar.MatchAll ? TagMatch.All : TagMatch.Any, Orbit = null });
     }
 
-    private void NewAttribute_Click(object sender, RoutedEventArgs e)
+    public void NewAttribute()
     {
         if (TagDialog.CreateAttribute(this) != null) AppEvents.RaiseTagsChanged();
     }
+
+    /// <summary>A right-click menu with one "New …" item, for a sidebar section.</summary>
+    private static ContextMenu SectionMenu(string header, Action create)
+    {
+        var m = new ContextMenu();
+        AddItem(m, header, "\uE710", create);
+        return m;
+    }
+
+    private void TagsSection_ContextMenuOpening(object sender, ContextMenuEventArgs e) =>
+        TagsExpander.ContextMenu = SectionMenu("New attribute…", NewAttribute);
 
     private void TagList_ContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
@@ -737,7 +761,8 @@ public partial class MainWindow : Window
             AttributeViewModel a => AttributeRowMenu(a),
             _ => null,
         };
-        if (m == null) { e.Handled = true; return; }
+        // Between and below the rows: the section's menu.
+        if (m == null) { TagList.ContextMenu = SectionMenu("New attribute…", NewAttribute); return; }
         TagList.ContextMenu = m;
     }
 
@@ -776,7 +801,7 @@ public partial class MainWindow : Window
         var m = new ContextMenu();
         AddItem(m, "Open in new tab", "\uEC6C", () => ActivePane.Vm?.AddTab(new TagLocation([t.Id], TagMatch.All, [])));
         AddItem(m, "Open in new window", "\uE8A7", () => App.OpenWindow(null).ShowTag(t.Id));
-        AddPinItem(m, t);
+        AddOrbitItem(m, t);
         AddItem(m, "Hide items with this value", "\uE8D8", () => ExcludeTag(t)).ToolTip = "Alt+click";
         m.Items.Add(new Separator());
         AddItem(m, "Edit name and color…", "\uE70F", () => { if (TagDialog.Edit(this, t.Tag)) AppEvents.RaiseTagsChanged(); });
@@ -853,7 +878,7 @@ public partial class MainWindow : Window
     {
         var m = new ContextMenu();
         AddItem(m, "Open in new tab", "\uEC6C", () => ActivePane.Vm?.AddTab(LocationOf(a)));
-        AddPinItem(m, a);
+        AddOrbitItem(m, a);
         AddItem(m, a.IsExpanded ? "Hide values" : "Show values", a.IsExpanded ? "\uE70E" : "\uE70D", () => _sidebar.ToggleAttribute(a));
         m.Items.Add(new Separator());
         AddItem(m, "New value…", "\uE710", () => { if (TagDialog.CreateNew(this, attributeId: a.Id) != null) AppEvents.RaiseTagsChanged(); });
@@ -879,13 +904,131 @@ public partial class MainWindow : Window
     public void ShowTag(long id) => ActiveTab?.Navigate(new TagLocation([id], TagMatch.All, []));
     public void ShowLocation(Location l) => ActiveTab?.Navigate(l);
 
-    /// <summary>"Pin to Quick access" for a sidebar row: the whole selection when the row is part of it, else just the row.</summary>
-    private void AddPinItem(ContextMenu m, object row)
+    /// <summary>"Save as Orbit…" for a sidebar row: from the whole selection when the row is part of it, else from the row.</summary>
+    private void AddOrbitItem(ContextMenu m, object row)
     {
         var loc = TagList.SelectedItems.Contains(row) && TagList.SelectedItems.Count > 1 ? SelectedLocation([]) : LocationOf(row);
-        var pinned = IsPinned(loc);
-        var what = TagList.SelectedItems.Contains(row) && TagList.SelectedItems.Count > 1 ? "selection" : "";
-        AddItem(m, pinned ? $"Unpin {what} from Quick access".Replace("  ", " ") : $"Pin {what} to Quick access".Replace("  ", " "), pinned ? "\uE77A" : "\uE718", () => TogglePin(loc));
+        AddItem(m, "Save as Orbit…", "\uE710", () => NewOrbit(loc)).ToolTip =
+            TagList.SelectedItems.Contains(row) && TagList.SelectedItems.Count > 1 ? "Saves everything selected as one Orbit" : null;
+    }
+
+    // ---------- sidebar: Orbits ----------
+
+    /// <summary>Asks for a new Orbit (starting from <paramref name="from"/>) and shows it.</summary>
+    public void NewOrbit(TagLocation? from)
+    {
+        if (OrbitDialog.Create(this, from) is { } o && Orbits.Resolve(o.Id) is { } view) ActiveTab?.Navigate(view);
+    }
+
+    /// <summary>A new Orbit from what is selected under Attributes, or the attribute view in the tab.</summary>
+    private void NewOrbitFromSelection() =>
+        NewOrbit(TagList.SelectedItems.Count > 0 ? SelectedLocation([])
+            : ActiveTab?.Current is TagLocation { IsEmpty: false } t ? t with { Orbit = null } : null);
+
+    public void EditOrbit(string id, bool rename = false)
+    {
+        if (Orbits.Get(id) is { } o) OrbitDialog.Edit(this, o, rename);
+    }
+
+    private void SyncOrbitSelection()
+    {
+        var id = (ActiveTab?.Current as TagLocation)?.Orbit;
+        OrbitList.SelectedItem = id == null ? null : _sidebar.Orbits.FirstOrDefault(o => o.Id == id);
+    }
+
+    private OrbitEntry? OrbitAt(object? source) =>
+        ItemsControl.ContainerFromElement(OrbitList, source as DependencyObject) is ListBoxItem { Content: OrbitEntry o } ? o : null;
+
+    private void OrbitList_Click(object sender, MouseButtonEventArgs e)
+    {
+        _draggedOrbit = null;
+        if (OrbitAt(e.OriginalSource) is not { } o) return;
+        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) ActivePane.Vm?.AddTab(o.Target);
+        else ActiveTab?.Navigate(o.Target);
+        ActivePane.FocusList();
+        SyncOrbitSelection();
+    }
+
+    private Point _orbitDragStart;
+    private OrbitEntry? _draggedOrbit;
+
+    private void OrbitList_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (OrbitAt(e.OriginalSource) is not { } o) return;
+        if (e.ChangedButton == MouseButton.Middle)
+        {
+            ActivePane.Vm?.AddTab(o.Target, select: false);
+            e.Handled = true;
+        }
+        else if (e.ChangedButton == MouseButton.Left)
+        {
+            _orbitDragStart = e.GetPosition(OrbitList);
+            _draggedOrbit = o;
+        }
+    }
+
+    private void OrbitList_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed || _draggedOrbit == null) return;
+        var p = e.GetPosition(OrbitList);
+        if (Math.Abs(p.X - _orbitDragStart.X) < SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(p.Y - _orbitDragStart.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+        var row = OrbitList.ItemContainerGenerator.ContainerFromItem(_draggedOrbit) as FrameworkElement;
+        try
+        {
+            using (DragGhost.Start(row, OrbitList)) DragDrop.DoDragDrop(OrbitList, new DataObject("Orbit.OrbitOrder", _draggedOrbit.Id), DragDropEffects.Move);
+        }
+        finally { InsertionLine.Hide(); }
+        _draggedOrbit = null;
+    }
+
+    private void OrbitList_DragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = DragDropEffects.None;
+        if (e.Data.GetDataPresent("Orbit.OrbitOrder") && OrbitAt(e.OriginalSource) is { } target
+            && OrbitList.ItemContainerGenerator.ContainerFromItem(target) is FrameworkElement row)
+        {
+            e.Effects = DragDropEffects.Move;
+            var from = _sidebar.Orbits.ToList().FindIndex(o => o.Id == (string)e.Data.GetData("Orbit.OrbitOrder"));
+            InsertionLine.Show(row, below: from >= 0 && from < _sidebar.Orbits.IndexOf(target));
+        }
+        else InsertionLine.Hide();
+        e.Handled = true;
+    }
+
+    private void OrbitList_DragLeave(object sender, DragEventArgs e) => InsertionLine.Hide();
+
+    private void OrbitList_Drop(object sender, DragEventArgs e)
+    {
+        InsertionLine.Hide();
+        if (e.Data.GetData("Orbit.OrbitOrder") is string id && OrbitAt(e.OriginalSource) is { } target) Orbits.MoveTo(id, target.Id);
+        e.Handled = true;
+    }
+
+    /// <summary>Right-click in the Orbits section: an Orbit's menu, or (anywhere else in it) New Orbit.</summary>
+    private void OrbitsSection_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (OrbitAt(e.OriginalSource) is not { } o) { OrbitsSection.ContextMenu = SectionMenu("New Orbit…", NewOrbitFromSelection); return; }
+        var m = new ContextMenu();
+        var index = _sidebar.Orbits.IndexOf(o);
+        AddItem(m, "Open in new tab", "\uEC6C", () => ActivePane.Vm?.AddTab(o.Target));
+        AddItem(m, "Open in new window", "\uE8A7", () => App.OpenWindow(null).ShowLocation(o.Target));
+        m.Items.Add(new Separator());
+        AddItem(m, "Rename…", "\uE8AC", () => EditOrbit(o.Id, rename: true));
+        AddItem(m, "Edit…", "\uE70F", () => EditOrbit(o.Id)).ToolTip = "Change what it shows";
+        m.Items.Add(ColorMenu(o.Color, hex => Orbits.SetColor(o.Id, hex), () => { if (Orbits.Get(o.Id) is { } def) OrbitDialog.Edit(this, def, customColor: true); }));
+        AddItem(m, "Move up", "\uE74A", () => Orbits.Move(o.Id, -1)).IsEnabled = index > 0;
+        AddItem(m, "Move down", "\uE74B", () => Orbits.Move(o.Id, +1)).IsEnabled = index < _sidebar.Orbits.Count - 1;
+        m.Items.Add(new Separator());
+        AddItem(m, "Delete…", "\uE74D", () =>
+        {
+            if (MessageBox.Show(this, $"Delete the Orbit \"{o.Name}\"?\n\nOnly the saved view goes; files and attributes are not touched.", "Orbits",
+                    MessageBoxButton.OKCancel, MessageBoxImage.Question) == MessageBoxResult.OK)
+                Orbits.Delete(o.Id);
+        });
+        m.Items.Add(new Separator());
+        AddItem(m, "New Orbit…", "\uE710", NewOrbitFromSelection);
+        OrbitsSection.ContextMenu = m;
     }
 
     /// <summary>What a drop on a sidebar row would do.</summary>
@@ -974,7 +1117,7 @@ public partial class MainWindow : Window
         var m = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom };
         MenuItem Add(string h, string glyph, Action a, string? g = null) { var mi = new MenuItem { Header = h, Icon = TagMenu.Glyph(glyph), InputGestureText = g ?? "" }; mi.Click += (_, _) => a(); m.Items.Add(mi); return mi; }
         Add("New window", "\uE8A7", () => App.OpenWindow((ActiveTab?.Current as FolderLocation)?.Path), "Ctrl+N");
-        Add("New tab", "\uEC6C", () => ActivePane.Vm?.AddTab(ActiveTab?.Current is FolderLocation f ? f : new StartLocation()), "Ctrl+T");
+        Add("New tab", "\uEC6C", () => ActivePane.Vm?.AddTab(new WelcomeLocation()), "Ctrl+T");
         Add("Two panes", "\uE89F", ToggleDualPane, "Ctrl+\\").IsChecked = IsDualPane;
         Add("Show hidden items", "\uE7B3", ToggleHidden, "Ctrl+H").IsChecked = App.Settings.ShowHidden;
         m.Items.Add(new Separator());
@@ -982,6 +1125,7 @@ public partial class MainWindow : Window
         Add(Undo.RedoText ?? "Redo", "\uE7A6", () => _ = Undo.RedoAsync(this), "Ctrl+Y").IsEnabled = Undo.RedoText != null;
         m.Items.Add(new Separator());
         Add("Search this PC…", "\uE721", () => ActivePane.FocusAddress(), "Ctrl+L");
+        Add("Rules…", "\uE9F5", () => Views.RulesDialog.Show(this, null));
         if (ActiveTab?.FolderPath is { } folder)
         {
             Add("Copy folder path", "\uE62F", () => Shell.CopyText(folder));
@@ -1040,7 +1184,7 @@ public partial class MainWindow : Window
 
         foreach (var c in pane.PaletteCommands()) yield return c;
 
-        yield return new("New tab", "\uEC6C", () => ActivePane.Vm?.AddTab(ActiveTab?.Current is FolderLocation f ? f : new StartLocation()), "Ctrl+T", W);
+        yield return new("New tab", "\uEC6C", () => ActivePane.Vm?.AddTab(new WelcomeLocation()), "Ctrl+T", W);
         yield return new("Close tab", "\uE8BB", () => { if (ActiveTab != null) CloseTab(ActivePane, ActiveTab); }, "Ctrl+W", W);
         yield return new("Reopen closed tab", "\uE7A7", () => ReopenTab(ActivePane), "Ctrl+Shift+T", W, CanReopenTab);
         yield return new("New window", "\uE8A7", () => App.OpenWindow((ActiveTab?.Current as FolderLocation)?.Path), "Ctrl+N", W);
@@ -1073,9 +1217,18 @@ public partial class MainWindow : Window
         yield return new("This PC", "\uE7F8", () => ActiveTab?.Navigate(new HomeLocation()), null, G);
         yield return new("Recycle Bin", "\uE74D", () => ActiveTab?.Navigate(new RecycleBinLocation()), null, G);
         foreach (var n in _sidebar.QuickAccess.Concat(_sidebar.CloudFolders).Concat(_sidebar.Drives))
-            if (n.Target is FolderLocation or TagLocation) { var target = n.Target; yield return new("Go to " + n.Name, n.Glyph, () => ActiveTab?.Navigate(target), null, G); }
-        if (ActiveTab?.Current is TagLocation { IsEmpty: false } or FolderLocation && ActiveTab.Current is { } here)
-            yield return new(IsPinned(here) ? "Unpin this view from Quick access" : "Pin this view to Quick access", "\uE718", () => TogglePin(here), null, G);
+            if (n.Target is FolderLocation fl) yield return new("Go to " + n.Name, n.Glyph, () => ActiveTab?.Navigate(fl), null, G);
+        foreach (var o in _sidebar.Orbits) { var target = o.Target; yield return new("Orbit: " + o.Name, "\uE8EC", () => ActiveTab?.Navigate(target), null, G); }
+        if (ActiveTab?.Current is FolderLocation here)
+            yield return new(IsPinned(here) ? "Unpin this folder from Quick access" : "Pin this folder to Quick access", "\uE718", () => TogglePin(here), null, G);
+        if (ActiveTab?.Current is TagLocation { Orbit: { } orbitId })
+            yield return new("Edit this Orbit…", "\uE70F", () => EditOrbit(orbitId), null, G);
+        else if (ActiveTab?.Current is TagLocation { IsEmpty: false } view)
+            yield return new("Save this view as an Orbit…", "\uE710", () => NewOrbit(view), null, G);
+        yield return new("New Orbit…", "\uE710", () => NewOrbit(null), null, G);
+        yield return new("Rules…", "\uE9F5", () => Views.RulesDialog.Show(this, null), null, G);
+        if (ActiveTab?.Current is FolderLocation rulesFolder)
+            yield return new("New rule for this folder…", "\uE9F5", () => Views.RuleDialog.Create(this, rulesFolder.Path), null, G);
     }
 
     private void ShowShortcuts() => MessageBox.Show(this, """
@@ -1147,7 +1300,7 @@ public partial class MainWindow : Window
             case Key.Z when ctrl && !shift && !inTextBox: _ = Undo.UndoAsync(this); break;
             case Key.Y when ctrl && !inTextBox: _ = Undo.RedoAsync(this); break;
             case Key.Z when ctrl && shift && !inTextBox: _ = Undo.RedoAsync(this); break;
-            case Key.T when ctrl: pane.AddTab(ActiveTab?.Current is FolderLocation f ? f : new StartLocation()); break;
+            case Key.T when ctrl: pane.AddTab(new WelcomeLocation()); break;
             case Key.W when ctrl: if (ActiveTab != null) CloseTab(ActivePane, ActiveTab); break;
             case Key.F4 when ctrl: if (ActiveTab != null) CloseTab(ActivePane, ActiveTab); break;
             case Key.Tab when ctrl:
@@ -1214,6 +1367,7 @@ public partial class MainWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         AppEvents.TagsChanged -= OnTagsChangedForPreview;
+        AppEvents.OrbitsChanged -= SyncOrbitSelection;
         _preview?.Clear();
         base.OnClosed(e);
         if (!App.IsTestRun && !Application.Current.Windows.OfType<MainWindow>().Any()) Services.Background.OnLastWindowClosed();

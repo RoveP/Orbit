@@ -4,7 +4,7 @@ using Orbit.Services;
 
 namespace Orbit.ViewModels;
 
-/// <summary>A tag on an item. <see cref="Name"/> is what the chip shows (for a value, just the value: "Red"); <see cref="FullName"/> its tooltip ("Squad: Red").</summary>
+/// <summary>A tag on an item. <see cref="Name"/> is what the chip shows (for a value, just the value: "Red"); <see cref="FullName"/> its tooltip ("Team: Red").</summary>
 public sealed record TagChip(long Id, string Name, string Icon, Brush Brush, string FullName, long? AttributeId = null)
 {
     /// <summary>Color for the chip's tinted background and outline: very dark (or very light) colors use gray so the pill still shows.</summary>
@@ -77,6 +77,19 @@ public class ItemViewModel : ObservableObject
     public string FullPath => _entry.FullPath;
     public string Name => _entry.Name;
     public bool IsDirectory => _entry.IsDirectory;
+
+    /// <summary>How many rules are set on this folder (blank for files and folders without any).</summary>
+    public string RuleCount => IsDirectory && Services.Rules.On(FullPath).Count is var n and > 0 ? n.ToString() : "";
+    public bool HasRules => RuleCount.Length > 0;
+    public string? RuleTip => HasRules ? string.Join("\n", Services.Rules.On(FullPath).Select(r => (r.Enabled ? "" : "(off) ") + Services.Rules.Describe(r))) + "\n\nClick to see or change them." : null;
+
+    /// <summary>The rules changed: show the new count.</summary>
+    public void RefreshRules()
+    {
+        OnPropertyChanged(nameof(RuleCount));
+        OnPropertyChanged(nameof(HasRules));
+        OnPropertyChanged(nameof(RuleTip));
+    }
     public bool IsMissing { get; }
     private ImageSource? _icon;
     /// <summary>Loaded with the item (often off the UI thread); if that failed, tried again on first use.</summary>
@@ -120,8 +133,20 @@ public class ItemViewModel : ObservableObject
     }
 
     private string _groupName = "";
-    /// <summary>The group this item is shown under when the tab groups its items.</summary>
-    public string GroupName { get => _groupName; set => Set(ref _groupName, value); }
+    /// <summary>The (first) group this item is shown under when the tab groups its items.</summary>
+    public string GroupName { get => _groupName; private set => Set(ref _groupName, value); }
+
+    private string[][] _groupKeys = [];
+    /// <summary>The groups the item is in, per grouping level (several names: it shows in each group).</summary>
+    public string[][] GroupKeys => _groupKeys;
+
+    public void SetGroupKeys(string[][] keys)
+    {
+        if (keys.Length == _groupKeys.Length && keys.Zip(_groupKeys).All(p => p.First.SequenceEqual(p.Second))) return;
+        _groupKeys = keys;
+        GroupName = keys.Length > 0 && keys[0].Length > 0 ? keys[0][0] : "";
+        OnPropertyChanged(nameof(GroupKeys));
+    }
 
     public string TagSortKey => string.Join(",", _tags.Select(t => t.Name));
 

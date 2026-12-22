@@ -35,6 +35,7 @@ public partial class PaneView : UserControl
         PreviewKeyDown += List_PreviewKeyDown; // file shortcuts work wherever focus is in this pane, except text boxes
         DetailsList.PreviewMouseLeftButtonUp += List_PreviewMouseLeftButtonUp;
         DetailsList.LostMouseCapture += (_, _) => EndMarquee(clearIfClick: false);
+        WelcomePage.NavigateRequested += loc => GoTo(loc, OpenTarget.Here);
         StartPage.NavigateRequested += (loc, target) =>
         {
             GoTo(loc, target);
@@ -45,8 +46,10 @@ public partial class PaneView : UserControl
         IconList.PreviewMouseLeftButtonUp += List_PreviewMouseLeftButtonUp;
         DetailsList.PreviewMouseWheel += List_PreviewMouseWheel;
         IconList.PreviewMouseWheel += List_PreviewMouseWheel;
-        Loaded += (_, _) => { AppEvents.TagsChanged += QueueTagColumns; UpdateTagColumns(); };
-        Unloaded += (_, _) => AppEvents.TagsChanged -= QueueTagColumns;
+        Loaded += (_, _) => Rules.Changed += OnRulesChanged;
+        Unloaded += (_, _) => Rules.Changed -= OnRulesChanged;
+        Loaded += (_, _) => { AppEvents.TagsChanged += QueueTagColumns; AppEvents.TagsChanged += UpdateGroupBar; AppEvents.OrbitsChanged += UpdateGroupBar; UpdateTagColumns(); UpdateGroupBar(); };
+        Unloaded += (_, _) => { AppEvents.TagsChanged -= QueueTagColumns; AppEvents.TagsChanged -= UpdateGroupBar; AppEvents.OrbitsChanged -= UpdateGroupBar; };
     }
 
     // ---------- tag columns ----------
@@ -61,7 +64,7 @@ public partial class PaneView : UserControl
     {
         if (_tagColumnsQueued) return;
         _tagColumnsQueued = true;
-        Dispatcher.BeginInvoke(() => { _tagColumnsQueued = false; UpdateTagColumns(); }, System.Windows.Threading.DispatcherPriority.Background);
+        Dispatcher.BeginInvoke(() => { _tagColumnsQueued = false; UpdateTagColumns(); UpdateGroupBar(); UpdateRulesColumn(); }, System.Windows.Threading.DispatcherPriority.Background);
     }
 
     /// <summary>Follows the shown items, so columns appear and disappear with the values in the list.</summary>
@@ -99,7 +102,7 @@ public partial class PaneView : UserControl
                 col = new GridViewColumn { Width = 130, CellTemplate = ChipsTemplate(a.Id) };
                 _attributeColumns[a.Id] = col;
             }
-            if (!cols.Contains(col)) cols.Insert(1, col);
+            if (!cols.Contains(col)) cols.Insert(2, col); // after Name and Rules
             var header = new GridViewColumnHeader { Tag = "attr:" + a.Id, ToolTip = $"{a.Name}: its values. Click to sort." };
             header.Click += Header_Click;
             var content = new StackPanel { Orientation = Orientation.Horizontal };
@@ -108,11 +111,11 @@ public partial class PaneView : UserControl
             header.Content = content;
             col.Header = header;
             var at = cols.IndexOf(col);
-            if (at != 1 + i) cols.Move(at, 1 + i);
+            if (at != 2 + i) cols.Move(at, 2 + i);
         }
         // The one column with every value: when asked for and an item has a value.
         var showAll = oneColumn && used.Count > 0;
-        if (showAll && !cols.Contains(TagsColumn)) cols.Insert(1, TagsColumn);
+        if (showAll && !cols.Contains(TagsColumn)) cols.Insert(2, TagsColumn);
         else if (!showAll) cols.Remove(TagsColumn);
     }
 
@@ -174,7 +177,7 @@ public partial class PaneView : UserControl
         if (size > 0) TileSize = size;
         ViewIcon.Kind = size == 0 ? "details" : "icons";
         // The Home page covers the lists; hide them so the column headers don't show through.
-        var listsHidden = Tab?.IsStartPage == true;
+        var listsHidden = Tab?.IsStartPage == true || Tab?.IsWelcomePage == true;
         if (listsHidden)
         {
             DetailsList.Visibility = IconList.Visibility = Visibility.Collapsed;
@@ -246,6 +249,23 @@ public partial class PaneView : UserControl
             mi.Click += (_, _) => Tab?.SetGroupBy(GroupBy.Attribute, id);
             group.Items.Add(mi);
         }
+        if (Tab?.GroupBy == GroupBy.Attribute && attrs.Count > 1)
+        {
+            var also = new MenuItem { Header = "Also group by", ToolTip = "Groups inside groups: Team, then Feature within each team." };
+            foreach (var a in attrs.Where(a => a.Id != Tab.GroupAttribute))
+            {
+                var id = a.Id;
+                var mi = new MenuItem
+                {
+                    Header = a.Name.Replace("_", "__"), IsChecked = Tab.GroupAttributes.Contains(id), StaysOpenOnClick = true,
+                    Icon = new TagGlyph { Icon = a.Icon, Fill = TagBrushes.AttributeIcon, Width = 16, Height = 16 },
+                };
+                mi.Click += (_, _) => { Tab?.ToggleGroupLevel(id); mi.IsChecked = Tab?.GroupAttributes.Contains(id) == true; };
+                also.Items.Add(mi);
+            }
+            group.Items.Add(new Separator());
+            group.Items.Add(also);
+        }
         return group;
     }
 
@@ -269,22 +289,30 @@ public partial class PaneView : UserControl
         return t;
     }
 
-    /// <summary>Groups both lists' shared view when the tab groups; live, so renames and tag changes move items between groups.</summary>
+    private ICollectionView? _groupedView;
+    private string _groupedAs = "";
+
+    /// <summary>
+    /// Groups both lists' shared view when the tab groups: a level per grouping (attributes nest), an item in each group
+    /// it belongs to. Live, so renames and attribute changes move items between groups.
+    /// </summary>
     private void ApplyGrouping()
     {
         if (Tab == null) return;
-        var grouped = Tab.GroupBy != GroupBy.None;
-        var view = CollectionViewSource.GetDefaultView(Tab.Items);
+        var tab = Tab;
+        var grouped = tab.GroupLevels > 0;
+        var view = CollectionViewSource.GetDefaultView(tab.Items);
         if (view == null) return;
-        var has = view.GroupDescriptions.Count > 0;
-        if (has != grouped)
+        if (!ReferenceEquals(view, _groupedView) || _groupedAs != tab.GroupSignature)
         {
+            _groupedView = view;
+            _groupedAs = tab.GroupSignature;
             view.GroupDescriptions.Clear();
-            if (grouped) view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(ItemViewModel.GroupName)));
+            for (var level = 0; level < tab.GroupLevels; level++) view.GroupDescriptions.Add(new LevelGroup(level, tab.GroupRank));
             if (view is ICollectionViewLiveShaping live && live.CanChangeLiveGrouping)
             {
                 live.LiveGroupingProperties.Clear();
-                if (grouped) live.LiveGroupingProperties.Add(nameof(ItemViewModel.GroupName));
+                if (grouped) live.LiveGroupingProperties.Add(nameof(ItemViewModel.GroupKeys));
                 live.IsLiveGrouping = grouped;
             }
         }
@@ -362,8 +390,87 @@ public partial class PaneView : UserControl
         if (_hookedTab != null) _hookedTab.PropertyChanged += Tab_PropertyChanged;
         ApplyViewMode();
         ApplyGrouping();
+        UpdateGroupBar();
+        UpdateCommandStates();
         UpdateColumnsAndEmptyState();
         WatchItems();
+    }
+
+    /// <summary>
+    /// An Orbit's dashboard header: its icon and name, what it shows (as value pills), and "Group by" with a chip per
+    /// attribute that its items have a value of (the Orbit's own first). Clicking a chip adds it as a level of groups or takes
+    /// it away; the numbers show the order of the levels.
+    /// </summary>
+    private void UpdateGroupBar()
+    {
+        var tab = Tab;
+        GroupBar.Children.Clear();
+        OrbitShows.Children.Clear();
+        if (tab?.Current is not TagLocation { Orbit: { } orbitId } loc || Services.Orbits.Get(orbitId) is not { } orbit)
+        {
+            OrbitHeader.Visibility = Visibility.Collapsed;
+            return;
+        }
+        OrbitHeader.Visibility = Visibility.Visible;
+        var (icon, brush) = Services.Orbits.IconOf(orbit);
+        OrbitGlyph.Icon = icon;
+        OrbitGlyph.Fill = brush;
+        OrbitTitle.Text = orbit.Name;
+        var secondary = (System.Windows.Media.Brush)FindResource("TextFillColorSecondaryBrush");
+
+        // What it shows: "All of  [Team: Red]  [Feature]  ·  3 items"
+        var pills = loc.Include.Select(id => App.Tags.GetTag(id)).OfType<Orbit.Core.Tag>()
+            .Select(v => (Icon: v.Icon, Color: v.Color, Text: v.AttributeName is { } an ? $"{an}: {v.Name}" : v.Name))
+            .Concat((loc.Attributes ?? []).Select(App.Tags.GetAttribute).OfType<Orbit.Core.TagAttribute>()
+                .Select(a => (Icon: a.Icon, Color: a.Color, Text: $"any {a.Name}")))
+            .ToList();
+        if (pills.Count > 1)
+            OrbitShows.Children.Add(new TextBlock { Text = loc.Match == Orbit.Core.TagMatch.All ? "All of" : "Any of", Foreground = secondary, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
+        foreach (var p in pills)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(new TagGlyph { Icon = p.Icon, Fill = TagBrushes.For(p.Color), Width = 12, Height = 12, Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center });
+            row.Children.Add(new TextBlock { Text = p.Text, FontSize = 12, VerticalAlignment = VerticalAlignment.Center });
+            var pill = new Border { Child = row, CornerRadius = new CornerRadius(10), Padding = new Thickness(8, 2, 9, 3), Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
+            pill.SetResourceReference(Border.BackgroundProperty, "SubtleFillColorSecondaryBrush");
+            OrbitShows.Children.Add(pill);
+        }
+        var count = tab.Items.Count;
+        OrbitShows.Children.Add(new TextBlock { Text = (pills.Count > 0 ? "·  " : "") + (count == 1 ? "1 item" : $"{count:N0} items"), Foreground = secondary, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 0, 0) });
+
+        // Group by: only attributes something in the Orbit has a value of.
+        var used = tab.Items.SelectMany(i => i.Tags).Select(c => c.AttributeId ?? 0).ToHashSet();
+        var levels = tab.GroupBy == GroupBy.Attribute ? tab.GroupAttributes.ToList() : [];
+        var own = tab.OrbitAttributes;
+        var choices = own.Concat(Services.TagSort.SortedAttributes(App.Tags.GetAttributes()).Select(a => a.Id))
+            .Distinct().Where(a => used.Contains(a) || levels.Contains(a))
+            .Select(App.Tags.GetAttribute).OfType<Orbit.Core.TagAttribute>().ToList();
+        GroupBar.Children.Add(new TextBlock
+        {
+            Text = choices.Count > 0 ? "Group by" : "Nothing here has attributes to group by yet.",
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0), FontSize = 12.5, Foreground = secondary,
+        });
+        foreach (var attr in choices)
+        {
+            var level = levels.IndexOf(attr.Id);
+            var content = new StackPanel { Orientation = Orientation.Horizontal };
+            content.Children.Add(new TagGlyph { Icon = attr.Icon, Fill = TagBrushes.For(attr.Color), Width = 13, Height = 13, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
+            content.Children.Add(new TextBlock { Text = attr.Name, VerticalAlignment = VerticalAlignment.Center });
+            if (level >= 0 && levels.Count > 1)
+                content.Children.Add(new TextBlock { Text = (level + 1).ToString(), FontSize = 11, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Foreground = (System.Windows.Media.Brush)FindResource("AccentTextFillColorPrimaryBrush") });
+            var chip = new ToggleButton
+            {
+                Style = (Style)FindResource("GroupChip"), Content = content, IsChecked = level >= 0, Tag = attr.Id,
+                ToolTip = level >= 0 ? $"Stop grouping by {attr.Name}" : levels.Count > 0 ? $"Also group by {attr.Name}, inside the groups above" : $"Group by {attr.Name}",
+            };
+            chip.Click += (_, _) => Tab?.ToggleGroupLevel(attr.Id);
+            GroupBar.Children.Add(chip);
+        }
+    }
+
+    private void OrbitEdit_Click(object sender, RoutedEventArgs e)
+    {
+        if (Tab?.Current is TagLocation { Orbit: { } id }) Main?.EditOrbit(id);
     }
 
     private void Tab_PropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -377,14 +484,17 @@ public partial class PaneView : UserControl
                 break;
             case nameof(TabViewModel.Current):
                 Main?.OnActiveTabChanged(this);
+                UpdateGroupBar();
                 break;
             case nameof(TabViewModel.IconSize):
                 ApplyViewMode();
                 break;
             case nameof(TabViewModel.GroupBy):
                 ApplyGrouping();
+                UpdateGroupBar();
                 break;
-            case nameof(TabViewModel.IsStartPage):
+            case nameof(TabViewModel.IsStartPage) or nameof(TabViewModel.IsWelcomePage):
+                UpdateCommandStates();
                 ApplyViewMode();
                 break;
         }
@@ -403,7 +513,7 @@ public partial class PaneView : UserControl
             SearchLocation => "No results.",
             FolderLocation when t.IsSearching => "No results in this folder.",
             StartLocation when t.IsSearching => "No results.",
-            StartLocation => "",
+            StartLocation or WelcomeLocation => "",
             RecycleBinLocation => "The Recycle Bin is empty.",
             _ => "This folder is empty.",
         };
@@ -505,7 +615,7 @@ public partial class PaneView : UserControl
 
     // ---------- tabs ----------
 
-    private void NewTab_Click(object sender, RoutedEventArgs e) => Vm?.AddTab(Tab?.Current is FolderLocation f ? f : new StartLocation());
+    private void NewTab_Click(object sender, RoutedEventArgs e) => Vm?.AddTab(new WelcomeLocation());
 
     private void CloseTab_Click(object sender, RoutedEventArgs e)
     {
@@ -743,13 +853,16 @@ public partial class PaneView : UserControl
         var m = new ContextMenu();
         var index = vm.Tabs.IndexOf(tab);
         var solo = vm.Tabs.Count == 1;
-        Add(m, "New tab", "\uE710", () => vm.AddTab(tab.Current is FolderLocation f ? f : new StartLocation()), "Ctrl+T");
+        Add(m, "New tab", "\uE710", () => vm.AddTab(new WelcomeLocation()), "Ctrl+T");
         Add(m, "Duplicate tab", "\uE8C8", () => vm.AddTab(tab.Current, index: index + 1));
-        if (tab.Current is FolderLocation or TagLocation { IsEmpty: false })
+        if (tab.Current is FolderLocation)
         {
             var pinned = main.IsPinned(tab.Current);
             Add(m, pinned ? "Unpin from Quick access" : "Pin to Quick access", pinned ? "\uE77A" : "\uE718", () => main.TogglePin(tab.Current));
         }
+        else if (tab.Current is TagLocation { Orbit: { } orbitId }) Add(m, "Edit Orbit…", "\uE70F", () => main.EditOrbit(orbitId));
+        if (tab.Current is FolderLocation rf) Add(m, RulesMenuText(rf.Path), "\uE9F5", () => RulesDialog.Show(main, rf.Path));
+        else if (tab.Current is TagLocation { IsEmpty: false } view) Add(m, "Save as Orbit…", "\uE710", () => main.NewOrbit(view));
         Add(m, "Reopen closed tab", "\uE7A7", () => main.ReopenTab(this), "Ctrl+Shift+T").IsEnabled = main.CanReopenTab;
         m.Items.Add(new Separator());
         if (main.IsDualPane) Add(m, "Move to other pane", "\uE89F", () => main.MoveTabToOtherPane(this, tab));
@@ -892,6 +1005,30 @@ public partial class PaneView : UserControl
         _ => c.ToString(),
     };
 
+    private void OnRulesChanged()
+    {
+        foreach (var i in Tab?.Items ?? []) i.RefreshRules();
+        UpdateRulesColumn();
+    }
+
+    /// <summary>The Rules column shows when a folder in the list has rules.</summary>
+    private void UpdateRulesColumn()
+    {
+        var any = Rules.All.Count > 0 && (Tab?.Items ?? []).Any(i => i.HasRules);
+        if (any && RulesColumn.Width == 0) RulesColumn.Width = 80;
+        else if (!any) RulesColumn.Width = 0;
+    }
+
+    private void RulesCell_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: ItemViewModel item } && Main is { } w) RulesDialog.Show(w, item.FullPath);
+        e.Handled = true;
+    }
+
+    /// <summary>"Rules…" for a folder: "New rule…" where none apply yet, else how many.</summary>
+    private static string RulesMenuText(string folder) =>
+        Rules.For(folder).Concat(Rules.On(folder)).Distinct().Count() is var n && n > 0 ? $"Rules ({n})…" : "New rule for this folder…";
+
     private void More_Click(object sender, RoutedEventArgs e) => Main?.ShowMoreMenu((UIElement)sender);
 
     // ---------- selection / status ----------
@@ -908,8 +1045,24 @@ public partial class PaneView : UserControl
 
     private void PreviewToggle_Click(object sender, RoutedEventArgs e) => Main?.TogglePreview();
 
+    /// <summary>
+    /// The toolbar's file operations only work on a selection: without one (or on a page like Welcome or Home, which has
+    /// nothing to select) they're greyed out. Rename takes one item; nothing in the Recycle Bin can be renamed or tagged.
+    /// </summary>
+    private void UpdateCommandStates()
+    {
+        var count = Tab is { IsStartPage: false, IsWelcomePage: false } ? Selected.Count : 0;
+        var recycled = Tab?.Current is RecycleBinLocation;
+        CutButton.IsEnabled = count > 0 && !recycled;
+        CopyButton.IsEnabled = count > 0;
+        RenameButton.IsEnabled = count == 1 && !recycled;
+        DeleteButton.IsEnabled = count > 0;
+        TagButton.IsEnabled = count > 0 && !recycled;
+    }
+
     private void UpdateSelectionText()
     {
+        UpdateCommandStates();
         var sel = Selected;
         if (sel.Count == 0) { SelectionText.Text = ""; return; }
         var bytes = sel.Where(i => !i.IsDirectory && i.Size > 0).Sum(i => i.Size);
@@ -1250,6 +1403,7 @@ public partial class PaneView : UserControl
         {
             var pinned = App.Settings.Pinned.Any(p => p.Equals(first.FullPath, StringComparison.OrdinalIgnoreCase));
             Add(m, pinned ? "Unpin from Quick access" : "Pin to Quick access", pinned ? "\uE77A" : "\uE718", () => Main!.TogglePin(first.FullPath));
+            Add(m, RulesMenuText(first.FullPath), "\uE9F5", () => RulesDialog.Show(Main!, first.FullPath));
             Add(m, "Open in Terminal", "\uE756", () => Shell.OpenTerminal(first.FullPath));
         }
         var propPaths = SelectedPaths;
@@ -1292,6 +1446,7 @@ public partial class PaneView : UserControl
             m.Items.Add(new Separator());
             var pinned = App.Settings.Pinned.Any(p => p.Equals(folder, StringComparison.OrdinalIgnoreCase));
             Add(m, pinned ? "Unpin from Quick access" : "Pin to Quick access", "\uE718", () => Main!.TogglePin(folder));
+            Add(m, RulesMenuText(folder), "\uE9F5", () => RulesDialog.Show(Main!, folder));
             Add(m, "Open in Terminal", "\uE756", () => Shell.OpenTerminal(folder));
             Add(m, "Open in Windows Explorer", "\uEC50", () => Shell.OpenInWindowsExplorer(folder));
             Add(m, "Properties", "\uE946", () => Shell.ShowProperties(folder));
@@ -1418,6 +1573,12 @@ public partial class PaneView : UserControl
         foreach (var v in Views) yield return new("View: " + v.Name, v.Glyph, () => SetView(v.Size), v.Keys, V);
         foreach (var g in Enum.GetValues<GroupBy>().Where(g => g != GroupBy.Attribute))
             yield return new("Group by: " + Grouping.Label(g), "\uF168", () => Tab?.SetGroupBy(g), null, V, g != GroupBy.Location || Tab?.ShowLocationColumn == true);
+        if (Tab?.GroupBy == GroupBy.Attribute)
+            foreach (var a in Services.TagSort.SortedAttributes(App.Tags.GetAttributes()).Where(a => a.Id != Tab.GroupAttribute))
+            {
+                var id = a.Id;
+                yield return new((Tab.GroupAttributes.Contains(id) ? "Stop grouping by: " : "Also group by: ") + a.Name, "\uF168", () => Tab?.ToggleGroupLevel(id), null, V);
+            }
         foreach (var a in Services.TagSort.SortedAttributes(App.Tags.GetAttributes()))
         {
             var id = a.Id;

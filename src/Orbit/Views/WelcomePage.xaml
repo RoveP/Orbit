@@ -1,0 +1,175 @@
+<UserControl x:Class="Orbit.Views.WelcomePage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Orbit.Views"
+             Background="Transparent" IsVisibleChanged="Page_IsVisibleChanged">
+    <UserControl.Resources>
+        <Style x:Key="Concept" TargetType="Border">
+            <Setter Property="Width" Value="250" />
+            <Setter Property="Margin" Value="0,0,12,12" />
+            <Setter Property="Padding" Value="18,16" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+        </Style>
+        <Style x:Key="ConceptTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,12,0,6" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+        </Style>
+        <Style x:Key="Body" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="LineHeight" Value="19" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        </Style>
+        <Style x:Key="InlineCode" TargetType="Run">
+            <Setter Property="FontFamily" Value="Cascadia Mono, Consolas" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+            <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+        </Style>
+        <Style x:Key="StepNumber" TargetType="Border">
+            <Setter Property="Width" Value="26" />
+            <Setter Property="Height" Value="26" />
+            <Setter Property="CornerRadius" Value="13" />
+            <Setter Property="VerticalAlignment" Value="Top" />
+            <Setter Property="Margin" Value="0,0,14,0" />
+            <Setter Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+        </Style>
+        <Style x:Key="Key" TargetType="Border">
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Padding" Value="6,1,6,2" />
+            <Setter Property="Margin" Value="0,0,12,0" />
+            <Setter Property="BorderThickness" Value="1,1,1,2" />
+            <Setter Property="MinWidth" Value="64" />
+            <Setter Property="Background" Value="{DynamicResource ControlFillColorDefaultBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ControlStrokeColorDefaultBrush}" />
+        </Style>
+    </UserControl.Resources>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="34,22,20,28" MaxWidth="1100" HorizontalAlignment="Left">
+
+            <!-- Hero -->
+            <DockPanel>
+                <Image x:Name="Logo" Width="64" Height="64" VerticalAlignment="Center" Margin="0,0,20,0" RenderOptions.BitmapScalingMode="HighQuality" />
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="Welcome to Orbit" FontSize="30" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <TextBlock Style="{StaticResource Body}" FontSize="14.5" Margin="0,4,0,0" MaxWidth="640" HorizontalAlignment="Left"
+                               Text="A file explorer that lets you organize and explore your files by their purpose, not where they live." />
+                </StackPanel>
+            </DockPanel>
+            <WrapPanel Margin="84,16,0,0">
+                <Button Style="{DynamicResource AccentButtonStyle}" Padding="16,6" Margin="0,0,8,8" Click="NewAttribute_Click" Content="New attribute…" />
+                <Button Padding="16,6" Margin="0,0,8,8" Click="NewOrbit_Click" Content="New Orbit…" />
+                <Button Padding="16,6" Margin="0,0,8,8" Click="NewRule_Click" Content="New rule…" />
+                <Button Padding="16,6" Margin="0,0,8,8" Click="Home_Click" Content="Go to Home" />
+            </WrapPanel>
+            <TextBlock x:Name="Status" Style="{StaticResource Body}" Margin="84,2,0,0" FontSize="12.5" />
+
+            <!-- The ideas -->
+            <TextBlock Text="How it works" FontSize="18" FontWeight="SemiBold" Margin="0,30,0,14" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+            <WrapPanel>
+                <Border Style="{StaticResource Concept}">
+                    <StackPanel>
+                        <v:TagGlyph x:Name="AttributesGlyph" Icon="tag" Width="26" Height="26" HorizontalAlignment="Left" />
+                        <TextBlock Style="{StaticResource ConceptTitle}" Text="Attributes" />
+                        <TextBlock Style="{StaticResource Body}"
+                                   Text="Organize files and folders by team, feature, client, or anything else that matters to you. Each attribute has values, such as Red and Blue under Team, and each value can have its own color. Apply as many values as you need." />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Concept}">
+                    <StackPanel>
+                        <v:TagGlyph x:Name="FilterGlyph" Icon="star" Width="26" Height="26" HorizontalAlignment="Left" />
+                        <TextBlock Style="{StaticResource ConceptTitle}" Text="Find by purpose" />
+                        <TextBlock Style="{StaticResource Body}"
+                                   Text="Select values under Attributes in the sidebar to find matching files and folders wherever they’re stored. Choose Match All to require every selected value or Match Any to show items with at least one." />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Concept}">
+                    <StackPanel>
+                        <v:TagGlyph x:Name="OrbitGlyph" Icon="orbit" Width="26" Height="26" HorizontalAlignment="Left" />
+                        <TextBlock Style="{StaticResource ConceptTitle}" Text="Orbits" />
+                        <TextBlock Style="{StaticResource Body}"
+                                   Text="Save an attribute selection as an Orbit to create a dashboard for a team, project, or topic. Group the results by an attribute, and Orbit remembers your layout for next time." />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Concept}">
+                    <StackPanel>
+                        <v:TagGlyph x:Name="RulesGlyph" Icon="bolt" Width="26" Height="26" HorizontalAlignment="Left" />
+                        <TextBlock Style="{StaticResource ConceptTitle}" Text="Automation rules" />
+                        <TextBlock Style="{StaticResource Body}"
+                                   Text="Apply attributes automatically when files are saved to a folder. For example, assign Bills to files saved in Invoices, or Notes to Markdown files saved in Notes. Right-click a folder and choose New rule for this folder… to get started." />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Concept}">
+                    <StackPanel>
+                        <v:TagGlyph x:Name="AiGlyph" Icon="sparkle" Width="26" Height="26" HorizontalAlignment="Left" />
+                        <TextBlock Style="{StaticResource ConceptTitle}" Text="Works with AI" />
+                        <TextBlock Style="{StaticResource Body}">Ask an AI assistant like Claude to find files, apply attributes, or set up rules. For example, try “Tag this year’s invoices as Bills.” The assistant uses <Run Style="{StaticResource InlineCode}" Text="orbitx" />, Orbit’s command-line companion, and changes appear in Orbit.</TextBlock>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Concept}">
+                    <StackPanel>
+                        <v:TagGlyph x:Name="LocationsGlyph" Icon="folder" Width="26" Height="26" HorizontalAlignment="Left" />
+                        <TextBlock Style="{StaticResource ConceptTitle}" Text="Browse your files" />
+                        <TextBlock Style="{StaticResource Body}"
+                                   Text="Open folders, drives, and cloud storage from Locations. Browse in tabs, preview files, open archives, and search across your PC." />
+                    </StackPanel>
+                </Border>
+            </WrapPanel>
+
+            <!-- Getting started -->
+            <TextBlock Text="Get started" FontSize="18" FontWeight="SemiBold" Margin="0,22,0,14" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+            <StackPanel MaxWidth="760" HorizontalAlignment="Left">
+                <DockPanel Margin="0,0,0,14">
+                    <Border Style="{StaticResource StepNumber}"><TextBlock Text="1" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" /></Border>
+                    <StackPanel>
+                        <TextBlock Text="Apply attributes" FontWeight="SemiBold" FontSize="13.5" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <TextBlock Style="{StaticResource Body}" Text="Select files or folders and press Ctrl+G, or click Attributes in the toolbar. To create an attribute, right-click the Attributes section in the sidebar." />
+                    </StackPanel>
+                </DockPanel>
+                <DockPanel Margin="0,0,0,14">
+                    <Border Style="{StaticResource StepNumber}"><TextBlock Text="2" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" /></Border>
+                    <StackPanel>
+                        <TextBlock Text="Find your files" FontWeight="SemiBold" FontSize="13.5" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <TextBlock Style="{StaticResource Body}">Click a value in the sidebar. Ctrl+click to select more, then use the search box to narrow the results. Try <Run Style="{StaticResource InlineCode}" Text="ext:pdf" /> for PDFs or <Run Style="{StaticResource InlineCode}" Text="dm:thisweek" /> for files modified this week.</TextBlock>
+                    </StackPanel>
+                </DockPanel>
+                <DockPanel Margin="0,0,0,14">
+                    <Border Style="{StaticResource StepNumber}"><TextBlock Text="3" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" /></Border>
+                    <StackPanel>
+                        <TextBlock Text="Save an Orbit" FontWeight="SemiBold" FontSize="13.5" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <TextBlock Style="{StaticResource Body}" Text="Right-click an attribute value and choose Save as Orbit…, or right-click the Orbits section to create one there. Use the Orbit’s header to choose how to group the results." />
+                    </StackPanel>
+                </DockPanel>
+                <DockPanel Margin="0,0,0,14">
+                    <Border Style="{StaticResource StepNumber}"><TextBlock Text="4" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" /></Border>
+                    <StackPanel>
+                        <TextBlock Text="Automate the routine" FontWeight="SemiBold" FontSize="13.5" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <TextBlock Style="{StaticResource Body}" Text="Add a rule to a folder where files regularly arrive, such as Downloads. You can also ask your AI assistant to apply attributes to existing files and set up rules for new ones." />
+                    </StackPanel>
+                </DockPanel>
+            </StackPanel>
+
+            <!-- Shortcuts -->
+            <TextBlock Text="Handy keys" FontSize="18" FontWeight="SemiBold" Margin="0,16,0,12" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+            <ItemsControl x:Name="Keys">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <DockPanel Width="380" Margin="0,0,0,10">
+                            <Border Style="{StaticResource Key}">
+                                <TextBlock Text="{Binding Key}" FontSize="12" HorizontalAlignment="Center" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                            </Border>
+                            <TextBlock Text="{Binding Value}" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,16,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        </DockPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

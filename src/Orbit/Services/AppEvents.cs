@@ -5,7 +5,7 @@ namespace Orbit.Services;
 /// <summary>
 /// App-wide change notifications. Every window and tab subscribes, so a change made in one window
 /// shows up in all of them at once. Changes made outside the app arrive via file system watchers
-/// (files) and a database poll (tags changed by tagx / an agent).
+/// (files) and a database poll (tags changed by orbitx / an agent).
 /// </summary>
 public static class AppEvents
 {
@@ -17,6 +17,15 @@ public static class AppEvents
 
     /// <summary>Quick-access pins changed.</summary>
     public static event Action? PinnedChanged;
+
+    /// <summary>Orbits were created, edited, reordered or deleted.</summary>
+    public static event Action? OrbitsChanged;
+
+    public static void RaiseOrbitsChanged()
+    {
+        App.Settings.Save();
+        OrbitsChanged?.Invoke();
+    }
 
     private static DispatcherTimer? _poll;
 

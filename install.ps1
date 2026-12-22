@@ -1,12 +1,12 @@
-# Installs Orbit and tagx for the current user, and the tagx skill for Claude Code.
-#   - App + tagx:   %LOCALAPPDATA%\Programs\Orbit   (added to your user PATH so 'tagx' works anywhere)
+# Installs Orbit and orbitx for the current user, and the orbitx skill for Claude Code.
+#   - App + orbitx: %LOCALAPPDATA%\Programs\Orbit   (added to your user PATH so 'orbitx' works anywhere)
 #   - Start menu:   Orbit shortcut
-#   - Claude skill: %USERPROFILE%\.claude\skills\tagx
+#   - Claude skill: %USERPROFILE%\.claude\skills\orbitx
 # Your tags live in %LOCALAPPDATA%\Orbit\tags.db and are never touched by installing or reinstalling.
 # Re-run after changing the code to update; it closes a running Orbit by itself and starts the new one in the background.
 #
 # Orbit used to be called TagExplorer. This also removes the old TagExplorer install (program files, PATH entry, Start menu
-# shortcut). Your tags and settings are copied from %LOCALAPPDATA%\TagExplorer the first time Orbit or tagx runs; that old
+# shortcut). Your tags and settings are copied from %LOCALAPPDATA%\TagExplorer the first time Orbit or orbitx runs; that old
 # folder is left alone as a backup.
 
 $ErrorActionPreference = 'Stop'
@@ -33,17 +33,23 @@ Write-Host "Building into $dest ..."
 # ReadyToRun: precompiled, so Orbit starts faster
 dotnet publish "$src\src\Orbit\Orbit.csproj" -c Release -o $dest -r win-x64 --self-contained false -p:PublishReadyToRun=true --nologo -v q
 if ($LASTEXITCODE) { throw 'Building Orbit failed.' }
-dotnet publish "$src\src\tagx\tagx.csproj" -c Release -o $dest -r win-x64 --self-contained false -p:PublishReadyToRun=true --nologo -v q
-if ($LASTEXITCODE) { throw 'Building tagx failed.' }
+dotnet publish "$src\src\orbitx\orbitx.csproj" -c Release -o $dest -r win-x64 --self-contained false -p:PublishReadyToRun=true --nologo -v q
+if ($LASTEXITCODE) { throw 'Building orbitx failed.' }
 
-# tagx on PATH (and the old TagExplorer folder off it, so the old tagx can't be picked up)
+# orbitx was called tagx: remove the old command so it can't be picked up
+foreach ($old in 'tagx.exe', 'tagx.dll', 'tagx.deps.json', 'tagx.runtimeconfig.json', 'tagx.pdb') {
+    $p = Join-Path $dest $old
+    if (Test-Path $p) { Remove-Item $p -Force }
+}
+
+# orbitx on PATH (and the old TagExplorer folder off it, so its old command can't be picked up)
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 $parts = @($userPath -split ';' | Where-Object { $_ -and $_.TrimEnd('\') -ine $oldDest })
 if (-not ($parts | Where-Object { $_.TrimEnd('\') -ieq $dest })) { $parts += $dest }
 $newPath = $parts -join ';'
 if ($newPath -ne $userPath) {
     [Environment]::SetEnvironmentVariable('Path', $newPath, 'User')
-    Write-Host "Updated your PATH (open a new terminal to use 'tagx')."
+    Write-Host "Updated your PATH (open a new terminal to use 'orbitx')."
 }
 
 # Start menu shortcut
@@ -72,9 +78,11 @@ if (Test-Path $oldDest) {
 }
 
 # Claude Code skill
-$skillDest = Join-Path $env:USERPROFILE '.claude\skills\tagx'
+$skillDest = Join-Path $env:USERPROFILE '.claude\skills\orbitx'
 New-Item -ItemType Directory -Force $skillDest | Out-Null
-Copy-Item "$src\skills\tagx\SKILL.md" $skillDest -Force
+Copy-Item "$src\skills\orbitx\SKILL.md" $skillDest -Force
+$oldSkill = Join-Path $env:USERPROFILE '.claude\skills\tagx' # the skill's old name
+if (Test-Path $oldSkill) { Remove-Item $oldSkill -Recurse -Force }
 
 # Start the new Orbit in the background (tray icon), so the first window opens instantly.
 Start-Process (Join-Path $dest 'Orbit.exe') -ArgumentList '--background'
@@ -82,5 +90,5 @@ Start-Process (Join-Path $dest 'Orbit.exe') -ArgumentList '--background'
 Write-Host ''
 Write-Host 'Installed.' -ForegroundColor Green
 Write-Host "  App:    Start menu > Orbit   ($dest\Orbit.exe)"
-Write-Host "  Agent:  'tagx --help' in a new terminal; Claude Code picks up the tagx skill in new sessions"
+Write-Host "  Agent:  'orbitx --help' in a new terminal; Claude Code picks up the orbitx skill in new sessions"
 Write-Host '  To open folders in Orbit instead of Windows Explorer: in the app, ... menu > Open folders in Orbit by default'

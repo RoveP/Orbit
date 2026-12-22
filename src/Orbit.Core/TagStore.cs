@@ -46,7 +46,7 @@ public static class TagPalette
 }
 
 /// <summary>
-/// The tag database. Shared by the app and the tagx command-line tool; safe to use from both at once.
+/// The tag database. Shared by the app and the orbitx command-line tool; safe to use from both at once.
 /// Items are keyed on NTFS file ids so tags follow a file through renames and moves on the same drive.
 /// </summary>
 public sealed class TagStore : IDisposable
@@ -65,7 +65,7 @@ public sealed class TagStore : IDisposable
     public string DbPath { get; }
 
     public static string DefaultDbPath =>
-        Environment.GetEnvironmentVariable("TAGX_DB") is { Length: > 0 } p
+        Environment.GetEnvironmentVariable("ORBIT_DB") is { Length: > 0 } p
             ? p
             : Path.Combine(AppPaths.DataFolder, "tags.db");
 
@@ -95,6 +95,10 @@ public sealed class TagStore : IDisposable
                 tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
                 PRIMARY KEY(item_id, tag_id));
             CREATE INDEX IF NOT EXISTS ix_item_tags_tag ON item_tags(tag_id);
+            CREATE TABLE IF NOT EXISTS rules(
+                id TEXT PRIMARY KEY,
+                json TEXT NOT NULL,
+                position INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS attributes(
                 id INTEGER PRIMARY KEY,
                 name TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -160,7 +164,7 @@ public sealed class TagStore : IDisposable
     /// <summary>
     /// Version 1: tags can belong to an attribute, so a name only has to be unique within its attribute ("Red" can be in
     /// Squad and in Team). SQLite can't drop the old UNIQUE(name), so the tags table is rebuilt, keeping every id and link.
-    /// The database is backed up first (tags.db.before-attributes). Safe when Orbit and tagx open it at the same time.
+    /// The database is backed up first (tags.db.before-attributes). Safe when Orbit and orbitx open it at the same time.
     /// </summary>
     private void MigrateToAttributes()
     {
@@ -206,7 +210,7 @@ public sealed class TagStore : IDisposable
 
     // ---------- change detection ----------
 
-    /// <summary>True when the database was changed by another process (e.g. tagx) since last check.</summary>
+    /// <summary>True when the database was changed by another process (e.g. orbitx) since last check.</summary>
     public bool CheckExternalChange()
     {
         lock (_lock)
@@ -852,6 +856,52 @@ public sealed class TagStore : IDisposable
     {
         _tx = _db.BeginTransaction();
         return new Tx(this);
+    }
+
+    // ---------- rules ----------
+
+    /// <summary>Every folder rule, in the order they were made.</summary>
+    public List<RuleDef> GetRules()
+    {
+        lock (_lock)
+        {
+            var list = new List<RuleDef>();
+            using var cmd = Cmd("SELECT json FROM rules ORDER BY position, rowid");
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) if (RuleDef.FromJson(r.GetString(0)) is { } rule) list.Add(rule);
+            return list;
+        }
+    }
+
+    /// <summary>Saves a rule (a new one gets an id). Returns it as saved.</summary>
+    public RuleDef SaveRule(RuleDef rule)
+    {
+        if (rule.Values.Length == 0) throw new ArgumentException("A rule needs at least one value.");
+        rule = rule with
+        {
+            Id = string.IsNullOrEmpty(rule.Id) ? Guid.NewGuid().ToString("N")[..10] : rule.Id,
+            Folder = RuleDef.CleanFolder(rule.Folder),
+        };
+        lock (_lock)
+        {
+            Exec("""
+                INSERT INTO rules(id, json, position) VALUES(@id, @json, (SELECT COALESCE(MAX(position), 0) + 1 FROM rules))
+                ON CONFLICT(id) DO UPDATE SET json = excluded.json
+                """, ("@id", rule.Id), ("@json", rule.ToJson()));
+            Touched();
+        }
+        return rule;
+    }
+
+    /// <summary>Deletes a rule by id (or the start of one). Returns whether there was one.</summary>
+    public bool DeleteRule(string id)
+    {
+        lock (_lock)
+        {
+            var n = Exec("DELETE FROM rules WHERE id = @id", ("@id", id));
+            Touched();
+            return n > 0;
+        }
     }
 
     private SqliteCommand Cmd(string sql, params (string Name, object Value)[] args)

@@ -5,7 +5,7 @@
     <TargetFramework>net9.0-windows</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <AssemblyName>tagx</AssemblyName>
+    <AssemblyName>orbitx</AssemblyName>
   </PropertyGroup>
 
   <ItemGroup>

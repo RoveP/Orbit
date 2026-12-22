@@ -81,6 +81,8 @@ public partial class App : Application
         if (first && !IsTestRun) ListenForOtherInstances();
         if (!IsTestRun)
             Dispatcher.BeginInvoke(() => { Background.ShowTrayIcon(); Background.FixStartPath(); }, DispatcherPriority.ApplicationIdle);
+        // Folder rules: watch their folders, and catch up on what arrived while Orbit wasn't running.
+        Dispatcher.BeginInvoke(Services.Rules.Start, DispatcherPriority.ApplicationIdle);
         if (background) return; // started at sign-in: wait quietly for the first folder
         var win = OpenWindow(target, restoreSession: target == null);
         Mark("window shown");
