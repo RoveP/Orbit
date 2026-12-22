@@ -41,6 +41,20 @@ public sealed class AppServices : IDisposable
     public event Action? RulesChanged;
 
     private DispatcherTimer? _poll;
+    private IFileSearch? _search;
+    private readonly object _searchLock = new();
+
+    /// <summary>
+    /// This computer's search engine (Everything or Spotlight), opened the first time it's needed. Blocks while
+    /// Everything starts: call it off the UI thread. Throws <see cref="InvalidOperationException"/> with a message for
+    /// the user when there's none. Tests replace it with <see cref="SetSearch"/>.
+    /// </summary>
+    public IFileSearch Search()
+    {
+        lock (_searchLock) return _search ??= FileSearch.Open(TimeSpan.FromSeconds(5));
+    }
+
+    public void SetSearch(IFileSearch search) { lock (_searchLock) _search = search; }
 
     /// <summary>Starts noticing changes made by other programs. Call once, on the UI thread.</summary>
     public void StartWatching()
@@ -77,6 +91,7 @@ public sealed class AppServices : IDisposable
 
     public void Dispose()
     {
+        _search?.Dispose();
         _poll?.Stop();
         Store.Dispose();
     }

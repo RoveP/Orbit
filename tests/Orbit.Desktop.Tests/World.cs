@@ -85,7 +85,7 @@ public sealed class World : IDisposable
         {
             Dispatcher.UIThread.RunJobs();
             Thread.Sleep(10);
-        } while (waitForLoad && _window != null && Vm.IsLoading && DateTime.UtcNow < until);
+        } while (waitForLoad && _window != null && Vm.Tab is { IsLoading: true } && DateTime.UtcNow < until);
         for (var i = 0; i < 3; i++)
         {
             Dispatcher.UIThread.RunJobs();

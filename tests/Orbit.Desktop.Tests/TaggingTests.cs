@@ -16,7 +16,7 @@ public sealed class TaggingTests : IDisposable
     public void Dispose() => _w.Dispose();
 
     private ListBox List => _w.Window.FindControl<ListBox>("List")!;
-    private ItemRow Row(string name) => _w.Vm.Items.First(r => r.Name == name);
+    private ItemRow Row(string name) => _w.Vm.Tab.Rows.First(r => r.Name == name);
 
     private void Select(params string[] names)
     {
@@ -110,7 +110,7 @@ public sealed class TaggingTests : IDisposable
         vm.RecolorValue(acme.Id, "Green");
         Assert.Equal("#30A46C", _w.Store.GetTag(acme.Id)!.Color);
 
-        vm.Attributes.First(a => a.Name == "Team").IsExpanded = false;
+        vm.ToggleCommand.Execute(vm.Attributes.First(a => a.Name == "Team"));
         vm.DeleteValue(acme.Id);
         Assert.DoesNotContain(_w.TagsOf(_w.P("Projects/photo.jpg")), t => t.StartsWith("Client:"));
         Assert.False(vm.Attributes.First(a => a.Name == "Team").IsExpanded); // folded stays folded
@@ -126,10 +126,10 @@ public sealed class TaggingTests : IDisposable
         Setup();
         var red = _w.Store.FindTag("Team: Red")!;
         _w.Show(new TagNav([red.Id], [], TagMatch.All, []));
-        Assert.Single(_w.Vm.Items);
+        Assert.Single(_w.Vm.Tab.Rows);
         _w.Vm.DeleteValue(red.Id);
         _w.Pump(waitForLoad: true);
-        Assert.IsType<FolderNav>(_w.Vm.Current);
+        Assert.IsType<HomeNav>(_w.Vm.Tab.Current);
     }
 
     [AvaloniaFact]

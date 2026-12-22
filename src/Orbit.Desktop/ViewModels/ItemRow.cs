@@ -15,6 +15,8 @@ public sealed class ItemRow(FileEntry entry, IReadOnlyList<TagChip> chips, bool 
     public string Name => Entry.Name;
     public string Path => Entry.FullPath;
     public bool IsDirectory => Entry.IsDirectory;
+    /// <summary>The folder it's in, for views that gather items from everywhere.</summary>
+    public string Location => System.IO.Path.GetDirectoryName(Path) ?? "";
 
     private IReadOnlyList<TagChip> _chips = chips;
     /// <summary>Its values, in the sidebar's order. Replaced when they change.</summary>
@@ -25,7 +27,9 @@ public sealed class ItemRow(FileEntry entry, IReadOnlyList<TagChip> chips, bool 
     }
     public bool HasChips => Chips.Count > 0;
     public TagIcon? Icon => TagIcons.Find(isFolderIcon ? "folder" : "file");
-    public string Kind => IsDirectory ? "Folder" : System.IO.Path.GetExtension(Name) is { Length: > 1 } ext ? ext[1..].ToUpperInvariant() + " file" : "File";
+    public string Kind => _kind ??= KindOf();
+    private string? _kind;
+    private string KindOf() => IsDirectory ? "Folder" : System.IO.Path.GetExtension(Name) is { Length: > 1 } ext ? ext[1..].ToUpperInvariant() + " file" : "File";
     public string Modified => Entry.Modified == default ? "" : Entry.Modified.ToString("g", CultureInfo.CurrentCulture);
     public string Size => IsDirectory || Entry.Size < 0 ? "" : FormatSize(Entry.Size);
 

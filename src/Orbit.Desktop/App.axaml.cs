@@ -21,7 +21,7 @@ public partial class App : Application
             var vm = new MainViewModel(services);
             desktop.MainWindow = new MainWindow { DataContext = vm };
             desktop.Exit += (_, _) => services.Dispose();
-            vm.Navigate(vm.StartLocation());
+            vm.RestoreSession();
         }
         base.OnFrameworkInitializationCompleted();
     }

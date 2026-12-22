@@ -18,6 +18,8 @@ public class SidebarEntry(string name, TagIcon? icon, IBrush? brush, NavLocation
     public long? ValueId { get; init; }
     /// <summary>The attribute this row is, or the one its value belongs to.</summary>
     public long? AttributeId { get; init; }
+    /// <summary>The quick-access pin this row is (null for other rows).</summary>
+    public string? PinnedPath { get; init; }
     /// <summary>The Orbit this row is.</summary>
     public string? OrbitId { get; init; }
 

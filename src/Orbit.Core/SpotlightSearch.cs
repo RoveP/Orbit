@@ -6,7 +6,7 @@ namespace Orbit.Core;
 /// <summary>
 /// Searches by name with Spotlight (<c>mdfind</c>), translating the common part of Everything's syntax:
 /// words (all must be in the name, <c>*</c> as a wildcard), <c>!word</c>, <c>"quoted words"</c>, <c>ext:pdf;md</c>,
-/// <c>file:</c>, <c>folder:</c>, <c>path:Projects</c> (in the full path), <c>parent:"/some/folder"</c> (directly inside),
+/// <c>file:</c>, <c>folder:</c>, <c>path:Projects</c> (in the full path), <c>parent:"/some/folder"</c> (directly inside), <c>under:"/some/folder"</c> (anywhere below), <c>content:word</c> (in the text), <c>size:</c> (left for the caller to check),
 /// and <c>dm:</c>/<c>dc:</c> with today, yesterday, thisweek, thismonth or thisyear.
 /// Spotlight leaves out folders it doesn't index (system folders, ones excluded in System Settings, most hidden ones).
 /// </summary>
@@ -84,22 +84,23 @@ public sealed class SpotlightSearch : IFileSearch
                 "file" => "kMDItemContentType != \"public.folder\"",
                 "dm" => DateClause("kMDItemFSContentChangeDate", val),
                 "dc" => DateClause("kMDItemFSCreationDate", val),
-                "path" => null,
-                "parent" => null,
+                "content" => $"kMDItemTextContent == \"{Escape(val)}\"cd",
+                "path" or "parent" or "under" or "size" => null, // size: Orbit checks the results itself
                 _ => NameClause(colon > 0 && !IsKnownPrefix(key) ? t : val),
             };
             if (key == "path") { pathContains.Add(val); continue; }
+            if (key == "under") { onlyIn = Path.GetFullPath(val).TrimEnd('/') is { Length: > 0 } u ? u : "/"; continue; }
             if (key == "parent") { parent = onlyIn = Path.GetFullPath(val).TrimEnd('/') is { Length: > 0 } f ? f : "/"; continue; }
             if (clause == null || clause == "()") continue;
             parts.Add(neg ? $"!({clause})" : clause);
         }
-        if (parts.Count == 0 && parent == null && pathContains.Count == 0) throw new ArgumentException("Give a search query.");
+        if (parts.Count == 0 && onlyIn == null && pathContains.Count == 0) throw new ArgumentException("Give a search query.");
         // A query with only a parent: or path: still needs a Spotlight clause: every item has a name.
         if (parts.Count == 0) parts.Add("kMDItemFSName == \"*\"");
         return new Translated(string.Join(" && ", parts), onlyIn, parent, pathContains);
     }
 
-    private static bool IsKnownPrefix(string key) => key is "ext" or "folder" or "file" or "dm" or "dc" or "path" or "parent";
+    private static bool IsKnownPrefix(string key) => key is "ext" or "folder" or "file" or "dm" or "dc" or "path" or "parent" or "under" or "size" or "content";
 
     private static string NameClause(string word)
     {

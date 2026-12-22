@@ -31,7 +31,7 @@ internal static class Screenshot
         using var services = AppServices.Current = new AppServices(new TagStore(), AppSettings.Load());
         var store = services.Store;
         var vm = new MainViewModel(services);
-        var location = where == null ? vm.StartLocation() : NavLocation.Parse(where, store);
+        var location = where == null ? vm.StartLocation() : (NavLocation.FromStored(where, store) ?? NavLocation.Parse(where, store));
         if (location == null)
         {
             Console.Error.WriteLine($"Can't show '{where}'.");
@@ -47,7 +47,7 @@ internal static class Screenshot
         {
             Dispatcher.UIThread.RunJobs();
             Thread.Sleep(20);
-        } while (vm.IsLoading && DateTime.UtcNow < until);
+        } while (vm.Tab.IsLoading && DateTime.UtcNow < until);
         for (var i = 0; i < 5; i++)
         {
             Dispatcher.UIThread.RunJobs();
@@ -61,7 +61,7 @@ internal static class Screenshot
             return 1;
         }
         frame.Save(file, new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
-        Console.WriteLine($"{file}: {vm.Title}, {vm.Status}");
+        Console.WriteLine($"{file}: {vm.Title}, {vm.Tab.Status}");
         window.Close();
         return 0;
     }

@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -15,43 +17,184 @@ public static class Icons
     public static TagIcon Up => UiIcons.Up;
     public static TagIcon Refresh => UiIcons.Refresh;
     public static TagIcon Search => UiIcons.Search;
+    public static TagIcon Plus => UiIcons.Plus;
+    public static TagIcon Close => UiIcons.Close;
+    public static TagIcon Details => UiIcons.Details;
+    public static TagIcon Grid => UiIcons.Grid;
+    public static TagIcon Sort => UiIcons.Sort;
+    public static TagIcon Group => UiIcons.Group;
     public static TagIcon? Tag => TagIcons.Find("tag");
 }
 
 public partial class MainWindow : Window
 {
+    private readonly ColumnLayout _columns = new();
+    private MainViewModel? _vm;
+    private TabViewModel? _tab;
+
     public MainWindow()
     {
         InitializeComponent();
-        // Mouse back/forward buttons
-        AddHandler(PointerPressedEvent, (_, e) =>
-        {
-            if (DataContext is not MainViewModel vm) return;
-            var props = e.GetCurrentPoint(this).Properties;
-            if (props.IsXButton1Pressed) vm.BackCommand.Execute(null);
-            else if (props.IsXButton2Pressed) vm.ForwardCommand.Execute(null);
-        }, handledEventsToo: true);
+        ColumnsPanel.SetLayout(List, _columns);
+        ColumnsPanel.SetLayout(Header, _columns);
+
+        // Mouse back/forward buttons; middle-click opens a folder in a new tab, or closes a tab.
+        AddHandler(PointerPressedEvent, OnPointerPressedAnywhere, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(ContextRequestedEvent, OnContextRequested);
+        foreach (var list in new[] { List, IconList })
+        {
+            list.DoubleTapped += OnListDoubleTapped;
+            list.KeyDown += OnListKeyDown;
+            list.SelectionChanged += (_, _) => _tab?.SetSelection(SelectedRows);
+            list.AddHandler(PointerWheelChangedEvent, OnListWheel, RoutingStrategies.Tunnel);
+            list.ContainerPrepared += (_, e) => e.Container.Classes.Set("group", e.Container.DataContext is GroupHeader);
+        }
     }
 
-    /// <summary>The selected rows of the list, in list order.</summary>
-    public IReadOnlyList<ItemRow> SelectedRows =>
-        Vm == null ? [] : Vm.Items.Where(r => List.SelectedItems?.Contains(r) == true).ToList();
+    protected override void OnDataContextChanged(EventArgs e)
+    {
+        base.OnDataContextChanged(e);
+        if (_vm != null) _vm.PropertyChanged -= OnVmChanged;
+        _vm = DataContext as MainViewModel;
+        if (_vm != null) _vm.PropertyChanged += OnVmChanged;
+        OnTabChanged();
+    }
+
+    private void OnVmChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MainViewModel.Tab)) OnTabChanged();
+    }
+
+    private void OnTabChanged()
+    {
+        if (_tab != null) _tab.PropertyChanged -= OnTabPropertyChanged;
+        _tab = _vm?.Tab;
+        if (_tab != null) _tab.PropertyChanged += OnTabPropertyChanged;
+        Header.Tab = _tab;
+        _columns.ShowLocation = _tab?.ShowLocationColumn ?? false;
+        UpdatePage();
+        _tab?.SetSelection(SelectedRows);
+    }
+
+    private void OnTabPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            case nameof(TabViewModel.ShowLocationColumn): _columns.ShowLocation = _tab?.ShowLocationColumn ?? false; break;
+            case nameof(TabViewModel.Current): UpdatePage(); break;
+        }
+    }
+
+    /// <summary>Makes the page a tab shows (Home, Welcome). Pages are built by <see cref="PageFactory"/>.</summary>
+    private void UpdatePage()
+    {
+        if (_vm == null || _tab is not { IsPage: true } tab) { PageHost.Content = null; return; }
+        PageHost.Content = PageFactory?.Invoke(this, _vm, tab.Current) ?? new TextBlock
+        {
+            Text = tab.Title, FontSize = 22, Margin = new Thickness(32), Classes = { "subtle" },
+        };
+    }
+
+    /// <summary>Builds the control for a page location; set by the app (the pages live in their own module).</summary>
+    public static Func<MainWindow, MainViewModel, NavLocation, Control?>? PageFactory { get; set; }
+
+    /// <summary>The list showing the tab's items (details or icons).</summary>
+    public ListBox ActiveList => _tab?.IsIcons == true ? IconList : List;
+
+    /// <summary>The selected rows of the list, in list order, each once.</summary>
+    public IReadOnlyList<ItemRow> SelectedRows
+    {
+        get
+        {
+            var list = ActiveList;
+            if (_tab == null || list.SelectedItems == null || list.SelectedItems.Count == 0) return [];
+            var selected = list.SelectedItems.OfType<ItemRow>().ToHashSet();
+            return _tab.Rows.Where(selected.Contains).ToList();
+        }
+    }
+
+    /// <summary>Selects these rows (after a rename, paste, new folder…) and brings the first into view.</summary>
+    public void Select(IEnumerable<ItemRow> rows)
+    {
+        var list = ActiveList;
+        list.SelectedItems?.Clear();
+        ItemRow? first = null;
+        foreach (var r in rows)
+        {
+            list.SelectedItems?.Add(r);
+            first ??= r;
+        }
+        if (first != null) list.ScrollIntoView(first);
+    }
+
+    private void OnPointerPressedAnywhere(object? sender, PointerPressedEventArgs e)
+    {
+        if (_vm is not { } vm) return;
+        var props = e.GetCurrentPoint(this).Properties;
+        if (props.IsXButton1Pressed) { vm.Tab.BackCommand.Execute(null); e.Handled = true; }
+        else if (props.IsXButton2Pressed) { vm.Tab.ForwardCommand.Execute(null); e.Handled = true; }
+        else if (props.IsMiddleButtonPressed && e.Source is Control c)
+        {
+            switch (c.DataContext)
+            {
+                case TabViewModel tab when c.FindAncestorOfType<ListBox>(includeSelf: true) == TabStrip:
+                    vm.CloseTab(tab);
+                    e.Handled = true;
+                    break;
+                case ItemRow { IsDirectory: true } row:
+                    vm.NewTab(new FolderNav(row.Path), select: false);
+                    e.Handled = true;
+                    break;
+                case SidebarEntry entry:
+                    vm.NewTab(entry.Target, select: false);
+                    e.Handled = true;
+                    break;
+            }
+        }
+    }
+
+    private void OnGroupHeaderPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if ((sender as Control)?.DataContext is GroupHeader h && _tab != null)
+        {
+            _tab.ToggleGroup(h);
+            e.Handled = true;
+        }
+    }
+
+    /// <summary>Ctrl+wheel in the list: bigger or smaller icons, down to details.</summary>
+    private void OnListWheel(object? sender, PointerWheelEventArgs e)
+    {
+        if (_tab == null || !e.KeyModifiers.HasFlag(PlatformKeys.Command)) return;
+        int[] sizes = [0, 48, 64, 96, 128, 192, 256];
+        var i = Array.FindIndex(sizes, s => s >= _tab.IconSize);
+        i = Math.Clamp((i < 0 ? sizes.Length - 1 : i) + (e.Delta.Y > 0 ? 1 : -1), 0, sizes.Length - 1);
+        _tab.SetIconSize(sizes[i]);
+        e.Handled = true;
+    }
 
     /// <summary>Right-click: the Attributes menu on the list, and value, attribute and heading menus in the sidebar.</summary>
     private void OnContextRequested(object? sender, ContextRequestedEventArgs e)
     {
-        if (Vm is not { } vm || e.Source is not Control source) return;
+        if (_vm is not { } vm || e.Source is not Control source) return;
         List<Control>? items = null;
         if (source == AttributesHeader) items = TagMenus.ForAttributesSection(this, vm);
         else if (source.DataContext is SidebarEntry entry) items = TagMenus.ForSidebar(this, vm, entry);
-        else if (source.FindAncestorOfType<ListBox>(includeSelf: true) == List) items = TagMenus.ForItems(this, vm, SelectedRows);
-        if (items == null) return;
+        else if (source.FindAncestorOfType<ListBox>(includeSelf: true) is { } lb && (lb == List || lb == IconList))
+        {
+            // Right-clicking an unselected row selects it first, like every file manager.
+            if (source.DataContext is ItemRow row && lb.SelectedItems?.Contains(row) != true) Select([row]);
+            items = ItemMenuFactory?.Invoke(this, vm, SelectedRows) ?? TagMenus.ForItems(this, vm, SelectedRows);
+        }
+        if (items == null || items.Count == 0) return;
         ShowMenu(items, source, PlacementMode.Pointer);
         e.Handled = true;
     }
 
-    private void ShowMenu(List<Control> items, Control target, PlacementMode placement)
+    /// <summary>Builds the full right-click menu for items (file operations and more); null: just the Attributes menu.</summary>
+    public static Func<MainWindow, MainViewModel, IReadOnlyList<ItemRow>, List<Control>>? ItemMenuFactory { get; set; }
+
+    public void ShowMenu(List<Control> items, Control target, PlacementMode placement)
     {
         var menu = new ContextMenu { ItemsSource = items, Placement = placement, PlacementTarget = target };
         menu.Open(target);
@@ -60,38 +203,99 @@ public partial class MainWindow : Window
     /// <summary>The Attributes menu for the selection, under the selected row (keyboard) or a button.</summary>
     public void OpenAttributesMenu(Control? at = null)
     {
-        if (Vm is not { } vm) return;
+        if (_vm is not { } vm) return;
         var rows = SelectedRows;
-        var target = at ?? (rows.Count > 0 ? List.ContainerFromItem(rows[0]) : null) ?? List;
+        var list = ActiveList;
+        var target = at ?? (rows.Count > 0 ? list.ContainerFromItem(rows[0]) : null) ?? list;
         ShowMenu(TagMenus.ForItems(this, vm, rows), target, PlacementMode.BottomEdgeAlignedLeft);
     }
 
     private void OnAttributesButton(object? sender, RoutedEventArgs e) => OpenAttributesMenu(AttributesButton);
 
-    private MainViewModel? Vm => DataContext as MainViewModel;
+    private void OnSortButton(object? sender, RoutedEventArgs e)
+    {
+        if (_tab is { } tab && _vm is { } vm) ShowMenu(ViewMenus.Sort(tab, vm), SortButton, PlacementMode.BottomEdgeAlignedRight);
+    }
+
+    private void OnGroupButton(object? sender, RoutedEventArgs e)
+    {
+        if (_tab is { } tab && _vm is { } vm) ShowMenu(ViewMenus.Group(tab, vm), GroupButton, PlacementMode.BottomEdgeAlignedRight);
+    }
+
+    private void OnViewButton(object? sender, RoutedEventArgs e)
+    {
+        if (_tab is { } tab) ShowMenu(ViewMenus.Layout(tab), ViewButton, PlacementMode.BottomEdgeAlignedRight);
+    }
+
+    private void OnSearchKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (_tab == null) return;
+        if (e.Key == Key.Enter) { _tab.SubmitSearch(); e.Handled = true; }
+        else if (e.Key == Key.Escape)
+        {
+            _tab.SearchText = "";
+            ActiveList.Focus();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Down && _tab.IsList)
+        {
+            ActiveList.Focus();
+            if (ActiveList.SelectedItems?.Count is null or 0 && _tab.Rows.Count > 0) Select([_tab.Rows[0]]);
+            e.Handled = true;
+        }
+    }
 
     private void OnListDoubleTapped(object? sender, TappedEventArgs e)
     {
-        if (List.SelectedItem is ItemRow row) Vm?.Open(row);
+        if ((e.Source as Control)?.DataContext is ItemRow row) _tab?.Open(row);
     }
 
     private void OnListKeyDown(object? sender, KeyEventArgs e)
     {
-        if (Vm is not { } vm) return;
-        if (e.Key == Key.Enter && List.SelectedItem is ItemRow row) { vm.Open(row); e.Handled = true; }
-        else if (e.Key == Key.Back) { vm.UpCommand.Execute(null); e.Handled = true; }
+        if (_tab is not { } tab) return;
+        var rows = SelectedRows;
+        if (e.Key == Key.Enter && rows.Count > 0)
+        {
+            foreach (var r in rows.Take(rows.Count == 1 ? 1 : 16)) tab.Open(r);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Back) { tab.UpCommand.Execute(null); e.Handled = true; }
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
-        if (Vm is not { } vm || e.Handled) return;
+        if (_vm is not { } vm || e.Handled) return;
+        var tab = vm.Tab;
         var alt = e.KeyModifiers.HasFlag(KeyModifiers.Alt);
-        var cmd = e.KeyModifiers.HasFlag(KeyModifiers.Meta);
-        if ((alt && e.Key == Key.Left) || (cmd && e.Key == Key.OemOpenBrackets)) { vm.BackCommand.Execute(null); e.Handled = true; }
-        else if ((alt && e.Key == Key.Right) || (cmd && e.Key == Key.OemCloseBrackets)) { vm.ForwardCommand.Execute(null); e.Handled = true; }
-        else if ((alt && e.Key == Key.Up) || (cmd && e.Key == Key.Up)) { vm.UpCommand.Execute(null); e.Handled = true; }
-        else if (e.Key == Key.F5) { vm.RefreshCommand.Execute(null); e.Handled = true; }
-        else if (e.Key == Key.G && (cmd || e.KeyModifiers.HasFlag(KeyModifiers.Control))) { OpenAttributesMenu(); e.Handled = true; }
+        var cmd = e.KeyModifiers.HasFlag(PlatformKeys.Command);
+        var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+        var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+        e.Handled = true;
+        if ((alt && e.Key == Key.Left) || (cmd && e.Key == Key.OemOpenBrackets)) tab.BackCommand.Execute(null);
+        else if ((alt && e.Key == Key.Right) || (cmd && e.Key == Key.OemCloseBrackets)) tab.ForwardCommand.Execute(null);
+        else if ((alt || cmd) && e.Key == Key.Up) tab.UpCommand.Execute(null);
+        else if (e.Key == Key.F5 || (cmd && e.Key == Key.R)) tab.RefreshCommand.Execute(null);
+        else if (cmd && e.Key == Key.G) OpenAttributesMenu();
+        else if (cmd && e.Key == Key.T) vm.NewTab(new HomeNav());
+        else if (cmd && e.Key == Key.W) vm.CloseTab(tab);
+        else if (ctrl && e.Key == Key.Tab) vm.CycleTab(shift ? -1 : 1);
+        else if (cmd && e.Key is >= Key.D1 and <= Key.D9 && !shift)
+        {
+            var i = e.Key == Key.D9 ? vm.Tabs.Count - 1 : e.Key - Key.D1;
+            if (i < vm.Tabs.Count) vm.Tab = vm.Tabs[i];
+        }
+        else if (cmd && e.Key is Key.F or Key.E || e.Key == Key.F3) { SearchBox.Focus(); SearchBox.SelectAll(); }
+        else if (cmd && shift && e.Key == Key.D1) tab.SetIconSize(0);
+        else if (cmd && shift && e.Key == Key.D2) tab.SetIconSize(96);
+        else e.Handled = false;
     }
+}
+
+/// <summary>The platform's command key: Cmd on macOS, Ctrl elsewhere.</summary>
+public static class PlatformKeys
+{
+    public static KeyModifiers Command => OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+    /// <summary>"Ctrl" or "Cmd", for menus and tooltips.</summary>
+    public static string CommandName => OperatingSystem.IsMacOS() ? "Cmd" : "Ctrl";
 }
