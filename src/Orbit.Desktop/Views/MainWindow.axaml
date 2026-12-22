@@ -7,7 +7,8 @@
         Title="{Binding Title, StringFormat='{}{0} – Orbit'}"
         Icon="/Assets/app.ico"
         Width="1280" Height="800" MinWidth="720" MinHeight="420"
-        Background="{DynamicResource OrbitContentBrush}">
+        Background="{DynamicResource OrbitContentBrush}"
+        DragDrop.AllowDrop="True">
 
   <Window.Resources>
     <!-- One sidebar row: icon, name, count -->
@@ -157,11 +158,17 @@
           </Button>
         </StackPanel>
 
-        <StackPanel Grid.Column="1" Margin="14,0" VerticalAlignment="Center">
-          <TextBlock Text="{Binding Tab.Title}" FontSize="20" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                     Foreground="{DynamicResource OrbitTextBrush}" />
-          <TextBlock Text="{Binding Tab.Subtitle}" Classes="subtle" FontSize="12" TextTrimming="PathSegmentEllipsis" />
-        </StackPanel>
+        <!-- Title and where it is; click it (or Ctrl+L) to type a place to go -->
+        <Panel Grid.Column="1" Margin="14,0" VerticalAlignment="Center">
+          <StackPanel x:Name="TitleBlock" Background="Transparent" Cursor="IBeam" PointerPressed="OnTitlePressed"
+                      ToolTip.Tip="Click to type a folder, or tags:, orbit: or search:">
+            <TextBlock Text="{Binding Tab.Title}" FontSize="20" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                       Foreground="{DynamicResource OrbitTextBrush}" />
+            <TextBlock Text="{Binding Tab.Subtitle}" Classes="subtle" FontSize="12" TextTrimming="PathSegmentEllipsis" />
+          </StackPanel>
+          <TextBox x:Name="AddressBox" IsVisible="False" VerticalAlignment="Center" Background="{DynamicResource OrbitFieldBrush}"
+                   CornerRadius="8" KeyDown="OnAddressKeyDown" LostFocus="OnAddressLostFocus" />
+        </Panel>
 
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
           <Button x:Name="AttributesButton" Classes="tool" Click="OnAttributesButton" ToolTip.Tip="Give the selected items values (Ctrl+G)"
@@ -280,8 +287,9 @@
                   <StackPanel Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).Tab.IconCellWidth}" Spacing="6" ToolTip.Tip="{Binding Path}">
                     <Panel Height="{Binding $parent[Window].((vm:MainViewModel)DataContext).Tab.IconSize}"
                            Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).Tab.IconSize}" HorizontalAlignment="Center">
-                      <v:TagGlyph Icon="{Binding Icon}" Brush="{DynamicResource OrbitFolderBrush}" IsVisible="{Binding IsDirectory}" Margin="8" />
-                      <v:TagGlyph Icon="{Binding Icon}" Brush="{DynamicResource OrbitFileBrush}" IsVisible="{Binding !IsDirectory}" Margin="8" />
+                      <v:TagGlyph Icon="{Binding Icon}" Brush="{DynamicResource OrbitFolderBrush}" IsVisible="{Binding ShowFolderGlyph}" Margin="8" />
+                      <v:TagGlyph Icon="{Binding Icon}" Brush="{DynamicResource OrbitFileBrush}" IsVisible="{Binding ShowFileGlyph}" Margin="8" />
+                      <Image Source="{Binding Thumbnail}" IsVisible="{Binding HasThumbnail}" Stretch="Uniform" />
                     </Panel>
                     <TextBlock Text="{Binding Name}" TextAlignment="Center" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
                                FontSize="12" Foreground="{DynamicResource OrbitTextBrush}" />

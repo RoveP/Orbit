@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.VisualTree;
@@ -175,5 +176,71 @@ public sealed class WindowTests : IDisposable
         var headers = menu.OfType<MenuItem>().Select(m => m.Header as string).ToList();
         foreach (var h in new[] { "Open", "Open in new tab", "Attributes", "Cut", "Copy", "Rename…", "Pin to Quick access", "New rule for this folder…" })
             Assert.Contains(h, headers);
+    }
+}
+
+/// <summary>Dragging onto folders and values, and the address box.</summary>
+public sealed class DragAndAddressTests : IDisposable
+{
+    private readonly World _w = new();
+    public void Dispose() => _w.Dispose();
+
+    private string Root => _w.Folder("f");
+    private ItemRow Row(string name) => _w.Vm.Tab.Rows.First(r => r.Name == name);
+
+    private void Drop(Control target, params string[] paths)
+    {
+        var data = new Avalonia.Input.DataTransfer();
+        var item = new Avalonia.Input.DataTransferItem();
+        item.Set(Views.MainWindow.OrbitPaths, string.Join('\n', paths));
+        data.Add(item);
+        var at = target.TranslatePoint(new Avalonia.Point(target.Bounds.Width / 2, target.Bounds.Height / 2), _w.Window)!.Value;
+        foreach (var type in new[] { Avalonia.Input.Raw.RawDragEventType.DragEnter, Avalonia.Input.Raw.RawDragEventType.DragOver, Avalonia.Input.Raw.RawDragEventType.Drop })
+            Avalonia.Headless.HeadlessWindowExtensions.DragDrop(_w.Window, at, type, data, Avalonia.Input.DragDropEffects.Copy | Avalonia.Input.DragDropEffects.Move | Avalonia.Input.DragDropEffects.Link, Avalonia.Input.RawInputModifiers.None);
+        var until = DateTime.UtcNow.AddSeconds(5);
+        while (DateTime.UtcNow < until) { _w.Pump(); Thread.Sleep(20); if (!Directory.Exists(paths[0]) && !File.Exists(paths[0]) || _w.Store.GetTagIds(paths[0]).Length > 0) break; }
+        _w.Pump(waitForLoad: true);
+    }
+
+    private Control ContainerOf(object item) =>
+        _w.Window.GetVisualDescendants().OfType<Control>().First(c => c is ListBoxItem or Button && c.DataContext == item);
+
+    [AvaloniaFact]
+    public void Dropping_on_a_folder_moves_and_on_a_value_tags()
+    {
+        _w.File("f/a.txt");
+        _w.Folder("f/Into");
+        var red = _w.Store.CreateTag("Team: Red");
+        _w.Show(new FolderNav(Root));
+
+        var redRow = _w.Vm.Attributes.SelectMany(a => a.Values).First(v => v.ValueId == red.Id);
+        Drop(ContainerOf(redRow), _w.P("f/a.txt"));
+        Assert.Equal(["Team: Red"], _w.TagsOf(_w.P("f/a.txt")));
+
+        Drop(ContainerOf(Row("Into")), _w.P("f/a.txt"));
+        Assert.True(File.Exists(_w.P("f/Into/a.txt")));
+        Assert.Equal(["Team: Red"], _w.TagsOf(_w.P("f/Into/a.txt"))); // the value went with it
+    }
+
+    [AvaloniaFact]
+    public void The_address_box_goes_to_folders_and_views()
+    {
+        _w.Folder("f/Deep/er");
+        _w.Show(new FolderNav(Root));
+        var box = _w.Window.FindControl<TextBox>("AddressBox")!;
+        void Go(string text)
+        {
+            _w.Window.EditAddress();
+            box.Text = text;
+            box.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
+            _w.Pump(waitForLoad: true);
+        }
+        Go(_w.P("f/Deep/er"));
+        Assert.Equal(_w.P("f/Deep/er"), ((FolderNav)_w.Vm.Tab.Current).Path);
+        Assert.False(box.IsVisible);
+        Go("search:report");
+        Assert.Equal(new SearchNav("report"), _w.Vm.Tab.Current);
+        Go("");
+        Assert.IsType<HomeNav>(_w.Vm.Tab.Current);
     }
 }

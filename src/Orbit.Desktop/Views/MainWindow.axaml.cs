@@ -41,6 +41,7 @@ public partial class MainWindow : Window
         // Mouse back/forward buttons; middle-click opens a folder in a new tab, or closes a tab.
         AddHandler(PointerPressedEvent, OnPointerPressedAnywhere, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(ContextRequestedEvent, OnContextRequested);
+        SetUpDragDrop();
         foreach (var list in new[] { List, IconList })
         {
             list.DoubleTapped += OnListDoubleTapped;
@@ -115,7 +116,7 @@ public partial class MainWindow : Window
         {
             case nameof(TabViewModel.ShowLocationColumn): _columns.ShowLocation = _tab?.ShowLocationColumn ?? false; break;
             case nameof(TabViewModel.Current): UpdatePage(); break;
-            case nameof(TabViewModel.IconSize): UpdatePreview(); break;
+            case nameof(TabViewModel.IconSize): ReloadThumbnails(); break;
         }
     }
 
@@ -318,6 +319,7 @@ public partial class MainWindow : Window
             var i = e.Key == Key.D9 ? vm.Tabs.Count - 1 : e.Key - Key.D1;
             if (i < vm.Tabs.Count) vm.Tab = vm.Tabs[i];
         }
+        else if (cmd && e.Key == Key.L || (alt && e.Key == Key.D)) EditAddress();
         else if (cmd && e.Key is Key.F or Key.E || e.Key == Key.F3) { SearchBox.Focus(); SearchBox.SelectAll(); }
         else if (cmd && shift && e.Key == Key.D1) tab.SetIconSize(0);
         else if (cmd && shift && e.Key == Key.D2) tab.SetIconSize(96);

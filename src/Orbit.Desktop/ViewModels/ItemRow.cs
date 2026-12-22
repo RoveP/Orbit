@@ -32,6 +32,25 @@ public sealed class ItemRow(FileEntry entry, IReadOnlyList<TagChip> chips, bool 
         set { if (Set(ref _chips, value)) OnPropertyChanged(nameof(HasChips)); }
     }
     public bool HasChips => Chips.Count > 0;
+
+    private Avalonia.Media.Imaging.Bitmap? _thumbnail;
+    /// <summary>Its picture in the icons view (the system's thumbnail or icon), loaded when it scrolls into view.</summary>
+    public Avalonia.Media.Imaging.Bitmap? Thumbnail
+    {
+        get => _thumbnail;
+        set
+        {
+            if (!Set(ref _thumbnail, value)) return;
+            OnPropertyChanged(nameof(HasThumbnail));
+            OnPropertyChanged(nameof(ShowFolderGlyph));
+            OnPropertyChanged(nameof(ShowFileGlyph));
+        }
+    }
+    public bool HasThumbnail => Thumbnail != null;
+    public bool ShowFolderGlyph => IsDirectory && Thumbnail == null;
+    public bool ShowFileGlyph => !IsDirectory && Thumbnail == null;
+    /// <summary>The size <see cref="Thumbnail"/> was loaded at (bigger icons load it again).</summary>
+    public int ThumbnailSize { get; set; }
     public TagIcon? Icon => TagIcons.Find(isFolderIcon ? "folder" : "file");
     public string Kind => _kind ??= KindOf();
     private string? _kind;
