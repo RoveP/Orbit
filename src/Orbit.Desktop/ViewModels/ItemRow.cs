@@ -1,0 +1,34 @@
+using System.Globalization;
+using Avalonia.Media;
+using Orbit.Core;
+using Orbit.Desktop.Services;
+
+namespace Orbit.Desktop.ViewModels;
+
+/// <summary>A value on an item: its name in the value's color, with its attribute's icon. The tooltip is "Team: Red".</summary>
+public sealed record TagChip(long Id, string Name, string FullName, TagIcon? Icon, IBrush Brush, IBrush Background);
+
+/// <summary>A file or folder in the list.</summary>
+public sealed class ItemRow(FileEntry entry, IReadOnlyList<TagChip> chips, bool isFolderIcon)
+{
+    public FileEntry Entry { get; } = entry;
+    public string Name => Entry.Name;
+    public string Path => Entry.FullPath;
+    public bool IsDirectory => Entry.IsDirectory;
+    public IReadOnlyList<TagChip> Chips { get; } = chips;
+    public bool HasChips => Chips.Count > 0;
+    public TagIcon? Icon => TagIcons.Find(isFolderIcon ? "folder" : "file");
+    public string Kind => IsDirectory ? "Folder" : System.IO.Path.GetExtension(Name) is { Length: > 1 } ext ? ext[1..].ToUpperInvariant() + " file" : "File";
+    public string Modified => Entry.Modified == default ? "" : Entry.Modified.ToString("g", CultureInfo.CurrentCulture);
+    public string Size => IsDirectory || Entry.Size < 0 ? "" : FormatSize(Entry.Size);
+
+    public static string FormatSize(long bytes)
+    {
+        if (bytes < 1024) return $"{bytes} B";
+        string[] units = ["KB", "MB", "GB", "TB"];
+        double v = bytes;
+        var i = -1;
+        do { v /= 1024; i++; } while (v >= 1024 && i < units.Length - 1);
+        return v.ToString(v < 10 ? "0.#" : "0", CultureInfo.CurrentCulture) + " " + units[i];
+    }
+}

@@ -200,8 +200,12 @@ ask first; deleting values and attributes is left to Orbit and the command line.
 
 ## Layout
 
-- `src/Orbit.Core` — tag store (SQLite + NTFS file ids), Everything IPC client, folder listing with file ids
+- `src/Orbit.Core` — tag store (SQLite + file ids: NTFS on Windows, inodes on macOS), whole-computer search (Everything
+  on Windows, Spotlight on macOS), folder listing with file ids
 - `src/Orbit` — the WPF app (builds `Orbit.exe`)
+- `src/Orbit.Desktop` — Orbit for Windows and macOS (Avalonia), being built to replace the WPF app. So far: the sidebar
+  (Orbits, attributes, locations), folder and attribute views with value chips, filter, back/forward/up.
+  `Orbit.Desktop --screenshot <file.png> [folder | tags:… | orbit:<id>] [--dark] [--size WxH]` renders it off screen.
 - `src/orbitx` — command-line tool
 - `skills/orbitx` — Claude Code skill (other AI apps connect through `orbitx mcp`)
 

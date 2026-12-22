@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Orbit for Windows and macOS (Avalonia). Will replace the WPF app in src/Orbit once it does what that one does. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <AssemblyName>Orbit.Desktop</AssemblyName>
+    <RootNamespace>Orbit.Desktop</RootNamespace>
+    <ApplicationIcon>..\Orbit\app.ico</ApplicationIcon>
+    <Product>Orbit</Product>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="..\Orbit\app.ico" Link="Assets\app.ico" />
+    <!-- Tag icons are shared with the WPF app: SVG files copied next to the executable -->
+    <None Include="..\Orbit\TagIcons\*.svg" Link="TagIcons\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <ProjectReference Include="..\Orbit.Core\Orbit.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
+    <!-- Renders the window off screen for the screenshot option: checks without a display, and on CI -->
+    <PackageReference Include="Avalonia.Headless" Version="12.2.2" />
+  </ItemGroup>
+
+</Project>

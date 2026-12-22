@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Orbit.Core/Orbit.Core.csproj" />
+    <Project Path="src/Orbit.Desktop/Orbit.Desktop.csproj" />
     <Project Path="src/Orbit/Orbit.csproj" />
     <Project Path="src/orbitx/orbitx.csproj" />
   </Folder>
