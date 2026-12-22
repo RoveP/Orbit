@@ -5,7 +5,7 @@ namespace Orbit.Desktop.Services;
 
 /// <summary>
 /// Attributes and their values in sidebar order, shared by every window, and the one place that notices tag changes: our
-/// own writes and writes by tagx or another Orbit (polled). <see cref="Changed"/> then tells every window and tab to refresh.
+/// own writes and writes by orbitx or another Orbit (polled). <see cref="Changed"/> then tells every window and tab to refresh.
 /// The order is the same everywhere (sidebar, chips, menus, columns): attributes in the order you dragged them into, then
 /// by name; within an attribute, values in the order you dragged them into, then by name. As in the WPF app's TagSort.
 /// </summary>
@@ -86,9 +86,16 @@ public static class TagCatalog
     {
         App.Tags.CheckExternalChange();
         Reload();
+        // A view that finds items trashed or restored stores their new paths: the counts in the sidebar change with them.
+        App.Tags.PathsUpdated += () => Dispatcher.UIThread.Post(() =>
+        {
+            if (!Counts(App.Tags.GetTags()).SequenceEqual(Counts(Ordered))) RaiseChanged();
+        });
         _poll = new DispatcherTimer(TimeSpan.FromSeconds(1.5), DispatcherPriority.Background, (_, _) => Poll());
         _poll.Start();
     }
+
+    private static IEnumerable<(long, int)> Counts(IEnumerable<Tag> tags) => tags.Select(t => (t.Id, t.Count)).OrderBy(c => c.Id);
 
     /// <summary>Checks for changes by another process now (the timer also does this every 1.5 s).</summary>
     public static void Poll()

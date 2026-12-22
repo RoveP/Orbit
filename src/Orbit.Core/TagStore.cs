@@ -242,7 +242,7 @@ public sealed class TagStore : IDisposable
     {
         if (!_dirty) return;
         var tags = new Dictionary<long, Tag>();
-        using (var cmd = Cmd("SELECT t.id, t.name, t.color, t.icon, (SELECT COUNT(*) FROM item_tags it JOIN items i ON i.id = it.item_id WHERE it.tag_id = t.id AND i.path NOT LIKE '%\\$Recycle.Bin\\%'), t.attribute_id, a.name FROM tags t LEFT JOIN attributes a ON a.id = t.attribute_id"))
+        using (var cmd = Cmd("SELECT t.id, t.name, t.color, t.icon, (SELECT COUNT(*) FROM item_tags it JOIN items i ON i.id = it.item_id WHERE it.tag_id = t.id AND " + NotRecycled + "), t.attribute_id, a.name FROM tags t LEFT JOIN attributes a ON a.id = t.attribute_id"))
         using (var r = cmd.ExecuteReader())
             while (r.Read())
                 tags[r.GetInt64(0)] = new Tag(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetInt32(4),
@@ -848,6 +848,11 @@ public sealed class TagStore : IDisposable
     public static bool IsInRecycleBin(string path) => OperatingSystem.IsWindows()
         ? path.Contains(@"\$Recycle.Bin\", StringComparison.OrdinalIgnoreCase)
         : path.Contains("/.Trash/", FileIdentity.PathComparison) || path.Contains("/.Trashes/", FileIdentity.PathComparison);
+
+    /// <summary>The same test in SQL, on items i: counts leave out what is in the Recycle Bin or Trash.</summary>
+    private static readonly string NotRecycled = OperatingSystem.IsWindows()
+        ? @"i.path NOT LIKE '%\$Recycle.Bin\%'"
+        : "i.path NOT LIKE '%/.Trash/%' AND i.path NOT LIKE '%/.Trashes/%'";
 
     /// <summary>Forgets these items (by id) and their tags. Returns how many there were.</summary>
     public int ForgetItems(IEnumerable<long> ids)
