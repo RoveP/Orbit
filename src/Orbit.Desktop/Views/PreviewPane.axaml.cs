@@ -59,7 +59,7 @@ public partial class PreviewPane : UserControl
     public void Play()
     {
         if (_path == null) return;
-        if (App.Shell.SupportsQuickLook) App.Shell.QuickLook([_path]);
+        if (App.Shell.SupportsQuickLook) App.Shell.QuickLook([_path], toggle: false);
         else App.Shell.Open(_path);
     }
 

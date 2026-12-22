@@ -22,7 +22,8 @@ public interface IPlatformShell
     IReadOnlyList<AppChoice> GetOpenWithApps(string path);
     void OpenWith(string path, AppChoice app);
     void Reveal(string path);
-    void QuickLook(IReadOnlyList<string> paths);
+    /// <summary>Shows the files in Quick Look. <paramref name="toggle"/>: closes it when it already shows them (Space again, as in Finder).</summary>
+    void QuickLook(IReadOnlyList<string> paths, bool toggle);
     void OpenTerminal(string folder);
     /// <summary>Moves to the trash. Returns an error message, or null on success; <paramref name="trashedTo"/> is where it went, when known.</summary>
     string? MoveToTrash(string path, out string? trashedTo);

@@ -15,7 +15,10 @@ public sealed partial class MacShell : IPlatformShell
     public void Open(string path) => Proc.Start("/usr/bin/open", path);
     public void OpenWith(string path, AppChoice app) => Proc.Start("/usr/bin/open", "-a", app.Path, path);
     public void Reveal(string path) => Proc.Start("/usr/bin/open", "-R", path);
-    public void QuickLook(IReadOnlyList<string> paths) => Proc.Start("/usr/bin/qlmanage", ["-p", .. paths]);
+    public void QuickLook(IReadOnlyList<string> paths, bool toggle)
+    {
+        if (!MacQuickLook.Show(paths, toggle) && paths.Count > 0) Open(paths[0]);
+    }
     public void OpenTerminal(string folder) => Proc.Start("/usr/bin/open", "-a", "Terminal", folder);
 
     public IReadOnlyList<AppChoice> GetOpenWithApps(string path)

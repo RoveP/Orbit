@@ -11,7 +11,7 @@ internal static class Proc
         foreach (var a in args) psi.ArgumentList.Add(a);
         var p = Process.Start(psi);
         if (p == null) return;
-        // Drain output so a chatty tool (qlmanage) can't block on a full pipe.
+        // Drain output so a chatty tool can't block on a full pipe.
         p.OutputDataReceived += (_, _) => { };
         p.ErrorDataReceived += (_, _) => { };
         p.BeginOutputReadLine();

@@ -20,7 +20,7 @@ public sealed class WindowsShell : IPlatformShell
         else Proc.ShellOpen(Path.GetDirectoryName(path) ?? path);
     }
 
-    public void QuickLook(IReadOnlyList<string> paths) { }
+    public void QuickLook(IReadOnlyList<string> paths, bool toggle) { }
 
     public void OpenTerminal(string folder)
     {

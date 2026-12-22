@@ -656,7 +656,7 @@ public partial class PaneView : UserControl
         var sel = SelectedItems();
         if (_tab is not { } tab || sel.Count == 0) return;
         var paths = tab.IsArchive ? await tab.ExtractToTemp(sel, "Opening…") : sel.Select(s => s.FullPath).ToList();
-        if (paths.Count > 0) App.Shell.QuickLook(paths);
+        if (paths.Count > 0) App.Shell.QuickLook(paths, toggle: true);
     }
 
     private void OnWheel(object? sender, PointerWheelEventArgs e)
