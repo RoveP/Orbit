@@ -1,0 +1,39 @@
+# Builds the cross-platform parts of Orbit (Orbit.Core, orbitx, Orbit.Desktop) on macOS and Windows and runs
+# tools/smoke-test.sh: tags following moved files (the macOS file-id code), search, and headless screenshots of
+# Orbit.Desktop, which are uploaded as the "screenshots-<os>" artifact. The WPF app (src/Orbit) is Windows-only and
+# isn't built here.
+name: Cross-platform
+
+on:
+  push:
+    branches: [main, cross-platform]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Smoke test
+        run: tools/smoke-test.sh "$RUNNER_TEMP/orbit-smoke"
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: screenshots-${{ runner.os }}
+          path: ${{ runner.temp }}/orbit-smoke/screenshots
+          if-no-files-found: warn
