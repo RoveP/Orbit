@@ -317,7 +317,7 @@
     <!-- ===== Tabs: also the title bar ===== -->
     <Grid x:Name="TabRow" Margin="2,6,144,0" Background="Transparent" PointerPressed="OnTitleBarPressed">
       <DockPanel x:Name="TabHeader" LastChildFill="False">
-        <Image x:Name="AppIcon" DockPanel.Dock="Left" Source="/Assets/app.ico" Width="18" Height="18" Margin="8,0,10,0" VerticalAlignment="Center"
+        <Image x:Name="AppIcon" DockPanel.Dock="Left" Source="/Assets/app.ico" Width="18" Height="18" RenderOptions.BitmapInterpolationMode="HighQuality" Margin="8,0,10,0" VerticalAlignment="Center"
                ToolTip.Tip="Orbit" />
         <ListBox x:Name="TabStrip" DockPanel.Dock="Left" Classes="tabs" ItemsSource="{Binding Tabs}" SelectedItem="{Binding Tab}" Background="Transparent"
                  BorderThickness="0" Padding="0" ScrollViewer.HorizontalScrollBarVisibility="Hidden" ScrollViewer.VerticalScrollBarVisibility="Disabled">
