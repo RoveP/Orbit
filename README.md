@@ -1,6 +1,8 @@
 # Orbit
 
-A Windows file explorer built around tags (attributes and their values). WPF on .NET 9, Everything for search, SQLite for tags. It takes its accent color
+A file explorer built around tags (attributes and their values), for Windows and macOS. .NET 10, SQLite for tags, Everything
+(Windows) or Spotlight (macOS) for search. The cross-platform app (`src/Orbit.Desktop`, Avalonia) is replacing the original
+WPF app (`src/Orbit`, Windows only). It takes its accent color
 from Windows (Settings → Personalization → Colors) and follows changes while running.
 
 Orbit used to be called TagExplorer; legacy user data is migrated automatically on first run. Tags and settings live in
@@ -19,7 +21,18 @@ Add a file there and rebuild, or drop one in `%LOCALAPPDATA%\Orbit\TagIcons` to 
 ```
 
 Installs to `%LOCALAPPDATA%\Programs\Orbit` (and removes an old TagExplorer install), puts `orbitx` on your PATH, adds a Start menu shortcut and installs the
-`orbitx` skill for Claude Code. Needs the .NET 9 desktop runtime and [Everything](https://www.voidtools.com) running (for search).
+`orbitx` skill for Claude Code. Needs the .NET 10 desktop runtime and [Everything](https://www.voidtools.com) running (for search).
+This installs the WPF app for now.
+
+### macOS
+
+```sh
+./install.sh
+```
+
+Builds `~/Applications/Orbit.app` for your Mac (Apple silicon or Intel), links `orbitx` into `~/.local/bin` and installs the
+Claude Code skill. Needs the [.NET 10 SDK](https://dot.net). The app isn't notarized: the first time, open it with right-click →
+Open. Tags and settings live in `~/Library/Application Support/Orbit`; search uses Spotlight. Not yet tried on a real Mac.
 
 ## Attributes
 
@@ -203,10 +216,12 @@ ask first; deleting values and attributes is left to Orbit and the command line.
 - `src/Orbit.Core` — tag store (SQLite + file ids: NTFS on Windows, inodes on macOS), whole-computer search (Everything
   on Windows, Spotlight on macOS), folder listing with file ids
 - `src/Orbit` — the WPF app (builds `Orbit.exe`)
-- `src/Orbit.Desktop` — Orbit for Windows and macOS (Avalonia), being built to replace the WPF app. So far: the sidebar
-  (Orbits, attributes, locations), folder and attribute views with value chips, filter, back/forward/up, and tagging:
-  the Attributes menu (right-click, the Attributes button, Ctrl/Cmd+G) and new/rename/recolor/delete in the sidebar.
+- `src/Orbit.Desktop` — Orbit for Windows and macOS (Avalonia): tabs, folder/attribute/search/archive/trash views,
+  details and icons views with thumbnails, sort and group by attribute, preview pane, file operations with undo,
+  drag and drop, the system clipboard, Home and Welcome pages, command palette (Ctrl/Cmd+K), Orbits and rules, one
+  instance with a tray / menu bar icon, and a menu bar on macOS.
   `Orbit.Desktop --screenshot <file.png> [folder | tags:… | orbit:<id>] [--dark] [--size WxH]` renders it off screen.
+- `tests/Orbit.Desktop.Tests` — headless UI and logic tests (`dotnet test tests/Orbit.Desktop.Tests`)
 - `src/orbitx` — command-line tool
 - `skills/orbitx` — Claude Code skill (other AI apps connect through `orbitx mcp`)
 
