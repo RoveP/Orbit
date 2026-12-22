@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Orbit for Windows and macOS (Avalonia). Will replace the WPF app in src/Orbit once it does what that one does. -->
+  <!-- Orbit for Windows and macOS (Avalonia). -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
@@ -9,14 +9,14 @@
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <AssemblyName>Orbit.Desktop</AssemblyName>
     <RootNamespace>Orbit.Desktop</RootNamespace>
-    <ApplicationIcon>..\Orbit\app.ico</ApplicationIcon>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <Product>Orbit</Product>
   </PropertyGroup>
 
   <ItemGroup>
-    <AvaloniaResource Include="..\Orbit\app.ico" Link="Assets\app.ico" />
-    <!-- Tag icons are shared with the WPF app: SVG files copied next to the executable -->
-    <None Include="..\Orbit\TagIcons\*.svg" Link="TagIcons\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <AvaloniaResource Include="Assets\app.ico" />
+    <!-- Tag icons: SVG files copied next to the executable -->
+    <None Include="TagIcons\*.svg" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="..\Orbit.Core\Orbit.Core.csproj" />
   </ItemGroup>
 

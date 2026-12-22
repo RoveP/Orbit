@@ -21,11 +21,31 @@ internal static class Program
     public static int Main(string[] args)
     {
         if (args is ["--screenshot", var file, .. var rest]) return Screenshot.Run(file, rest);
+        if (args is [RelinkArgument]) return Relink();
         if (SingleInstance.TryHandOff(args)) return 0; // the running Orbit opens them
         if (args.Contains(QuitArgument)) return 0;      // nothing running to quit
         StartArgs = args;
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args, Avalonia.Controls.ShutdownMode.OnExplicitShutdown);
         return 0;
+    }
+
+    /// <summary>The installer runs this after copying a new Orbit in: settings that name Orbit's program follow it.</summary>
+    internal const string RelinkArgument = "--relink";
+
+    /// <summary>
+    /// Points "open folders in Orbit" and "start at sign-in" at this copy, if they were on (for an earlier install, or
+    /// the old Windows-only Orbit). Exit code 0 when folders open in Orbit, 1 when they don't.
+    /// </summary>
+    private static int Relink()
+    {
+        try
+        {
+            if (StartAtLogin.Get()) StartAtLogin.Set(true);
+            if (!DefaultExplorer.IsDefault) return 1;
+            DefaultExplorer.Set();
+            return 0;
+        }
+        catch { return 1; }
     }
 
     // Also used by Avalonia's designer.

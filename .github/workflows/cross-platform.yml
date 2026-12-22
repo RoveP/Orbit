@@ -1,7 +1,6 @@
 # Builds the cross-platform parts of Orbit (Orbit.Core, orbitx, Orbit.Desktop) on macOS and Windows and runs
 # tools/smoke-test.sh: tags following moved files (the macOS file-id code), search, and headless screenshots of
-# Orbit.Desktop, which are uploaded as the "screenshots-<os>" artifact. The WPF app (src/Orbit) is Windows-only and
-# isn't built here.
+# Orbit.Desktop, which are uploaded as the "screenshots-<os>" artifact.
 name: Cross-platform
 
 # Not on every push: macOS minutes are expensive. Run it by hand (Actions → Cross-platform → Run workflow) after big

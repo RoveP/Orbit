@@ -1,16 +1,15 @@
 # Orbit
 
 A file explorer built around tags (attributes and their values), for Windows and macOS. .NET 10, SQLite for tags, Everything
-(Windows) or Spotlight (macOS) for search. The cross-platform app (`src/Orbit.Desktop`, Avalonia) is replacing the original
-WPF app (`src/Orbit`, Windows only). It takes its accent color
-from Windows (Settings → Personalization → Colors) and follows changes while running.
+(Windows) or Spotlight (macOS) for search, Avalonia for the window. It follows the system's
+light or dark mode and accent color.
 
 Orbit used to be called TagExplorer; legacy user data is migrated automatically on first run. Tags and settings live in
 `%LOCALAPPDATA%\Orbit` (copied from `%LOCALAPPDATA%\TagExplorer` on first run, which is kept as a backup).
 
-The app icon's source is `assets/icon-source.png`; `tools/make-icon.ps1` rebuilds `src/Orbit/app.ico` from it.
+The app icon's source is `assets/icon-source.png`; `tools/make-icon.ps1` rebuilds `src/Orbit.Desktop/Assets/app.ico` from it.
 
-**Attribute icons** are SVG files in `src/Orbit/TagIcons` (24×24 viewBox, filled `<path>` elements, `fill-rule="evenodd"` for
+**Attribute icons** are SVG files in `src/Orbit.Desktop/TagIcons` (24×24 viewBox, filled `<path>` elements, `fill-rule="evenodd"` for
 holes). `07-folder.svg` is the icon `folder`; the number sets its place in the icon picker and the `<title>` is its tooltip.
 Add a file there and rebuild, or drop one in `%LOCALAPPDATA%\Orbit\TagIcons` to use it without rebuilding.
 
@@ -22,7 +21,7 @@ Add a file there and rebuild, or drop one in `%LOCALAPPDATA%\Orbit\TagIcons` to 
 
 Installs to `%LOCALAPPDATA%\Programs\Orbit` (and removes an old TagExplorer install), puts `orbitx` on your PATH, adds a Start menu shortcut and installs the
 `orbitx` skill for Claude Code. Needs the .NET 10 desktop runtime and [Everything](https://www.voidtools.com) running (for search).
-This installs the WPF app for now.
+It replaces an install of the old Windows-only (WPF) Orbit; your tags and settings carry over.
 
 ### macOS
 
@@ -215,8 +214,7 @@ ask first; deleting values and attributes is left to Orbit and the command line.
 
 - `src/Orbit.Core` — tag store (SQLite + file ids: NTFS on Windows, inodes on macOS), whole-computer search (Everything
   on Windows, Spotlight on macOS), folder listing with file ids
-- `src/Orbit` — the WPF app (builds `Orbit.exe`)
-- `src/Orbit.Desktop` — Orbit for Windows and macOS (Avalonia): tabs, folder/attribute/search/archive/trash views,
+- `src/Orbit.Desktop` — the app (builds `Orbit.Desktop.exe`; `Orbit.app` on macOS): tabs, folder/attribute/search/archive/trash views,
   details and icons views with thumbnails, sort and group by attribute, preview pane, file operations with undo,
   drag and drop, the system clipboard, Home and Welcome pages, command palette (Ctrl/Cmd+K), Orbits and rules, one
   instance with a tray / menu bar icon, and a menu bar on macOS.
@@ -226,4 +224,5 @@ ask first; deleting values and attributes is left to Orbit and the command line.
 - `skills/orbitx` — Claude Code skill (other AI apps connect through `orbitx mcp`)
 
 Dev builds go to `%TEMP%\Orbit.build` (the source path is too long for MSBuild's default `obj` folders).
-`ORBIT_SELFTEST=<report.txt>` runs a scripted two-window UI test; `ORBIT_SCREENSHOT=<file.png>` renders the window and exits.
+`ORBIT_DB` and `ORBIT_SETTINGS` point Orbit at other files (the tests use them); `ORBIT_INSTANCE` lets a second Orbit run
+beside the installed one.

@@ -1,8 +1,8 @@
-# Turns assets\icon-source.png into src\Orbit\app.ico (16-256 px, PNG-compressed entries).
+# Turns assets\icon-source.png into src\Orbit.Desktop\Assets\app.ico (16-256 px, PNG-compressed entries).
 # Drops the faint specks the image generator left around the artwork, crops to the artwork and keeps it square.
 param(
     [string]$Source = (Join-Path $PSScriptRoot '..\assets\icon-source.png'),
-    [string]$Out = (Join-Path $PSScriptRoot '..\src\Orbit\app.ico')
+    [string]$Out = (Join-Path $PSScriptRoot '..\src\Orbit.Desktop\Assets\app.ico')
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing

@@ -12,8 +12,8 @@ public sealed record IconShape(Geometry Geometry, bool Filled, double StrokeWidt
 public sealed record TagIcon(string Key, string Title, Rect ViewBox, IReadOnlyList<IconShape> Shapes);
 
 /// <summary>
-/// The icons a value's attribute can have: SVG files in the TagIcons folder next to the executable (shared with the WPF
-/// app's src/Orbit/TagIcons) and in Orbit's data folder under TagIcons. "07-folder.svg" is the icon "folder"; the number
+/// The icons a value's attribute can have: SVG files in the TagIcons folder next to the executable (from
+/// src/Orbit.Desktop/TagIcons) and in Orbit's data folder under TagIcons. "07-folder.svg" is the icon "folder"; the number
 /// sets its order. Reads paths, circles, ellipses and rects; filled unless fill="none".
 /// </summary>
 public static class TagIcons
