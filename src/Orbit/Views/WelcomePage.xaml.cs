@@ -48,25 +48,49 @@ public partial class WelcomePage : UserControl
     }
 
     /// <summary>
-    /// Copies the MCP server settings for AI apps, with this install's orbitx (it sits next to Orbit.exe when installed;
-    /// a dev build falls back to the install location).
+    /// Copies a prompt that has an AI assistant connect the user's AI apps to Orbit's MCP server, with this install's
+    /// orbitx filled in (it sits next to Orbit.exe when installed; a dev build falls back to the install location).
     /// </summary>
     private async void CopyMcp_Click(object sender, RoutedEventArgs e)
     {
         var exe = Path.Combine(AppContext.BaseDirectory, "orbitx.exe");
         if (!File.Exists(exe))
             exe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Orbit", "orbitx.exe");
-        var settings = new { mcpServers = new { orbit = new { command = exe, args = new[] { "mcp" } } } };
-        var text = System.Text.Json.JsonSerializer.Serialize(settings, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
-        try { Clipboard.SetText(text); } catch { return; } // the clipboard can be busy
+        try { Clipboard.SetText(SetupPrompt(exe)); } catch { return; } // the clipboard can be busy
         CopyMcpButton.Content = "Copied";
         await Task.Delay(1500);
-        CopyMcpButton.Content = "Copy MCP settings";
+        CopyMcpButton.Content = "Copy setup prompt";
+    }
+
+    /// <summary>The setup prompt: the assistant it's pasted into connects itself (and nothing else) to Orbit.</summary>
+    public static string SetupPrompt(string orbitx) => $$"""
+        Connect yourself to Orbit, my file explorer, by adding its MCP server to your own MCP settings.
+
+        The server is a local (stdio) MCP server: the command is "{{orbitx}}" with the argument "mcp". Name it "orbit".
+
+        1. Check that the file exists. If it doesn't, stop and tell me to install Orbit.
+        2. Work out which app you are running in and where it keeps its MCP servers, for this user on this PC.
+           If you only accept remote (HTTP) MCP servers, tell me that you can't use Orbit, and stop.
+        3. If "orbit" is already there, show me the entry and stop.
+        4. Show me the file (or command) and the exact entry you'll add, and wait for my OK. Keep every other setting,
+           and back up the file before you change it.
+        5. If you can't change your own settings, tell me exactly where to add the entry and what to paste.
+        6. Afterwards, tell me whether I need to restart you, and suggest a first prompt to try, such as
+           "List my Orbit attributes".
+
+        Only set up Orbit for yourself: don't change other apps' settings, my files or their tags.
+        """;
+
+    /// <summary>Asks first (the window's dialog), then hides the banner once Orbit opens folders.</summary>
+    private void MakeDefault_Click(object sender, RoutedEventArgs e)
+    {
+        if (Window.GetWindow(this) is MainWindow w && w.OfferDefaultExplorer()) DefaultBanner.Visibility = Visibility.Collapsed;
     }
 
     private void Page_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
         if (!(bool)e.NewValue) return;
+        DefaultBanner.Visibility = DefaultExplorer.IsDefault ? Visibility.Collapsed : Visibility.Visible;
         var attrs = App.Tags.GetAttributes().Count;
         var tagged = App.Tags.GetTags().Sum(t => t.Count);
         var orbits = Orbits.All.Count;

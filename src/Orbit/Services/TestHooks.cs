@@ -145,6 +145,12 @@ internal static class TestHooks
                 ((TextBox)win.FindName("TagSearchBox")).Text = tagFilter;
                 await Task.Delay(300);
             }
+            if (Environment.GetEnvironmentVariable("ORBIT_SHOT_DEFAULTBANNER") == "1")
+            {
+                // Show the "Make Orbit your file explorer" banners as on a PC where Orbit isn't the default yet.
+                foreach (var b in FindAll<Border>(win).Where(b => b.Name == "DefaultBanner")) b.Visibility = Visibility.Visible;
+                await Task.Delay(300);
+            }
             if (Environment.GetEnvironmentVariable("ORBIT_SHOT_EXPANDALL") == "1")
             {
                 // Press the Attributes section's expand/collapse all button.

@@ -93,6 +93,21 @@
             </WrapPanel>
             <TextBlock x:Name="Status" Style="{StaticResource Body}" Margin="84,2,0,0" FontSize="12.5" />
 
+            <!-- Offered until Orbit opens folders (same as Home's banner) -->
+            <Border x:Name="DefaultBanner" CornerRadius="8" Padding="16,12" Margin="0,18,0,0" BorderThickness="1"
+                    Background="#269B6BE0" BorderBrush="#669B6BE0" Visibility="Collapsed">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Use Orbit" Style="{DynamicResource AccentButtonStyle}" Padding="16,5" Click="MakeDefault_Click" />
+                    <TextBlock Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="18" VerticalAlignment="Center"
+                               Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" Margin="0,0,14,0" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Make Orbit your file explorer" FontWeight="SemiBold" FontSize="13.5" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <TextBlock Text="Folders, drives and Win+E will open here instead of Windows Explorer. You can switch back any time."
+                                   FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
             <!-- The ideas -->
             <TextBlock Text="How it works" FontSize="18" FontWeight="SemiBold" Margin="0,30,0,14" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
             <WrapPanel>
@@ -147,9 +162,9 @@
 
             <!-- Getting started: each step in Orbit, next to a prompt that does it with an AI assistant -->
             <TextBlock Text="Get started" FontSize="18" FontWeight="SemiBold" Margin="0,22,0,4" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-            <TextBlock Style="{StaticResource Body}" Margin="0,0,0,10">Follow the steps in Orbit or copy a prompt into an AI assistant you’ve connected to Orbit. Claude Code works right away through the skill Orbit’s installer adds. Apps like Claude Desktop, ChatGPT, Copilot, and Cursor connect through <Run Style="{StaticResource InlineCode}" Text="orbitx mcp" />: add its settings to the app’s MCP servers.</TextBlock>
-            <Button x:Name="CopyMcpButton" Content="Copy MCP settings" HorizontalAlignment="Left" Padding="12,5" Margin="0,0,0,16" Click="CopyMcp_Click"
-                    ToolTip="Copies the settings that connect an AI app to Orbit. Paste them into the app’s MCP configuration (for Claude Desktop: claude_desktop_config.json)." />
+            <TextBlock Style="{StaticResource Body}" Margin="0,0,0,10">Follow the steps in Orbit or copy a prompt into an AI assistant you’ve connected to Orbit. Claude Code works right away through the skill Orbit’s installer adds. Apps like Claude Desktop, ChatGPT, Copilot, and Cursor connect through <Run Style="{StaticResource InlineCode}" Text="orbitx mcp" />. To connect one, paste the setup prompt into it.</TextBlock>
+            <Button x:Name="CopyMcpButton" Content="Copy setup prompt" HorizontalAlignment="Left" Padding="12,5" Margin="0,0,0,16" Click="CopyMcp_Click"
+                    ToolTip="Copies a prompt that connects the AI assistant you paste it into to Orbit. It shows the change and waits for your OK before making it." />
             <Grid x:Name="Steps">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
