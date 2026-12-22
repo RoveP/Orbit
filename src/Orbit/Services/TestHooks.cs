@@ -145,6 +145,19 @@ internal static class TestHooks
                 ((TextBox)win.FindName("TagSearchBox")).Text = tagFilter;
                 await Task.Delay(300);
             }
+            if (Environment.GetEnvironmentVariable("ORBIT_SHOT_EXPANDALL") == "1")
+            {
+                // Press the Attributes section's expand/collapse all button.
+                ((Button)win.FindName("ExpandAllButton")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                await Task.Delay(400);
+            }
+            if (Environment.GetEnvironmentVariable("ORBIT_SHOT_SCROLLTO") is { Length: > 0 } scrollTo)
+            {
+                // Bring the first text that starts with this to the top of the view (pages taller than the window).
+                if (FindAll<TextBlock>(win).FirstOrDefault(t => t.IsVisible && t.Text.StartsWith(scrollTo)) is { } target)
+                    target.BringIntoView(new Rect(0, 0, 1, 520));
+                await Task.Delay(400);
+            }
             if (Environment.GetEnvironmentVariable("ORBIT_SHOT_SIDEBAREND") == "1")
             {
                 ((ScrollViewer)win.FindName("Sidebar")).ScrollToEnd();
@@ -878,6 +891,19 @@ internal static class TestHooks
                     var migrated = Services.Orbits.All.FirstOrDefault();
                     Check($"a pinned attribute view becomes an Orbit ({migrated?.Name})", migrated?.Name == "Tags: Urgent" && !App.Settings.Pinned.Any(p => p.StartsWith("tags:")));
                     if (migrated != null) Services.Orbits.Delete(migrated.Id);
+                    // Orbits kept in settings by earlier versions move to the tag database.
+                    App.Settings.Orbits.Add(new Core.OrbitDef("legacy1234", "Old Orbit", $"tags:all:{urgent.Id}:"));
+                    Services.Orbits.MigratePins();
+                    await Task.Delay(300);
+                    Check("Orbits from settings move to the tag database", App.Settings.Orbits.Count == 0 && App.Tags.GetOrbits().Any(o => o.Name == "Old Orbit") && side.Orbits.Any(o => o.Name == "Old Orbit"));
+                    Services.Orbits.Delete("legacy1234");
+                    // One made with orbitx (another connection to the database) shows up in the sidebar.
+                    using (var other = new Core.TagStore(App.Tags.DbPath))
+                        other.SaveOrbit(new Core.OrbitDef("", "Made by orbitx", Core.OrbitDef.ViewOf([urgent.Id], Core.TagMatch.All)));
+                    await Task.Delay(3000);
+                    var external = side.Orbits.FirstOrDefault(o => o.Name == "Made by orbitx");
+                    Check($"an Orbit made with orbitx shows up in the sidebar ({side.Orbits.Count} Orbits)", external != null);
+                    if (Services.Orbits.All.FirstOrDefault(o => o.Name == "Made by orbitx") is { } made) Services.Orbits.Delete(made.Id);
                 }
 
                 // 18c. Folder rules: what arrives in a folder gets values; filters narrow it; folders show a Rules count.

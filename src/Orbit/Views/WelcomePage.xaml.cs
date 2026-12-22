@@ -37,6 +37,33 @@ public partial class WelcomePage : UserControl
         };
     }
 
+    /// <summary>Copies an example request; the button says so for a moment.</summary>
+    private async void CopyPrompt_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string prompt } b) return;
+        try { Clipboard.SetText(prompt); } catch { return; } // the clipboard can be busy
+        b.Content = "Copied";
+        await Task.Delay(1500);
+        b.Content = "Copy";
+    }
+
+    /// <summary>
+    /// Copies the MCP server settings for AI apps, with this install's orbitx (it sits next to Orbit.exe when installed;
+    /// a dev build falls back to the install location).
+    /// </summary>
+    private async void CopyMcp_Click(object sender, RoutedEventArgs e)
+    {
+        var exe = Path.Combine(AppContext.BaseDirectory, "orbitx.exe");
+        if (!File.Exists(exe))
+            exe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Orbit", "orbitx.exe");
+        var settings = new { mcpServers = new { orbit = new { command = exe, args = new[] { "mcp" } } } };
+        var text = System.Text.Json.JsonSerializer.Serialize(settings, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+        try { Clipboard.SetText(text); } catch { return; } // the clipboard can be busy
+        CopyMcpButton.Content = "Copied";
+        await Task.Delay(1500);
+        CopyMcpButton.Content = "Copy MCP settings";
+    }
+
     private void Page_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
         if (!(bool)e.NewValue) return;

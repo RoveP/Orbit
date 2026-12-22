@@ -280,6 +280,17 @@ public sealed class SidebarViewModel : ObservableObject, IDisposable
             else if (cur != i) Tags.Move(cur, i);
         }
         OnPropertyChanged(nameof(IsEmpty));
+        OnPropertyChanged(nameof(AnyAttributeExpanded));
+    }
+
+    /// <summary>Whether any attribute shows its values (the section's button then folds them all).</summary>
+    public bool AnyAttributeExpanded => AttributeRows.Any(a => a.IsExpanded);
+
+    /// <summary>Opens or folds every attribute's values at once.</summary>
+    public void SetAllAttributesExpanded(bool open)
+    {
+        foreach (var a in AttributeRows.ToList()) a.IsExpanded = open;
+        LoadTags();
     }
 
     /// <summary>Opens or folds an attribute's values in the sidebar.</summary>

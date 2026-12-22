@@ -12,7 +12,7 @@ public sealed class AppSettings
     public bool BackgroundHintShown { get; set; }
     public double SidebarWidth { get; set; } = 250;
     public List<string> Pinned { get; set; } = [];
-    /// <summary>Saved attribute views in the sidebar's Orbits section, in order.</summary>
+    /// <summary>Orbits as earlier versions kept them; they move to the tag database at start.</summary>
     public List<OrbitDef> Orbits { get; set; } = [];
     /// <summary>Automatic rules: what arrives in a folder gets values (see <see cref="Rules"/>).</summary>
     public List<RuleDef> Rules { get; set; } = [];

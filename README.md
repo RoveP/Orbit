@@ -171,17 +171,39 @@ orbitx move <tag> <attribute>                 move a value to another attribute
 orbitx rules [--json]                         folder rules
 orbitx rule add <folder> --tag "Tags: Bills" [--sub] [--ext pdf] [--name *invoice*] [--files|--dirs] [--apply]
 orbitx rule remove|on|off <id>
+orbitx orbits [--json]                      Orbits and their item counts
+orbitx orbit add "Red checkout" --tag "Team: Red" --tag "Feature: Checkout" [--attr S] [--any] [--not C] [--color teal]
+orbitx orbit rename|color|remove <name> ...
 orbitx convert [--dry-run]                    turn "Key: Value" tags into attribute values
 ```
 
 Run `orbitx --help` for everything. `ORBIT_DB` points it (and the app) at another database, for testing.
+
+### Connecting AI apps: `orbitx mcp`
+
+`orbitx mcp` is an MCP server (stdio), so apps that can't run commands themselves can still use Orbit: Claude Desktop,
+ChatGPT's desktop app (developer mode), Copilot in VS Code, Cursor and others. Add it to the app's MCP servers; for
+Claude Desktop that's `%APPDATA%\Claude\claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "orbit": { "command": "C:\\Users\\<you>\\AppData\\Local\\Programs\\Orbit\\orbitx.exe", "args": ["mcp"] }
+  }
+}
+```
+
+`install.ps1` prints this with your path filled in. Tools: `list_attributes`, `find_items`, `get_item_tags`,
+`tag_items`, `untag_items`, `search_pc`, `list_orbits`, `create_orbit`, `remove_orbit`, `list_rules`, `add_rule`,
+`remove_rule`. Each runs the matching orbitx command. Removing values, Orbits and rules is marked destructive, so apps
+ask first; deleting values and attributes is left to Orbit and the command line.
 
 ## Layout
 
 - `src/Orbit.Core` — tag store (SQLite + NTFS file ids), Everything IPC client, folder listing with file ids
 - `src/Orbit` — the WPF app (builds `Orbit.exe`)
 - `src/orbitx` — command-line tool
-- `skills/orbitx` — Claude Code skill
+- `skills/orbitx` — Claude Code skill (other AI apps connect through `orbitx mcp`)
 
 Dev builds go to `%TEMP%\Orbit.build` (the source path is too long for MSBuild's default `obj` folders).
 `ORBIT_SELFTEST=<report.txt>` runs a scripted two-window UI test; `ORBIT_SCREENSHOT=<file.png>` renders the window and exits.

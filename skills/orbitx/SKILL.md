@@ -1,6 +1,6 @@
 ---
 name: orbitx
-description: Tag files and folders, and find them by tag, in the user's Orbit tag database (Orbit was called TagExplorer before, and orbitx was called tagx). Use when the user asks to tag, untag or label files or folders, asks which files have a tag ("find my Work files", "what's tagged Urgent"), wants to list, create, rename, recolor or delete tags, or refers to organizing files by tags. Also use it to set up automatic folder rules ("tag everything I save in Invoices as Bills", "every .md in Notes gets Tags: Notes"). Also use its Everything search to locate files before tagging them.
+description: Tag files and folders, and find them by tag, in the user's Orbit tag database (Orbit was called TagExplorer before, and orbitx was called tagx). Use when the user asks to tag, untag or label files or folders, asks which files have a tag ("find my Work files", "what's tagged Urgent"), wants to list, create, rename, recolor or delete tags, or refers to organizing files by tags. Also use it to make Orbits (saved views like "Red checkout" in the sidebar) and to set up automatic folder rules ("tag everything I save in Invoices as Bills", "every .md in Notes gets Tags: Notes"). Also use its Everything search to locate files before tagging them.
 ---
 
 # orbitx: the user's file tags
@@ -36,6 +36,9 @@ orbitx move <tag> <attribute>                         move a value to another at
 orbitx rules [--json]                                 folder rules: what arrives in a folder gets values
 orbitx rule add <folder> --tag A [--tag B] [--sub] [--ext md,txt] [--name <pattern>] [--files|--dirs] [--apply]
 orbitx rule remove|on|off <id>                        ids from `orbitx rules` (the start of one is enough)
+orbitx orbits [--json]                                Orbits (saved views in Orbit's sidebar) and their item counts
+orbitx orbit add <name> [--tag A]... [--attr S]... [--any] [--not C]... [--color <c>]
+orbitx orbit rename|color|remove <name> ...           by name, or the start of an id from `orbitx orbits`
 ```
 
 - `find` with several `--tag` means items with ALL of them; add `--any` for items with ANY of them. `--not` excludes.
@@ -48,6 +51,9 @@ orbitx rule remove|on|off <id>                        ids from `orbitx rules` (t
 - Rules: Orbit applies them while it runs (it stays in the tray) and catches up when it starts. They only add values,
   never remove them. `--sub` includes subfolders; `--ext` and `--name` (a word in the name, or a pattern with `*`/`?`)
   narrow it; `--apply` also tags what is already there.
+- Orbits: `orbit add` takes the same `--tag`/`--attr`/`--any`/`--not` as `find`, and the Orbit appears in Orbit's
+  sidebar within seconds, grouped by its first attribute. Check the selection with `orbitx find` first; the Orbit shows
+  what that finds, now and later. Removing an Orbit never touches files or tags.
 - Everything query syntax works in `search`: `ext:docx`, `path:Projects`, `dm:thisweek`, `size:>10mb`, `folder:`, `file:`.
 
 ## How to work
@@ -62,7 +68,7 @@ orbitx rule remove|on|off <id>                        ids from `orbitx rules` (t
    user's way of organizing files, and a deleted tag cannot be restored. `orbitx` never changes or deletes the files themselves.
 4. Before `orbitx rule add`, say the rule in one sentence ("everything placed in Downloads\Invoices gets Tags: Bills") and,
    when the user wants existing files included, how many items `--apply` would tag (count them with `orbitx search` or a
-   directory listing first). Ask before removing a rule the user made.
+   directory listing first). Ask before removing a rule or an Orbit the user made.
 5. After changing tags or rules, report what changed in one line (tag or rule, number of items).
 
 If `orbitx` is not found, Orbit's tools are not installed: tell the user to run `install.ps1` from a clone of https://github.com/RoveP/Orbit.

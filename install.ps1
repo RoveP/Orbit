@@ -92,3 +92,7 @@ Write-Host 'Installed.' -ForegroundColor Green
 Write-Host "  App:    Start menu > Orbit   ($dest\Orbit.exe)"
 Write-Host "  Agent:  'orbitx --help' in a new terminal; Claude Code picks up the orbitx skill in new sessions"
 Write-Host '  To open folders in Orbit instead of Windows Explorer: in the app, ... menu > Open folders in Orbit by default'
+Write-Host ''
+Write-Host '  AI apps (Claude Desktop, ChatGPT desktop, Copilot, Cursor...): add Orbit as an MCP server in the app''s settings:'
+$mcp = @{ mcpServers = @{ orbit = @{ command = (Join-Path $dest 'orbitx.exe'); args = @('mcp') } } } | ConvertTo-Json -Depth 5
+Write-Host $mcp -ForegroundColor Cyan

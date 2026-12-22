@@ -31,10 +31,18 @@ orbitx - tag files and folders, and find them by tag (shares its database with O
                                                 Add a rule: what arrives in <folder> (--sub: or its subfolders) gets the
                                                 tags; --ext/--name/--files/--dirs narrow it; --apply also tags what's there now
   orbitx rule remove|on|off <id>                Delete a rule, or switch it on or off (ids from 'orbitx rules')
+  orbitx orbits [--json]                        List Orbits (saved views in Orbit's sidebar) and how many items each shows
+  orbitx orbit add <name> [--tag <name>]... [--attr <name>]... [--any] [--not <name>]... [--color <c>]
+                                                Add an Orbit showing items with every --tag (--any: one of them); --attr
+                                                means any value of that attribute; --not hides items with that value
+  orbitx orbit rename <name> <new-name>         (an Orbit's name, or the start of its id from 'orbitx orbits')
+  orbitx orbit color <name> <color>
+  orbitx orbit remove <name>                    Delete an Orbit (its files and their tags stay)
   orbitx convert [--dry-run]                    Turn tags named "Key: Value" (like "Tags: Client: Acme") into values of Key
   orbitx search <everything query> [--limit N] [--json]
                                                 Search the whole PC with Everything
   orbitx prune                                  Forget items whose files were deleted
+  orbitx mcp                                    Run as an MCP server (stdio) so AI apps can use Orbit
   orbitx colors                                 List color names
 
 Paths: '-' reads paths from stdin, one per line. '*' and '?' work in the last part of a path.
@@ -45,7 +53,7 @@ Rules: Orbit applies them while it runs (it stays in the tray) and catches up wh
 Database: %LOCALAPPDATA%\Orbit\tags.db (override with ORBIT_DB).
 """;
 
-var json = new JsonSerializerOptions { WriteIndented = true };
+var json = new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }; // "æøå", "−" as they are
 
 try
 {
@@ -74,6 +82,7 @@ int Run(string[] argv)
     }
 
     if (cmd == "search") return Search(a).GetAwaiter().GetResult();
+    if (cmd == "mcp") return Mcp.Serve(Run);
 
     using var store = new TagStore();
     switch (cmd)
@@ -215,6 +224,26 @@ int Run(string[] argv)
         }
         case "rule":
             return Rule(store, a);
+        case "orbits":
+        {
+            var orbits = store.GetOrbits();
+            string? Name(long id) => store.GetTag(id)?.FullName;
+            string? AttrName(long id) => store.GetAttribute(id)?.Name;
+            int Count(OrbitDef o)
+            {
+                var (values, match, exclude, attrs) = o.Parts();
+                var groups = values.Select(v => (IReadOnlyCollection<long>)[v])
+                    .Concat(attrs.Select(x => (IReadOnlyCollection<long>)store.GetValues(x).Select(v => v.Id).ToList())).ToList();
+                return groups.Count == 0 && exclude.Length == 0 ? 0 : store.QueryGroups(groups, match, exclude).Count(i => !i.Missing);
+            }
+            if (a.Json)
+                Print(orbits.Select(o => new { o.Id, o.Name, Shows = o.Describe(Name, AttrName), o.Color, Items = Count(o) }));
+            else if (orbits.Count == 0) Console.WriteLine("(no Orbits yet)");
+            else foreach (var o in orbits) Console.WriteLine($"{o.Id}  {o.Name}: {o.Describe(Name, AttrName)} ({Count(o)} items)");
+            return 0;
+        }
+        case "orbit":
+            return OrbitCommand(store, a);
         case "convert":
         {
             var todo = store.ColonTags();
@@ -300,6 +329,52 @@ int Rule(TagStore store, Args a)
         case "on": store.SaveRule(it with { Enabled = true }); Console.WriteLine($"Rule {it.Id} is on."); break;
         case "off": store.SaveRule(it with { Enabled = false }); Console.WriteLine($"Rule {it.Id} is off."); break;
         default: throw new ArgumentException($"Unknown: orbitx rule {sub}");
+    }
+    return 0;
+}
+
+int OrbitCommand(TagStore store, Args a)
+{
+    var sub = a.Positional.FirstOrDefault()?.ToLowerInvariant() ?? throw new ArgumentException("Usage: orbitx orbit add|remove|rename|color ...");
+    var arg = a.Positional.ElementAtOrDefault(1) ?? throw new ArgumentException(sub == "add" ? "Give the Orbit a name." : "Give the Orbit's name or id (see orbitx orbits).");
+    string? Name(long id) => store.GetTag(id)?.FullName;
+    string? AttrName(long id) => store.GetAttribute(id)?.Name;
+    var orbits = store.GetOrbits();
+    bool Taken(string name, string? except) => orbits.Any(o => o.Id != except && o.Name.Equals(name.Trim(), StringComparison.CurrentCultureIgnoreCase));
+    if (sub == "add")
+    {
+        if (Taken(arg, null)) throw new ArgumentException($"There is already an Orbit called '{arg.Trim()}'.");
+        var values = a.Tags.Select(n => store.FindTag(n)?.Id ?? throw new ArgumentException($"No tag named '{n}' (see orbitx tags).")).ToList();
+        var attrs = a.Attrs.Select(n => store.FindAttribute(n)?.Id ?? throw new ArgumentException($"No attribute named '{n}' (see orbitx attrs).")).ToList();
+        var exclude = a.Not.Select(n => store.FindTag(n)?.Id ?? throw new ArgumentException($"No tag named '{n}'.")).ToList();
+        if (values.Count == 0 && attrs.Count == 0) throw new ArgumentException("Give what it shows: --tag and/or --attr (any value of an attribute).");
+        var color = a.Color != null ? TagPalette.Parse(a.Color) : null;
+        var o = store.SaveOrbit(new OrbitDef("", arg, OrbitDef.ViewOf(values, a.Any ? TagMatch.Any : TagMatch.All, exclude, attrs), color ?? "#8E4EC6"));
+        Console.WriteLine($"Orbit {o.Id}: {o.Name} shows {o.Describe(Name, AttrName)}. It's in Orbit's sidebar now.");
+        return 0;
+    }
+    var match = orbits.Where(o => o.Name.Equals(arg.Trim(), StringComparison.CurrentCultureIgnoreCase)).ToList();
+    if (match.Count == 0) match = orbits.Where(o => o.Id.StartsWith(arg, StringComparison.OrdinalIgnoreCase)).ToList();
+    if (match.Count != 1) throw new ArgumentException(match.Count == 0 ? $"No Orbit '{arg}' (see orbitx orbits)." : $"More than one Orbit matches '{arg}'.");
+    var it = match[0];
+    switch (sub)
+    {
+        case "remove" or "delete":
+            store.DeleteOrbit(it.Id);
+            Console.WriteLine($"Deleted the Orbit '{it.Name}'. Its files and their tags are unchanged.");
+            break;
+        case "rename":
+            var newName = a.Positional.ElementAtOrDefault(2) ?? throw new ArgumentException("Usage: orbitx orbit rename <name> <new-name>");
+            if (Taken(newName, it.Id)) throw new ArgumentException($"There is already an Orbit called '{newName.Trim()}'.");
+            store.SaveOrbit(it with { Name = newName });
+            Console.WriteLine($"Renamed '{it.Name}' to '{newName.Trim()}'.");
+            break;
+        case "color":
+            var c = TagPalette.Parse(a.Positional.ElementAtOrDefault(2)) ?? throw new ArgumentException("Usage: orbitx orbit color <name> <color> (see orbitx colors)");
+            store.SaveOrbit(it with { Color = c });
+            Console.WriteLine($"'{it.Name}' is {c} now.");
+            break;
+        default: throw new ArgumentException($"Unknown: orbitx orbit {sub}");
     }
     return 0;
 }

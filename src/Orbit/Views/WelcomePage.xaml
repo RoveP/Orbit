@@ -31,6 +31,29 @@
             <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
             <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
         </Style>
+        <Style x:Key="StepTitle" TargetType="TextBlock">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="FontSize" Value="13.5" />
+            <Setter Property="Margin" Value="0,3,0,2" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+        </Style>
+        <Style x:Key="ColumnLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,0,0,10" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
+        </Style>
+        <!-- An example request for an AI assistant, with a Copy button -->
+        <DataTemplate x:Key="Prompt">
+            <Border Style="{StaticResource Concept}" Width="Auto" Padding="14,9,9,9" Margin="0,0,0,16" VerticalAlignment="Top">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Copy" Padding="12,4" Margin="12,0,0,0" VerticalAlignment="Center"
+                            Click="CopyPrompt_Click" Tag="{Binding}" ToolTip="Copy, then paste it into Claude" />
+                    <TextBlock Text="{Binding StringFormat=“{0}”}" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="13"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                </DockPanel>
+            </Border>
+        </DataTemplate>
         <Style x:Key="StepNumber" TargetType="Border">
             <Setter Property="Width" Value="26" />
             <Setter Property="Height" Value="26" />
@@ -109,7 +132,7 @@
                     <StackPanel>
                         <v:TagGlyph x:Name="AiGlyph" Icon="sparkle" Width="26" Height="26" HorizontalAlignment="Left" />
                         <TextBlock Style="{StaticResource ConceptTitle}" Text="Works with AI" />
-                        <TextBlock Style="{StaticResource Body}">Ask an AI assistant like Claude to find files, apply attributes, or set up rules. For example, try “Tag this year’s invoices as Bills.” The assistant uses <Run Style="{StaticResource InlineCode}" Text="orbitx" />, Orbit’s command-line companion, and changes appear in Orbit.</TextBlock>
+                        <TextBlock Style="{StaticResource Body}" Text="Let an AI assistant find files, apply attributes, create Orbits, and set up rules for you. Get started below shows how." />
                     </StackPanel>
                 </Border>
                 <Border Style="{StaticResource Concept}">
@@ -122,38 +145,56 @@
                 </Border>
             </WrapPanel>
 
-            <!-- Getting started -->
-            <TextBlock Text="Get started" FontSize="18" FontWeight="SemiBold" Margin="0,22,0,14" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-            <StackPanel MaxWidth="760" HorizontalAlignment="Left">
-                <DockPanel Margin="0,0,0,14">
-                    <Border Style="{StaticResource StepNumber}"><TextBlock Text="1" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" /></Border>
-                    <StackPanel>
-                        <TextBlock Text="Apply attributes" FontWeight="SemiBold" FontSize="13.5" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        <TextBlock Style="{StaticResource Body}" Text="Select files or folders and press Ctrl+G, or click Attributes in the toolbar. To create an attribute, right-click the Attributes section in the sidebar." />
-                    </StackPanel>
-                </DockPanel>
-                <DockPanel Margin="0,0,0,14">
-                    <Border Style="{StaticResource StepNumber}"><TextBlock Text="2" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" /></Border>
-                    <StackPanel>
-                        <TextBlock Text="Find your files" FontWeight="SemiBold" FontSize="13.5" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        <TextBlock Style="{StaticResource Body}">Click a value in the sidebar. Ctrl+click to select more, then use the search box to narrow the results. Try <Run Style="{StaticResource InlineCode}" Text="ext:pdf" /> for PDFs or <Run Style="{StaticResource InlineCode}" Text="dm:thisweek" /> for files modified this week.</TextBlock>
-                    </StackPanel>
-                </DockPanel>
-                <DockPanel Margin="0,0,0,14">
-                    <Border Style="{StaticResource StepNumber}"><TextBlock Text="3" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" /></Border>
-                    <StackPanel>
-                        <TextBlock Text="Save an Orbit" FontWeight="SemiBold" FontSize="13.5" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        <TextBlock Style="{StaticResource Body}" Text="Right-click an attribute value and choose Save as Orbit…, or right-click the Orbits section to create one there. Use the Orbit’s header to choose how to group the results." />
-                    </StackPanel>
-                </DockPanel>
-                <DockPanel Margin="0,0,0,14">
-                    <Border Style="{StaticResource StepNumber}"><TextBlock Text="4" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" /></Border>
-                    <StackPanel>
-                        <TextBlock Text="Automate the routine" FontWeight="SemiBold" FontSize="13.5" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        <TextBlock Style="{StaticResource Body}" Text="Add a rule to a folder where files regularly arrive, such as Downloads. You can also ask your AI assistant to apply attributes to existing files and set up rules for new ones." />
-                    </StackPanel>
-                </DockPanel>
-            </StackPanel>
+            <!-- Getting started: each step in Orbit, next to a prompt that does it with an AI assistant -->
+            <TextBlock Text="Get started" FontSize="18" FontWeight="SemiBold" Margin="0,22,0,4" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+            <TextBlock Style="{StaticResource Body}" Margin="0,0,0,10">Follow the steps in Orbit or copy a prompt into an AI assistant you’ve connected to Orbit. Claude Code works right away through the skill Orbit’s installer adds. Apps like Claude Desktop, ChatGPT, Copilot, and Cursor connect through <Run Style="{StaticResource InlineCode}" Text="orbitx mcp" />: add its settings to the app’s MCP servers.</TextBlock>
+            <Button x:Name="CopyMcpButton" Content="Copy MCP settings" HorizontalAlignment="Left" Padding="12,5" Margin="0,0,0,16" Click="CopyMcp_Click"
+                    ToolTip="Copies the settings that connect an AI app to Orbit. Paste them into the app’s MCP configuration (for Claude Desktop: claude_desktop_config.json)." />
+            <Grid x:Name="Steps">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" MinWidth="240" />
+                    <ColumnDefinition Width="24" />
+                    <ColumnDefinition Width="*" MinWidth="240" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <TextBlock Grid.Column="1" Text="IN ORBIT" Style="{StaticResource ColumnLabel}" />
+                <TextBlock Grid.Column="3" Text="WITH AN AI ASSISTANT" Style="{StaticResource ColumnLabel}" />
+
+                <Border Grid.Row="1" Style="{StaticResource StepNumber}"><TextBlock Text="1" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" /></Border>
+                <StackPanel Grid.Row="1" Grid.Column="1" Margin="0,0,0,16">
+                    <TextBlock Text="Apply attributes" Style="{StaticResource StepTitle}" />
+                    <TextBlock Style="{StaticResource Body}">Select files or folders and press <Run Style="{StaticResource InlineCode}" Text="Ctrl+G" />, or click <Bold>Attributes</Bold> in the toolbar. To create an attribute, right-click <Bold>Attributes</Bold> in the sidebar.</TextBlock>
+                </StackPanel>
+                <ContentControl Grid.Row="1" Grid.Column="3" Content="Go through my repos and tag them by the team that owns them and the features they support." ContentTemplate="{StaticResource Prompt}" />
+
+                <Border Grid.Row="2" Style="{StaticResource StepNumber}"><TextBlock Text="2" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" /></Border>
+                <StackPanel Grid.Row="2" Grid.Column="1" Margin="0,0,0,16">
+                    <TextBlock Text="Find your files" Style="{StaticResource StepTitle}" />
+                    <TextBlock Style="{StaticResource Body}">Click an attribute value in the sidebar to see matching files. Hold <Run Style="{StaticResource InlineCode}" Text="Ctrl" /> and click to select more values. Use the search box to narrow the results. Try <Run Style="{StaticResource InlineCode}" Text="ext:md" /> for Markdown files or <Run Style="{StaticResource InlineCode}" Text="dm:thisweek" /> for files modified this week.</TextBlock>
+                </StackPanel>
+                <ContentControl Grid.Row="2" Grid.Column="3" Content="Find all docs and tests for the feature I’m working on." ContentTemplate="{StaticResource Prompt}" />
+
+                <Border Grid.Row="3" Style="{StaticResource StepNumber}"><TextBlock Text="3" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" /></Border>
+                <StackPanel Grid.Row="3" Grid.Column="1" Margin="0,0,0,16">
+                    <TextBlock Text="Save a view as an Orbit" Style="{StaticResource StepTitle}" />
+                    <TextBlock Style="{StaticResource Body}">Right-click an attribute value and choose <Bold>Save as Orbit…</Bold>, or right-click <Bold>Orbits</Bold> in the sidebar to create one. Use the Orbit’s header to choose how to group the results.</TextBlock>
+                </StackPanel>
+                <ContentControl Grid.Row="3" Grid.Column="3" Content="Create an Orbit for my team’s work across all its repos, grouped by feature." ContentTemplate="{StaticResource Prompt}" />
+
+                <Border Grid.Row="4" Style="{StaticResource StepNumber}"><TextBlock Text="4" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" /></Border>
+                <StackPanel Grid.Row="4" Grid.Column="1" Margin="0,0,0,16">
+                    <TextBlock Text="Apply attributes automatically" Style="{StaticResource StepTitle}" />
+                    <TextBlock Style="{StaticResource Body}">Right-click a folder and choose <Bold>New rule for this folder…</Bold>. Choose which files should match and which attribute values to apply.</TextBlock>
+                </StackPanel>
+                <ContentControl Grid.Row="4" Grid.Column="3" Content="Review my repos’ folder structure and suggest rules that tag new files by team and feature." ContentTemplate="{StaticResource Prompt}" />
+            </Grid>
 
             <!-- Shortcuts -->
             <TextBlock Text="Handy keys" FontSize="18" FontWeight="SemiBold" Margin="0,16,0,12" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />

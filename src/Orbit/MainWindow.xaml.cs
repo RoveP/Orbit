@@ -74,11 +74,13 @@ public partial class MainWindow : Window
         _previewDebounce = new System.Windows.Threading.DispatcherTimer(TimeSpan.FromMilliseconds(120), System.Windows.Threading.DispatcherPriority.Background,
             (_, _) => { _previewDebounce!.Stop(); UpdatePreview(); }, Dispatcher);
         _previewDebounce.Stop();
-        if (s.ShowPreview) SetPreviewVisible(true);
+        SyncPreview();
         App.Mark("window: preview set up");
         AppEvents.TagsChanged += OnTagsChangedForPreview;
         AppEvents.OrbitsChanged += SyncOrbitSelection;
         _sidebar.Tags.CollectionChanged += (_, _) => UpdateTagHints();
+        _sidebar.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(SidebarViewModel.AnyAttributeExpanded)) UpdateExpandAllButton(); };
+        UpdateExpandAllButton();
         Activated += (_, _) => { LastActivated = DateTime.Now; Services.Tidy.Soon(); }; // deleted elsewhere: counts follow
         Closing += OnClosing;
         Loaded += (_, _) => _activePane?.FocusList();
@@ -365,6 +367,7 @@ public partial class MainWindow : Window
         if (view != ActivePane) return;
         var tab = view.Tab;
         Title = tab == null ? "Orbit" : $"{tab.Title} — Orbit";
+        SyncPreview();
 
         _syncingTags = true;
         try
@@ -450,8 +453,19 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>The Welcome page never has the preview; elsewhere it follows the saved setting.</summary>
+    private bool OnWelcomePage => ActiveTab?.IsWelcomePage == true;
+
+    private void SyncPreview()
+    {
+        if (_previewDebounce == null) return; // still in the constructor, which syncs once the preview is set up
+        var want = App.Settings.ShowPreview && !OnWelcomePage;
+        if (want != IsPreviewVisible) SetPreviewVisible(want);
+    }
+
     public void TogglePreview()
     {
+        if (OnWelcomePage) return;
         SetPreviewVisible(!IsPreviewVisible);
         App.Settings.ShowPreview = IsPreviewVisible;
     }
@@ -749,8 +763,27 @@ public partial class MainWindow : Window
         return m;
     }
 
-    private void TagsSection_ContextMenuOpening(object sender, ContextMenuEventArgs e) =>
-        TagsExpander.ContextMenu = SectionMenu("New attribute…", NewAttribute);
+    private void TagsSection_ContextMenuOpening(object sender, ContextMenuEventArgs e) => TagsExpander.ContextMenu = AttributesSectionMenu();
+
+    /// <summary>The Attributes section's menu: make one, or open or fold them all.</summary>
+    private ContextMenu AttributesSectionMenu()
+    {
+        var m = SectionMenu("New attribute…", NewAttribute);
+        m.Items.Add(new Separator());
+        AddItem(m, "Expand all", "\uE70D", () => _sidebar.SetAllAttributesExpanded(true));
+        AddItem(m, "Collapse all", "\uE70E", () => _sidebar.SetAllAttributesExpanded(false));
+        return m;
+    }
+
+    private void ExpandAll_Click(object sender, RoutedEventArgs e) => _sidebar.SetAllAttributesExpanded(!_sidebar.AnyAttributeExpanded);
+
+    /// <summary>Points the button the way it will go: up to fold everything when something is open, down to open all.</summary>
+    private void UpdateExpandAllButton()
+    {
+        var open = _sidebar.AnyAttributeExpanded;
+        ExpandAllTop.Text = ExpandAllBottom.Text = open ? "\uE96D" : "\uE96E";
+        ExpandAllButton.ToolTip = open ? "Collapse all attributes" : "Expand all attributes";
+    }
 
     private void TagList_ContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
@@ -762,7 +795,7 @@ public partial class MainWindow : Window
             _ => null,
         };
         // Between and below the rows: the section's menu.
-        if (m == null) { TagList.ContextMenu = SectionMenu("New attribute…", NewAttribute); return; }
+        if (m == null) { TagList.ContextMenu = AttributesSectionMenu(); return; }
         TagList.ContextMenu = m;
     }
 

@@ -1053,6 +1053,14 @@ public partial class PaneView : UserControl
     {
         var count = Tab is { IsStartPage: false, IsWelcomePage: false } ? Selected.Count : 0;
         var recycled = Tab?.Current is RecycleBinLocation;
+        // The Welcome page has nothing to act on: no toolbar. A collapsed bar raises no SizeChanged, so tell the window
+        // (the sidebar sits just below the header) once the new layout is done.
+        var bar = Tab?.IsWelcomePage == true ? Visibility.Collapsed : Visibility.Visible;
+        if (CommandBar.Visibility != bar)
+        {
+            CommandBar.Visibility = bar;
+            Dispatcher.BeginInvoke(() => HeaderHeightChanged?.Invoke(), System.Windows.Threading.DispatcherPriority.Loaded);
+        }
         CutButton.IsEnabled = count > 0 && !recycled;
         CopyButton.IsEnabled = count > 0;
         RenameButton.IsEnabled = count == 1 && !recycled;
