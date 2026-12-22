@@ -44,7 +44,7 @@
     </Border>
 
     <!-- Navigation and path bar of the selected tab -->
-    <Grid Name="NavBar" Grid.Row="1" ColumnDefinitions="Auto,*,Auto,Auto,Auto" Margin="8,0,8,0"
+    <Grid Name="NavBar" Grid.Row="1" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto" Margin="8,0,8,0"
           DataContext="{Binding SelectedTab}" x:DataType="vm:TabViewModel">
       <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center" Margin="0,0,6,0">
         <Button Classes="flat" Command="{Binding GoBackCommand}" ToolTip.Tip="Back"><Path Classes="icon" Data="{StaticResource BackIcon}" /></Button>
@@ -52,18 +52,32 @@
         <Button Classes="flat" Command="{Binding GoUpCommand}" ToolTip.Tip="Up"><Path Classes="icon" Data="{StaticResource UpIcon}" /></Button>
       </StackPanel>
       <TextBox Name="PathBox" Grid.Column="1" VerticalAlignment="Center" Text="{Binding PathText}" MinHeight="28" Padding="8,4" />
-      <Button Name="ViewButton" Grid.Column="2" Classes="flat" Margin="6,0,0,0" VerticalAlignment="Center" ToolTip.Tip="View, sort and group">
+      <TextBox Name="SearchBox" Grid.Column="2" Width="220" Margin="6,0,0,0" VerticalAlignment="Center" Text="{Binding SearchText}" MinWidth="0" MinHeight="28" Padding="8,4"
+               PlaceholderText="{Binding SearchPlaceholder}">
+        <TextBox.InnerLeftContent>
+          <Path Classes="icon" Data="{StaticResource SearchIcon}" Opacity="0.55" Margin="7,0,0,0" />
+        </TextBox.InnerLeftContent>
+        <TextBox.InnerRightContent>
+          <Button Name="ClearSearch" Classes="tabclose" Margin="0,0,4,0" IsVisible="{Binding SearchText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" ToolTip.Tip="Clear (Esc)">
+            <Path Classes="icon" Data="{StaticResource CloseIcon}" Width="10" Height="10" StrokeThickness="1.4" />
+          </Button>
+        </TextBox.InnerRightContent>
+      </TextBox>
+      <Button Name="ViewButton" Grid.Column="3" Classes="flat" Margin="6,0,0,0" VerticalAlignment="Center" ToolTip.Tip="View, sort and group">
         <StackPanel Orientation="Horizontal" Spacing="4">
           <Path Name="ViewIcon" Classes="icon" Data="{StaticResource DetailsIcon}" />
           <Path Classes="icon" Data="{StaticResource CaretDown}" Width="10" />
         </StackPanel>
       </Button>
-      <Button Grid.Column="3" Classes="flat" Command="{Binding RefreshCommand}" ToolTip.Tip="Refresh" Margin="2,0,0,0" VerticalAlignment="Center">
+      <Button Grid.Column="4" Classes="flat" Command="{Binding RefreshCommand}" ToolTip.Tip="Refresh" Margin="2,0,0,0" VerticalAlignment="Center">
         <Path Classes="icon" Data="{StaticResource RefreshIcon}" />
       </Button>
-      <Button Name="SplitButton" Grid.Column="4" Classes="flat" Margin="2,0,0,0" VerticalAlignment="Center"
+      <Button Name="SplitButton" Grid.Column="5" Classes="flat" Margin="2,0,0,0" VerticalAlignment="Center"
               ToolTip.Tip="One or two panes (Cmd/Ctrl+\; F6 switches between them)">
         <Path Classes="icon" Data="{StaticResource SplitIcon}" />
+      </Button>
+      <Button Name="PreviewButton" Grid.Column="6" Classes="flat" Margin="2,0,0,0" VerticalAlignment="Center">
+        <Path Name="PreviewGlyph" Classes="icon" Data="{StaticResource PreviewIcon}" />
       </Button>
     </Grid>
 
@@ -92,8 +106,9 @@
               </DataTemplate>
             </DataGridTemplateColumn.CellTemplate>
           </DataGridTemplateColumn>
+          <!-- Only Name is proportional: a column that starts hidden wouldn't get its share when it's shown. -->
           <!-- All values in one column (View → All attributes in one column); otherwise a column per attribute, added in code. -->
-          <DataGridTemplateColumn Header="Attributes" Width="1.4*" MinWidth="60" Tag="Tags" SortMemberPath="TagsSort" IsVisible="False">
+          <DataGridTemplateColumn Header="Attributes" Width="220" MinWidth="60" Tag="Tags" SortMemberPath="TagsSort" IsVisible="False">
             <DataGridTemplateColumn.CellTemplate>
               <DataTemplate x:DataType="vm:ItemViewModel">
                 <ItemsControl ItemsSource="{Binding Tags}" ItemTemplate="{StaticResource ChipTemplate}" VerticalAlignment="Center" Margin="4,0" ClipToBounds="True">
@@ -104,10 +119,10 @@
               </DataTemplate>
             </DataGridTemplateColumn.CellTemplate>
           </DataGridTemplateColumn>
-          <DataGridTextColumn Header="Folder" Width="1.5*" Binding="{Binding Folder}" Tag="Location" IsVisible="False" />
-          <DataGridTextColumn Header="Date Modified" Width="150" Binding="{Binding ModifiedText}" Tag="Modified" />
-          <DataGridTextColumn Header="Size" Width="90" Binding="{Binding SizeText}" Tag="Size" />
-          <DataGridTextColumn Header="Kind" Width="110" Binding="{Binding Kind}" Tag="Type" />
+          <DataGridTextColumn Header="Folder" Width="260" MinWidth="110" Binding="{Binding Folder}" Tag="Location" IsVisible="False" />
+          <DataGridTextColumn Header="Date Modified" Width="150" MinWidth="110" Binding="{Binding ModifiedText}" Tag="Modified" />
+          <DataGridTextColumn Header="Size" Width="90" MinWidth="70" Binding="{Binding SizeText}" Tag="Size" />
+          <DataGridTextColumn Header="Kind" Width="110" MinWidth="70" Binding="{Binding Kind}" Tag="Type" />
         </DataGrid.Columns>
       </DataGrid>
 
@@ -145,6 +160,7 @@
           </DataTemplate>
         </ListBox.DataTemplates>
       </ListBox>
+      <v:StartPage x:Name="StartPage" IsVisible="False" />
     </Panel>
   </Grid>
 </UserControl>

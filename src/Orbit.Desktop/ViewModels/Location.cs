@@ -3,39 +3,64 @@ using Orbit.Desktop.Services;
 
 namespace Orbit.Desktop.ViewModels;
 
+public enum LocationKind { Folder, Tags, Trash, Start, Search, Archive }
+
 /// <summary>
-/// What a tab shows: a folder, the Trash, or items by value. A value view has values (<see cref="TagIds"/>) and attributes
-/// (<see cref="AttributeIds"/>, any of their values): Match All needs every one of them, Any at least one, as in the WPF app.
-/// <see cref="Exclude"/> hides items with those values.
+/// What a tab shows: a folder, items by value, the Trash, the Home page (<see cref="Start"/>), a whole-computer search, or a folder
+/// inside an archive. A value view has values (<see cref="TagIds"/>) and attributes (<see cref="AttributeIds"/>, any of their
+/// values): Match All needs every one of them, Any at least one, as in the WPF app. <see cref="Exclude"/> hides items with those values.
 /// </summary>
 public sealed class Location : IEquatable<Location>
 {
+    public LocationKind Kind { get; }
     public string? Folder { get; }
     public long[] TagIds { get; }
     public TagMatch Match { get; }
     public long[] Exclude { get; }
     public long[] AttributeIds { get; }
-    public bool IsTrash { get; }
+    /// <summary>The words of a whole-computer search.</summary>
+    public string Query { get; private init; } = "";
+    /// <summary>The archive file, and the folder inside it ("" for its root).</summary>
+    public string Archive { get; private init; } = "";
+    public string Inner { get; private init; } = "";
 
-    public Location(string? folder, long[] tagIds, TagMatch match, long[]? exclude = null, long[]? attributeIds = null, bool isTrash = false)
+    private Location(LocationKind kind, string? folder, long[] tagIds, TagMatch match, long[]? exclude, long[]? attributeIds)
     {
+        Kind = kind;
         Folder = folder;
         TagIds = tagIds;
         Match = match;
         Exclude = exclude ?? [];
         AttributeIds = attributeIds ?? [];
-        IsTrash = isTrash;
     }
 
-    public static Location ForFolder(string path) => new(path, [], TagMatch.All);
-    public static Location Home => ForFolder(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
-    public static Location Trash { get; } = new(null, [], TagMatch.All, isTrash: true);
-    public bool IsTagView => Folder == null && !IsTrash;
+    /// <summary>Items by value.</summary>
+    public Location(long[] tagIds, TagMatch match, long[]? exclude = null, long[]? attributeIds = null)
+        : this(LocationKind.Tags, null, tagIds, match, exclude, attributeIds) { }
+
+    private static Location Of(LocationKind kind) => new(kind, null, [], TagMatch.All, null, null);
+
+    public static Location ForFolder(string path) => new(LocationKind.Folder, path, [], TagMatch.All, null, null);
+    public static Location ForSearch(string query) => new(LocationKind.Search, null, [], TagMatch.All, null, null) { Query = query };
+    public static Location ForArchive(string archive, string inner = "") =>
+        new(LocationKind.Archive, null, [], TagMatch.All, null, null) { Archive = archive, Inner = inner };
+    public static Location UserFolder => ForFolder(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+    /// <summary>The Home page: quick access, values, recent files, drives.</summary>
+    public static Location Start { get; } = Of(LocationKind.Start);
+    public static Location Trash { get; } = Of(LocationKind.Trash);
+
+    public bool IsTrash => Kind == LocationKind.Trash;
+    public bool IsStart => Kind == LocationKind.Start;
+    public bool IsSearch => Kind == LocationKind.Search;
+    public bool IsArchive => Kind == LocationKind.Archive;
+    public bool IsTagView => Kind == LocationKind.Tags;
     public bool IsEmptyTagView => IsTagView && TagIds.Length == 0 && AttributeIds.Length == 0 && Exclude.Length == 0;
 
-    public Location WithTags(long[] ids) => new(null, ids, Match, Exclude, AttributeIds);
-    public Location WithMatch(TagMatch m) => new(Folder, TagIds, m, Exclude, AttributeIds, IsTrash);
-    public Location WithFilter(long[] tagIds, long[] attributeIds, long[] exclude) => new(null, tagIds, Match, exclude, attributeIds);
+    public Location WithMatch(TagMatch m) => new(TagIds, m, Exclude, AttributeIds);
+    public Location WithFilter(long[] tagIds, long[] attributeIds, long[] exclude) => new(tagIds, Match, exclude, attributeIds);
+
+    /// <summary>Path inside the archive of an item shown here (items carry the archive's path, a separator, then the inner path).</summary>
+    public string InnerOf(string itemPath) => itemPath.Length > Archive.Length + 1 ? itemPath[(Archive.Length + 1)..].Replace(Path.DirectorySeparatorChar, '/') : "";
 
     /// <summary>For <see cref="TagStore.QueryGroups"/>: one group per value, and one per attribute with all its values.</summary>
     public IReadOnlyList<IReadOnlyCollection<long>> Groups() =>
@@ -43,16 +68,29 @@ public sealed class Location : IEquatable<Location>
             .Concat(AttributeIds.Select(a => (IReadOnlyCollection<long>)App.Tags.GetValues(a).Select(v => v.Id).ToList()))
             .ToList();
 
-    /// <summary>Key the view (icons/details, sort, grouping) is remembered under.</summary>
-    public string ViewKey => Folder is { } f ? "f:" + Trim(f).ToLowerInvariant() : $"t:{Serialize()}";
+    /// <summary>Key the view (icons/details, sort, grouping) is remembered under. All searches share one.</summary>
+    public string ViewKey => Kind switch
+    {
+        LocationKind.Folder => "f:" + Trim(Folder!).ToLowerInvariant(),
+        LocationKind.Search => "search",
+        LocationKind.Archive => "a:" + Archive.ToLowerInvariant(),
+        _ => $"t:{Serialize()}",
+    };
 
     /// <summary>
-    /// For the session file: a folder path, "trash:", or the WPF app's form "tags:&lt;all|any&gt;:&lt;values&gt;:&lt;excluded&gt;[:&lt;attributes&gt;]".
+    /// For the session file, in the WPF app's forms: a folder path, "start:", "trash:", "search:&lt;query&gt;",
+    /// "archive:&lt;path&gt;|&lt;inner&gt;" or "tags:&lt;all|any&gt;:&lt;values&gt;:&lt;excluded&gt;[:&lt;attributes&gt;]".
     /// </summary>
     public string Serialize()
     {
-        if (IsTrash) return "trash:";
-        if (Folder != null) return Folder;
+        switch (Kind)
+        {
+            case LocationKind.Folder: return Folder!;
+            case LocationKind.Trash: return "trash:";
+            case LocationKind.Start: return "start:";
+            case LocationKind.Search: return "search:" + Query;
+            case LocationKind.Archive: return $"archive:{Archive}|{Inner}";
+        }
         var s = $"tags:{(Match == TagMatch.Any ? "any" : "all")}:{string.Join(",", TagIds)}:{string.Join(",", Exclude)}";
         return AttributeIds.Length > 0 ? s + ":" + string.Join(",", AttributeIds) : s;
     }
@@ -61,27 +99,44 @@ public sealed class Location : IEquatable<Location>
     {
         if (string.IsNullOrWhiteSpace(s)) return null;
         if (s is "trash:" or "recyclebin:") return Trash;
+        if (s is "start:" or "home:") return Start;
+        if (s.StartsWith("search:")) return s.Length > 7 ? ForSearch(s[7..]) : null;
+        if (s.StartsWith("archive:"))
+        {
+            var bar = s.LastIndexOf('|');
+            return bar < 0 ? ForArchive(s[8..]) : ForArchive(s[8..bar], s[(bar + 1)..]);
+        }
         if (s.StartsWith("tags:"))
         {
             var parts = s.Split(':');
             long[] Ids(int i) => parts.Length > i && parts[i].Length > 0
                 ? parts[i].Split(',').Select(p => long.TryParse(p, out var v) ? v : -1).Where(v => v >= 0).ToArray()
                 : [];
-            var loc = new Location(null, Ids(2), parts.ElementAtOrDefault(1) == "any" ? TagMatch.Any : TagMatch.All, Ids(3), Ids(4));
+            var loc = new Location(Ids(2), parts.ElementAtOrDefault(1) == "any" ? TagMatch.Any : TagMatch.All, Ids(3), Ids(4));
             return loc.IsEmptyTagView ? null : loc;
         }
         return ForFolder(s);
     }
 
+    /// <summary>Whether a saved tab can be shown again: its folder or archive is there, its values still exist.</summary>
+    public bool StillExists => Kind switch
+    {
+        LocationKind.Folder => Directory.Exists(Folder),
+        LocationKind.Archive => File.Exists(Archive),
+        LocationKind.Tags => TagIds.Concat(Exclude).All(TagCatalog.Exists) && AttributeIds.All(TagCatalog.AttributeExists),
+        _ => true,
+    };
+
     private static string Trim(string p) => p.Length > 1 ? p.TrimEnd('/', OperatingSystem.IsWindows() ? '\\' : '/') : p;
 
     public bool Equals(Location? o) =>
-        o != null && IsTrash == o.IsTrash && Match == o.Match && TagIds.SequenceEqual(o.TagIds) && Exclude.SequenceEqual(o.Exclude)
-        && AttributeIds.SequenceEqual(o.AttributeIds)
-        && (Folder == null ? o.Folder == null : o.Folder != null && string.Equals(Trim(Folder), Trim(o.Folder), FileIdentity.PathComparison));
+        o != null && Kind == o.Kind && Match == o.Match && TagIds.SequenceEqual(o.TagIds) && Exclude.SequenceEqual(o.Exclude)
+        && AttributeIds.SequenceEqual(o.AttributeIds) && Query == o.Query && Inner == o.Inner
+        && string.Equals(Archive, o.Archive, FileIdentity.PathComparison)
+        && string.Equals(Trim(Folder ?? ""), Trim(o.Folder ?? ""), FileIdentity.PathComparison);
 
     public override bool Equals(object? obj) => Equals(obj as Location);
-    public override int GetHashCode() => HashCode.Combine(Folder == null ? 0 : FileIdentity.PathComparer.GetHashCode(Trim(Folder)), Match, TagIds.Length, AttributeIds.Length, IsTrash);
+    public override int GetHashCode() => HashCode.Combine(Folder == null ? 0 : FileIdentity.PathComparer.GetHashCode(Trim(Folder)), Match, TagIds.Length, AttributeIds.Length, Kind, Query, Inner);
     public static bool operator ==(Location? a, Location? b) => a?.Equals(b) ?? b is null;
     public static bool operator !=(Location? a, Location? b) => !(a == b);
 }

@@ -28,8 +28,10 @@ tagx - tag files and folders, and find them by tag (shares its database with Orb
   tagx attr delete <name>                     Delete an attribute and all its values
   tagx convert [--dry-run]                    Turn tags named "Key: Value" (like "Tags: Client: Acme") into values of Key
   tagx search <query> [--limit N] [--json]
-                                              Search the whole computer (Everything on Windows,
-                                              Spotlight on Mac: words, ext:, type: or a kMDItem query)
+                                              Search the whole computer. Windows: Everything's syntax.
+                                              Mac (Spotlight): words, -word, ext:pdf;docx, type:file|folder,
+                                              size:>10mb, dm:thisweek (or 2026-12, >2026-12-01), content:text,
+                                              tag:Work, squad:red;blue, or a kMDItem query
   tagx prune                                  Forget items whose files were deleted
   tagx colors                                 List color names
 
@@ -252,7 +254,9 @@ async Task<int> Search(Args a)
 {
     var q = string.Join(" ", a.Positional);
     if (q.Length == 0) throw new ArgumentException("Give a search query.");
-    var r = await FileSearch.SearchAsync(q, a.Limit);
+    // Only the Mac search knows tag terms; Everything's own syntax has none.
+    using var store = OperatingSystem.IsMacOS() ? new TagStore() : null;
+    var r = await FileSearch.SearchAsync(q, a.Limit, tags: store);
     if (a.Json) Print(new { Total = r.TotalCount, Items = r.Items.Select(i => new { Path = i.FullPath, Type = i.IsDirectory ? "folder" : "file", Size = i.IsDirectory ? (long?)null : i.Size, i.Modified }) });
     else
     {

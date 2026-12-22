@@ -46,6 +46,8 @@ public partial class PaneView : UserControl
         TabStrip.ContextRequested += OnTabContextRequested;
         NewTabButton.Click += (_, _) => { if (Window?.Vm is { } w) { w.ActivePane = _pane!; w.NewTab(); FocusList(); } };
         SplitButton.Click += (_, _) => Window?.Vm.ToggleSplit();
+        PreviewButton.Click += (_, _) => Window?.TogglePreview();
+        ToolTip.SetTip(PreviewButton, $"Show or hide the preview pane ({(Mac ? "Option" : "Alt")}+P)");
         // The tab row is the title bar: what isn't a tab or a button drags the window.
         TabRow.AddHandler(PointerPressedEvent, (_, e) => { if (!e.Handled) Window?.TitleBarPressed(e); }, RoutingStrategies.Bubble);
         TabRow.SizeChanged += (_, _) => FitTabStrip();
@@ -57,6 +59,20 @@ public partial class PaneView : UserControl
         PathBox.KeyDown += OnPathKeyDown;
         PathBox.LostFocus += (_, _) => _tab?.ResetPathText();
         ViewButton.Click += (_, _) => ShowViewMenu();
+
+        // Search box. Tunnel: before the text box takes the keys itself.
+        SearchBox.AddHandler(KeyDownEvent, OnSearchKeyDown, RoutingStrategies.Tunnel);
+        // A narrow pane keeps most of the bar for the path.
+        NavBar.SizeChanged += (_, _) => SearchBox.Width = Math.Clamp(NavBar.Bounds.Width * 0.24, 110, 220);
+        ClearSearch.Click += (_, _) => { if (_tab != null) _tab.SearchText = ""; FocusList(); };
+
+        // Home page
+        StartPage.NavigateRequested += (loc, background) =>
+        {
+            if (background) _pane?.AddTab(loc, select: false);
+            else { _tab?.Navigate(loc); FocusList(); }
+        };
+        StartPage.RevealRequested += ShowInFolder;
 
         // Details list
         Grid.SelectionChanged += (_, _) => SyncSelection();
@@ -107,10 +123,11 @@ public partial class PaneView : UserControl
     }
 
     /// <summary>Keeps the list (and error bar) clear of the sidebar: the first pane spans it, under its header.</summary>
-    public void SetInset(double left)
+    /// <remarks>The last pane does the same for the preview at the right.</remarks>
+    public void SetInset(double left, double right)
     {
-        ListHost.Margin = new Thickness(left, 0, 0, 0);
-        ErrorBar.Margin = new Thickness(left, 0, 0, 0);
+        ListHost.Margin = new Thickness(left, 0, right, 0);
+        ErrorBar.Margin = new Thickness(left, 0, right, 0);
     }
 
     /// <summary>The tabs scroll within what's left after the icon, the + button and the drag gap.</summary>
@@ -163,6 +180,7 @@ public partial class PaneView : UserControl
         ShowItems();
         UpdateTagColumns();
         UpdateColumns();
+        Window?.PreviewSelection(this);
         if (tab != null) Dispatcher.UIThread.Post(() => TabStrip.ContainerFromItem(tab)?.BringIntoView());
     }
 
@@ -178,6 +196,15 @@ public partial class PaneView : UserControl
             case nameof(TabViewModel.IconSize):
                 ApplyViewMode();
                 ShowItems();
+                break;
+            case nameof(TabViewModel.Current):
+                Window?.PreviewSelection(this);
+                break;
+            case nameof(TabViewModel.IsStartPage):
+                ApplyViewMode();
+                break;
+            case nameof(TabViewModel.IsLoading):
+                ShowEmptyText();
                 break;
             case nameof(TabViewModel.IsTagView):
             case nameof(TabViewModel.ShowLocation):
@@ -198,8 +225,11 @@ public partial class PaneView : UserControl
         var size = _tab?.IconSize ?? 0;
         var hadFocus = Grid.IsKeyboardFocusWithin || IconList.IsKeyboardFocusWithin;
         var sel = _tab?.Selection ?? [];
-        Grid.IsVisible = size == 0;
-        IconList.IsVisible = size > 0;
+        var start = _tab?.IsStartPage == true;
+        Grid.IsVisible = size == 0 && !start;
+        IconList.IsVisible = size > 0 && !start;
+        StartPage.IsVisible = start;
+        ViewButton.IsEnabled = !start;
         if (size > 0)
         {
             IconList.Resources["TileSize"] = (double)size;
@@ -214,9 +244,7 @@ public partial class PaneView : UserControl
     private void ShowItems()
     {
         var items = _tab?.Items;
-        EmptyText.IsVisible = items is { Count: 0 } && _tab?.Error == null && _tab is { IsTrash: true } or { IsTagView: true };
-        EmptyText.Text = _tab?.IsTrash == true ? $"The {App.Shell.TrashName} is empty."
-            : "Nothing has this yet.\nRight-click files or folders and choose Attributes to set them.";
+        ShowEmptyText();
         var grouped = _tab is { GroupBy: not GroupBy.None };
         if (IsIconView)
         {
@@ -247,6 +275,21 @@ public partial class PaneView : UserControl
                 Grid.ItemsSource = view;
             }
         }
+    }
+
+    private void ShowEmptyText()
+    {
+        var text = _tab switch
+        {
+            null or { Error: not null } or { IsLoading: true } or { IsStartPage: true } or { Items.Count: > 0 } => null,
+            { SearchText: var t } when t.Trim().Length > 0 => $"Nothing found for \"{t.Trim()}\".",
+            { Current.IsSearch: true } => $"Nothing found for \"{_tab.Current.Query}\".",
+            { IsTrash: true } => $"The {App.Shell.TrashName} is empty.",
+            { IsTagView: true } => "Nothing has this yet.\nRight-click files or folders and choose Attributes to set them.",
+            _ => null,
+        };
+        EmptyText.Text = text;
+        EmptyText.IsVisible = text != null;
     }
 
     private void OnIconContainerPrepared(object? sender, ContainerPreparedEventArgs e)
@@ -388,6 +431,7 @@ public partial class PaneView : UserControl
     private void SyncSelection()
     {
         if (_tab != null) _tab.Selection = SelectedItems();
+        Window?.PreviewSelection(this);
     }
 
     private void Reselect(IReadOnlyList<ItemViewModel> rows)
@@ -424,8 +468,45 @@ public partial class PaneView : UserControl
 
     public void FocusList()
     {
-        if (IsIconView) IconList.Focus();
+        if (_tab?.IsStartPage == true) StartPage.Focus();
+        else if (IsIconView) IconList.Focus();
         else Grid.Focus();
+    }
+
+    /// <summary>Focuses the list with something selected, so the arrow keys work at once.</summary>
+    private void FocusFirstItem()
+    {
+        if (_tab is { IsStartPage: false, Items: { Count: > 0 } items } && SelectedList.Count == 0)
+        {
+            var first = IsIconView ? IconList.ItemsSource?.OfType<ItemViewModel>().FirstOrDefault() : items[0];
+            if (first != null) SelectPath(first.FullPath);
+        }
+        FocusList();
+    }
+
+    public void FocusSearch()
+    {
+        SearchBox.Focus();
+        SearchBox.SelectAll();
+    }
+
+    /// <summary>Esc clears the search (and, when empty, goes back to the list); Down and Enter go to the results.</summary>
+    private async void OnSearchKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (_tab is not { } tab) return;
+        switch (e.Key)
+        {
+            case Key.Escape:
+                e.Handled = true;
+                tab.SearchText = "";
+                FocusList();
+                break;
+            case Key.Enter or Key.Down:
+                e.Handled = true;
+                await tab.SearchNow();
+                if (_tab == tab && SearchBox.IsKeyboardFocusWithin) FocusFirstItem();
+                break;
+        }
     }
 
     // ---------- keyboard, mouse ----------
@@ -469,6 +550,7 @@ public partial class PaneView : UserControl
 
     private void OnListReleased(object? sender, PointerReleasedEventArgs e)
     {
+        _buttonDown = false;
         if (_selectOnRelease && _pressedItem is { } item && SelectedList.Contains(item))
         {
             SelectedList.Clear();
@@ -492,21 +574,40 @@ public partial class PaneView : UserControl
         if (Math.Abs(moved.X) < 5 && Math.Abs(moved.Y) < 5) return;
         EndItemPress();
         var selected = SelectedItems();
-        try { await DragItems(press, selected.Contains(item) ? selected : [item]); }
+        var items = selected.Contains(item) ? selected : [item];
+        try
+        {
+            if (_tab is { IsArchive: true } tab) await DragOutOfArchive(press, tab, items);
+            else await DragItems(press, items.Select(i => (i.FullPath, i.IsDirectory)), DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link);
+        }
         catch (Exception ex) { if (_tab != null) _tab.Error = ex.Message; }
     }
 
-    private async Task DragItems(PointerPressedEventArgs press, IReadOnlyList<ItemViewModel> items)
+    /// <summary>True while files from inside an archive are dragged: they're throwaway copies, so the sidebar's values don't take them.</summary>
+    public static bool DraggingFromArchive { get; private set; }
+    private bool _buttonDown;
+
+    private async Task DragOutOfArchive(PointerPressedEventArgs press, TabViewModel tab, IReadOnlyList<ItemViewModel> items)
+    {
+        _buttonDown = true;
+        var paths = await tab.ExtractToTemp(items);
+        if (paths.Count == 0 || !_buttonDown) return; // let go while it was extracting
+        DraggingFromArchive = true;
+        try { await DragItems(press, paths.Select(p => (p, Directory.Exists(p))), DragDropEffects.Copy); }
+        finally { DraggingFromArchive = false; }
+    }
+
+    private async Task DragItems(PointerPressedEventArgs press, IEnumerable<(string Path, bool IsDirectory)> items, DragDropEffects effects)
     {
         if (TopLevel.GetTopLevel(this)?.StorageProvider is not { } storage) return;
         var data = new DataTransfer();
         foreach (var i in items)
         {
-            IStorageItem? file = i.IsDirectory ? await storage.TryGetFolderFromPathAsync(i.FullPath) : await storage.TryGetFileFromPathAsync(i.FullPath);
+            IStorageItem? file = i.IsDirectory ? await storage.TryGetFolderFromPathAsync(i.Path) : await storage.TryGetFileFromPathAsync(i.Path);
             if (file != null) data.Add(DataTransferItem.CreateFile(file));
         }
         if (data.Items.Count == 0) return;
-        await DragDrop.DoDragDropAsync(press, data, DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link);
+        await DragDrop.DoDragDropAsync(press, data, effects);
     }
 
     private void OnDoubleTapped(object? sender, TappedEventArgs e)
@@ -526,13 +627,36 @@ public partial class PaneView : UserControl
             if (e.Key == Key.Back && cmd && e.KeyModifiers.HasFlag(KeyModifiers.Alt) || e.Key == Key.Delete) { DeleteSelectionForever(); e.Handled = true; return; }
             if (e.Key == Key.Back && cmd || e.Key == Key.R && e.KeyModifiers == KeyModifiers.Control && OperatingSystem.IsWindows()) { PutBackSelection(); e.Handled = true; return; }
         }
+        if (_tab.IsArchive && (e.Key == Key.Delete || e.Key == Key.D && cmd || e.Key == Key.Back && cmd)) { e.Handled = true; return; } // archives aren't changed
+        if (e.Key == Key.F2 && sel.Count == 1 && _tab.AllowsFileActions) { AskRename(sel[0]); e.Handled = true; return; }
+        if (e.Key == Key.C && (Mac ? cmd && e.KeyModifiers.HasFlag(KeyModifiers.Alt) : cmd && e.KeyModifiers.HasFlag(KeyModifiers.Shift)) && sel.Count > 0)
+        {
+            _ = CopyText(string.Join(Environment.NewLine, sel.Select(i => i.FullPath)));
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.D && cmd && !_tab.IsTrash) { DuplicateSelection(); e.Handled = true; return; }
         if (e.Key == Key.Enter && sel.Count == 1) { _tab.Open(sel[0]); e.Handled = true; }
-        else if (e.Key == Key.Space && sel.Count > 0 && App.Shell.SupportsQuickLook) { App.Shell.QuickLook(sel.Select(s => s.FullPath).ToList()); e.Handled = true; }
+        else if (e.Key == Key.Space && sel.Count > 0 && App.Shell.SupportsQuickLook) { QuickLookSelection(); e.Handled = true; }
         else if ((e.Key == Key.Back && CommandKey(e.KeyModifiers) || e.Key == Key.Delete) && sel.Count > 0) { _tab.MoveToTrash(sel); e.Handled = true; }
         else if (e.Key == Key.Up && CommandKey(e.KeyModifiers)) { _tab.GoUp(); e.Handled = true; }
         else if (e.Key == Key.Down && CommandKey(e.KeyModifiers) && sel.Count == 1) { _tab.Open(sel[0]); e.Handled = true; }
         else if (e.Key == Key.Back && e.KeyModifiers == KeyModifiers.None) { _tab.GoBack(); e.Handled = true; }
+    }
+
+    private void OpenItems(IReadOnlyList<ItemViewModel> items)
+    {
+        // Several folders can't all open here: they get tabs.
+        if (items.Count > 1 && items.Any(i => i.IsDirectory)) OpenInNewTabs(items.Where(i => i.IsDirectory));
+        foreach (var i in items.Where(i => items.Count == 1 || i.IsFile).ToList()) _tab?.Open(i);
+    }
+
+    private async void QuickLookSelection()
+    {
+        var sel = SelectedItems();
+        if (_tab is not { } tab || sel.Count == 0) return;
+        var paths = tab.IsArchive ? await tab.ExtractToTemp(sel, "Opening…") : sel.Select(s => s.FullPath).ToList();
+        if (paths.Count > 0) App.Shell.QuickLook(paths);
     }
 
     private void OnWheel(object? sender, PointerWheelEventArgs e)
@@ -556,7 +680,7 @@ public partial class PaneView : UserControl
 
     private void ShowViewMenu()
     {
-        if (_tab is not { } tab) return;
+        if (_tab is not { IsStartPage: false } tab) return;
         var menu = new ContextMenu();
         var cmd = OperatingSystem.IsMacOS() ? "⌘" : "Ctrl+";
         menu.Items.Add(Check("as Details", tab.IconSize == 0, () => tab.SetIconSize(0), cmd + "2"));
@@ -572,11 +696,21 @@ public partial class PaneView : UserControl
         ToolTip.SetTip(oneCol, "Off: each attribute gets its own column in the details view.");
         menu.Items.Add(oneCol);
         menu.Items.Add(new Separator());
+        if (CanCalculateSizes) menu.Items.Add(SizesItem(tab));
         var all = Item("Use this view for all folders", () => tab.UseViewEverywhere());
         ToolTip.SetTip(all, "Every folder without its own view gets this view, sort and grouping. Folder-specific views are forgotten.");
         menu.Items.Add(all);
         menu.Placement = PlacementMode.BottomEdgeAlignedRight;
         menu.Open(ViewButton);
+    }
+
+    private bool CanCalculateSizes => _tab is { IsTrash: false, IsArchive: false, IsStartPage: false } t && t.Items.Any(i => i.IsDirectory);
+
+    private static MenuItem SizesItem(TabViewModel tab)
+    {
+        var m = Item("Calculate folder sizes", () => _ = tab.CalculateFolderSizes());
+        ToolTip.SetTip(m, "Adds up what's in each folder here and shows it in the Size column. Big folders take a while.");
+        return m;
     }
 
     private static IEnumerable<SortColumn> Columns(TabViewModel tab) =>
@@ -761,12 +895,12 @@ public partial class PaneView : UserControl
         {
             // Right-click on an unselected item selects just that item, as Finder and Explorer do.
             if (!SelectedList.Contains(item)) { SelectedList.Clear(); SelectedList.Add(item); }
-            menu = _tab.IsTrash ? BuildTrashItemMenu(SelectedItems()) : BuildItemMenu(SelectedItems());
+            menu = _tab.IsTrash ? BuildTrashItemMenu(SelectedItems()) : _tab.IsArchive ? BuildArchiveItemMenu(SelectedItems()) : BuildItemMenu(SelectedItems());
         }
         else
         {
             SelectedList.Clear();
-            menu = _tab.IsTrash ? BuildTrashBackgroundMenu() : BuildBackgroundMenu();
+            menu = _tab.IsTrash ? BuildTrashBackgroundMenu() : _tab.IsArchive ? BuildArchiveBackgroundMenu() : BuildBackgroundMenu();
         }
         menu.Placement = PlacementMode.Pointer;
         menu.Open(IsIconView ? IconList : Grid);
@@ -783,18 +917,14 @@ public partial class PaneView : UserControl
         var menu = new ContextMenu();
         var list = menu.Items;
 
-        list.Add(Item("Open", () => { foreach (var i in items) tab.Open(i); }));
-        if (items.Any(i => i.IsDirectory) && Window?.Vm is { } w)
+        list.Add(Item("Open", () => OpenItems(items)));
+        if (items.Count == 1 && IsArchiveFile(first)) list.Add(Item("Open as folder", () => tab.Navigate(Location.ForArchive(first.FullPath))));
+        if (items.Any(i => TabLocation(tab, i) != null))
         {
-            list.Add(Item("Open in new tab", () => { foreach (var i in items.Where(i => i.IsDirectory)) w.NewTab(Location.ForFolder(i.FullPath), _pane); }));
-            list.Add(Item("Open in other pane", () =>
-            {
-                if (!w.IsSplit) w.ToggleSplit(); // opens the second pane at the current folder
-                var other = w.OtherPane(_pane!)!;
-                foreach (var i in items.Where(i => i.IsDirectory)) other.AddTab(Location.ForFolder(i.FullPath));
-                w.ActivePane = other;
-            }));
+            list.Add(Item("Open in new tab", () => OpenInNewTabs(items)));
+            list.Add(Item("Open in other pane", () => OpenInOtherPane(items)));
         }
+        if (items.Count == 1 && tab.ShowLocation) list.Add(Item("Open file location", () => ShowInFolder(first.FullPath)));
 
         if (items.Count == 1 && first.IsFile)
         {
@@ -810,18 +940,22 @@ public partial class PaneView : UserControl
         list.Add(AttributesMenu(owner, tab, items));
         list.Add(new Separator());
 
-        list.Add(Item("Rename…", async () =>
+        if (items.Any(IsArchiveFile))
         {
-            if (await PromptWindow.Ask(owner, "Rename", $"New name for \"{first.Name}\"", first.Name, "Rename", selectStem: first.IsFile) is { } name)
-                tab.Rename(first, name);
-        }, enabled: items.Count == 1));
-        list.Add(Item(items.Count == 1 ? "Copy path" : "Copy paths", async () =>
-        {
-            if (owner.Clipboard is { } cb) await cb.SetTextAsync(string.Join(Environment.NewLine, paths));
-        }));
+            list.Add(Item("Extract here", () => ExtractHere(), gesture: ShiftCmd + "E"));
+            list.Add(Item(items.Count == 1 ? $"Extract to \"{Archives.StemOf(first.Name)}/\"" : "Extract each to its own folder", () => ExtractHere(newFolder: true)));
+        }
+        var compress = new MenuItem { Header = "Compress" };
+        compress.Items.Add(Item("To ZIP", () => CompressSelection("zip")));
+        compress.Items.Add(Item("To 7z", () => CompressSelection("7z")));
+        list.Add(compress);
+        list.Add(new Separator());
+
+        list.Add(Item("Rename…", () => AskRename(first), enabled: items.Count == 1, gesture: "F2"));
+        list.Add(Item(items.Count == 1 ? "Copy path" : "Copy paths", () => _ = CopyText(string.Join(Environment.NewLine, paths)), gesture: Mac ? "⌥⌘C" : "Ctrl+Shift+C"));
         list.Add(Item("Duplicate", () => DuplicateSelection(), gesture: CmdLabel + "D"));
         list.Add(Item($"Show in {shell.FileManagerName}", () => shell.Reveal(first.FullPath)));
-        if (shell.SupportsQuickLook) list.Add(Item("Quick Look", () => shell.QuickLook(paths)));
+        if (shell.SupportsQuickLook) list.Add(Item("Quick Look", QuickLookSelection));
         list.Add(Item("Open in Terminal", () => shell.OpenTerminal(first.IsDirectory ? first.FullPath : Path.GetDirectoryName(first.FullPath)!)));
         list.Add(new Separator());
         list.Add(Item($"Move to {shell.TrashName}", () => tab.MoveToTrash(items)));
@@ -977,17 +1111,8 @@ public partial class PaneView : UserControl
         var folder = tab.Current.Folder;
         var menu = new ContextMenu();
         var list = menu.Items;
-        list.Add(Item("New folder", async () =>
-        {
-            if (await PromptWindow.Ask(owner, "New folder", "Folder name", tab.FreeName("untitled folder"), "Create") is { } name)
-                SelectAfterLoad(tab.NewFolder(name));
-        }, enabled: folder != null));
-        list.Add(Item("New file…", async () =>
-        {
-            // Any name and extension: "notes.md", "script.py", "Makefile".
-            if (await PromptWindow.Ask(owner, "New file", "File name, with any extension", tab.FreeName("untitled", ".txt"), "Create", selectStem: true) is { } name)
-                SelectAfterLoad(tab.NewFile(name));
-        }, enabled: folder != null));
+        list.Add(Item("New folder", AskNewFolder, enabled: folder != null, gesture: ShiftCmd + "N"));
+        list.Add(Item("New file…", AskNewFile, enabled: folder != null));
         list.Add(new Separator());
         list.Add(SortMenu(tab));
         list.Add(GroupMenu(tab));
@@ -999,6 +1124,7 @@ public partial class PaneView : UserControl
             list.Add(Item("Copy path", async () => { if (owner.Clipboard is { } cb) await cb.SetTextAsync(folder); }));
             list.Add(new Separator());
         }
+        if (CanCalculateSizes) list.Add(SizesItem(tab));
         list.Add(Item("Refresh", tab.Refresh));
         return menu;
     }

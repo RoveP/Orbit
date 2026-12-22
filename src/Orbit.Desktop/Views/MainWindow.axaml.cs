@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using Orbit.Core;
 using Orbit.Desktop.Services;
 using Orbit.Desktop.ViewModels;
 
@@ -41,11 +42,14 @@ public partial class MainWindow : Window
         DragDrop.AddDragLeaveHandler(Sidebar, (_, _) => SetDropTarget(null));
         DragDrop.AddDropHandler(Sidebar, OnSidebarDrop);
 
+        Palette.Closed += () => ActivePaneView?.FocusList();
+
         vm.Panes.CollectionChanged += OnPanesChanged;
         vm.PropertyChanged += OnVmChanged;
         vm.CloseRequested += Close;
         vm.TearOffRequested += tab => App.OpenTornOffWindow(this, tab, _lastDragPoint);
         LayoutPanes();
+        InitPreview();
 
         PositionChanged += (_, _) => RememberNormalBounds();
         Resized += (_, _) => RememberNormalBounds();
@@ -71,6 +75,7 @@ public partial class MainWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         Vm.Panes.CollectionChanged -= OnPanesChanged;
+        ClosePreview();
         Vm.Dispose();
         base.OnClosed(e);
     }
@@ -84,6 +89,7 @@ public partial class MainWindow : Window
 
     private void OnVmChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(WindowViewModel.ActivePane) && ActivePaneView is { } active) PreviewSelection(active);
         if (e.PropertyName == nameof(WindowViewModel.ActivePane) && Vm.ActivePane is { } p && _views.TryGetValue(p, out var v)
             && !v.IsKeyboardFocusWithin)
             v.FocusList();
@@ -119,10 +125,13 @@ public partial class MainWindow : Window
             var first = i == 0;
             Grid.SetColumn(view, first ? 0 : col);
             Grid.SetColumnSpan(view, first ? col + 1 : 1);
-            view.SetInset(first ? SidebarWidth : 0);
             view.SetTitleBar(first: first, last: i == Vm.Panes.Count - 1);
             PanesHost.Children.Add(view);
         }
+        // Space under the preview: the last pane covers it too.
+        PanesHost.ColumnDefinitions.Add(new ColumnDefinition(0, GridUnitType.Pixel));
+        if (_views.GetValueOrDefault(Vm.Panes[^1]) is { } last) Grid.SetColumnSpan(last, Grid.GetColumnSpan(last) + 1);
+        LayoutPreview();
     }
 
     /// <summary>Title bar: empty space in a tab row drags the window; a double-click zooms it (maximizes on Windows).</summary>
@@ -167,6 +176,7 @@ public partial class MainWindow : Window
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
+        if (Palette.IsOpen) return; // its own keys; the rest is typing
         var cmd = CommandKey(e.KeyModifiers);
         var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         var pane = ActivePaneView;
@@ -177,6 +187,11 @@ public partial class MainWindow : Window
             case Key.T when cmd && shift: Vm.ReopenClosedTab(); break;
             case Key.T when cmd: Vm.NewTab(); break;
             case Key.W when cmd && !shift: if (tab != null) Vm.CloseTab(tab); break;
+            case Key.N when cmd && shift: pane?.AskNewFolder(); break;
+            case Key.P when e.KeyModifiers == KeyModifiers.Alt: TogglePreview(); break;
+            case Key.P when cmd && shift: ShowPalette(); break;
+            case Key.F when cmd && !shift: pane?.FocusSearch(); break;
+            case Key.E when cmd && shift: pane?.ExtractHere(); break;
             case Key.N when cmd && !shift: App.OpenNewWindow(this); break;
             case Key.F6: Vm.SwitchPane(); break;
             case Key.D1 when cmd: tab?.SetIconSize(tab.IconSize > 0 ? tab.IconSize : App.Settings.LastIconSize); break;
@@ -204,6 +219,45 @@ public partial class MainWindow : Window
         var p = Vm.ActivePane;
         if (p.SelectedTab is not { } t || p.Tabs.Count < 2) return;
         p.SelectedTab = p.Tabs[(p.Tabs.IndexOf(t) + step + p.Tabs.Count) % p.Tabs.Count];
+    }
+
+    // ---------- command palette ----------
+
+    public void ShowPalette() => Palette.Open(PaletteCommands().ToList());
+
+    private IEnumerable<PaletteCommand> PaletteCommands()
+    {
+        if (ActivePaneView is not { } pane || Vm.ActiveTab is not { } tab) yield break;
+        const string W = "Window", T = "Attribute", G = "Go to";
+        var cmd = OperatingSystem.IsMacOS() ? "⌘" : "Ctrl+";
+        var shiftCmd = OperatingSystem.IsMacOS() ? "⇧⌘" : "Ctrl+Shift+";
+        var sel = pane.SelectedItems();
+        var taggable = sel.Count > 0 && tab.AllowsFileActions;
+
+        foreach (var c in pane.PaletteCommands()) yield return c;
+
+        yield return new("New tab", "PlusIcon", () => Vm.NewTab(), cmd + "T", W);
+        yield return new("Close tab", "CloseIcon", () => Vm.CloseTab(tab), cmd + "W", W);
+        yield return new("Reopen closed tab", "RefreshIcon", Vm.ReopenClosedTab, shiftCmd + "T", W, Vm.CanReopenTab);
+        yield return new("New window", "WindowIcon", () => App.OpenNewWindow(this), cmd + "N", W);
+        yield return new(Vm.IsSplit ? "One pane" : "Two panes", "SplitIcon", Vm.ToggleSplit, cmd + "\\", W);
+        yield return new("Switch pane", "SplitIcon", Vm.SwitchPane, "F6", W, Vm.IsSplit);
+        yield return new(App.Settings.ShowPreview ? "Hide preview pane" : "Show preview pane", "PreviewIcon", TogglePreview, OperatingSystem.IsMacOS() ? "⌥P" : "Alt+P", W);
+
+        foreach (var t in TagCatalog.Ordered)
+        {
+            yield return new("Show: " + t.FullName, "AttributeIcon", () => Vm.ActiveTab?.Navigate(new ViewModels.Location([t.Id], TagMatch.All)), null, T);
+            if (!taggable) continue;
+            yield return new("Add value: " + t.FullName, "PlusIcon", () => tab.AddTag(sel, t.Id), null, T);
+            yield return new("Remove value: " + t.FullName, "MinusIcon", () => tab.RemoveTag(sel, t.Id), null, T);
+        }
+        foreach (var a in TagCatalog.Attributes)
+            yield return new("Show attribute: " + a.Name, "AttributeIcon", () => Vm.ActiveTab?.Navigate(new ViewModels.Location([], TagMatch.All, attributeIds: [a.Id])), null, T);
+        yield return new("New attribute…", "PlusIcon", () => _ = TagDialog.CreateAttribute(this), null, T);
+        yield return new("Turn \"Key: Value\" values into attributes…", "AttributeIcon", ConvertColonTags, null, T, App.Tags.ColonTags().Count > 0);
+
+        foreach (var p in Vm.Places.Concat(Vm.Volumes))
+            yield return new(p.Kind is "start" or "trash" ? p.Name : "Go to " + p.Name, p.IconKey, () => Vm.NavigatePlace(p), null, G);
     }
 
     // ---------- sidebar: places ----------

@@ -1,0 +1,35 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="using:Orbit.Desktop.Views"
+             x:Class="Orbit.Desktop.Views.CommandPalette">
+  <!-- Covers the window; a click beside the card closes it. -->
+  <Border Name="Backdrop" Background="#22000000">
+    <Border Name="Card" Width="560" MaxHeight="440" Margin="20,60,20,20" HorizontalAlignment="Center" VerticalAlignment="Top"
+            Background="{DynamicResource OrbitChromeBrush}" BorderBrush="{DynamicResource OrbitDividerBrush}" BorderThickness="1" CornerRadius="10"
+            BoxShadow="0 12 40 0 #55000000">
+      <Grid RowDefinitions="Auto,*">
+        <TextBox Name="Query" Margin="10,10,10,8" Padding="10,7" FontSize="15" PlaceholderText="Find a command, view, value or folder" />
+        <ListBox Name="Results" Grid.Row="1" Background="Transparent" Margin="6,0,6,8" SelectionMode="AlwaysSelected" Focusable="False">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="v:PaletteCommand">
+              <Grid ColumnDefinitions="28,*,Auto,Auto">
+                <Path Classes="icon" Data="{Binding Icon}" Opacity="0.75" HorizontalAlignment="Left" />
+                <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="2" Text="{Binding Group}" Opacity="0.5" FontSize="12" Margin="12,0,0,0" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="3" Text="{Binding Keys}" Opacity="0.7" FontSize="12" Margin="14,0,0,0" MinWidth="34" TextAlignment="Right" VerticalAlignment="Center" />
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+          <ListBox.Styles>
+            <Style Selector="ListBoxItem">
+              <Setter Property="Padding" Value="10,6" />
+              <Setter Property="CornerRadius" Value="6" />
+              <Setter Property="Focusable" Value="False" />
+            </Style>
+          </ListBox.Styles>
+        </ListBox>
+        <TextBlock Name="Empty" Grid.Row="1" Text="No matches" Opacity="0.55" HorizontalAlignment="Center" Margin="0,10,0,18" IsVisible="False" />
+      </Grid>
+    </Border>
+  </Border>
+</UserControl>

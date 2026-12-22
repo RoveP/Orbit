@@ -33,6 +33,17 @@ internal static class NativeUnix
         return true;
     }
 
+    /// <summary>macOS: a cloud file whose content isn't on this Mac (reading it would download it).</summary>
+    public static unsafe bool IsDataless(string path)
+    {
+        if (!OperatingSystem.IsMacOS()) return false;
+        const int flagsOffset = 116; // st_flags, after st_blksize
+        const uint SF_DATALESS = 0x40000000;
+        var buf = stackalloc byte[StatBufferSize];
+        var rc = RuntimeInformation.ProcessArchitecture == Architecture.X64 ? Mac.stat_x64(path, buf) : Mac.stat(path, buf);
+        return rc == 0 && (*(uint*)(buf + flagsOffset) & SF_DATALESS) != 0;
+    }
+
     /// <summary>
     /// macOS only: the current path of the file with this inode on the mounted volume with this device number,
     /// or null if the volume is not mounted or the file no longer exists.

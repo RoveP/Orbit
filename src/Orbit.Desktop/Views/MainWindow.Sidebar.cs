@@ -239,7 +239,7 @@ public partial class MainWindow
     /// <summary>The value files would be given if dropped here. Attribute rows take no files, as in the WPF app.</summary>
     private (TagViewModel? Tag, Control? Container) FileDropTarget(DragEventArgs e)
     {
-        if (!e.DataTransfer.Contains(DataFormat.File) || !TagsList.IsEffectivelyVisible) return (null, null);
+        if (PaneView.DraggingFromArchive || !e.DataTransfer.Contains(DataFormat.File) || !TagsList.IsEffectivelyVisible) return (null, null);
         var (row, container) = RowAtY(e.GetPosition(TagsList).Y);
         return row is TagViewModel t ? (t, container) : (null, null);
     }
@@ -331,8 +331,8 @@ public partial class MainWindow
     private ContextMenu TagRowMenu(TagViewModel t)
     {
         var m = new ContextMenu();
-        m.Items.Add(Item("Open in new tab", () => Vm.NewTab(new ViewModels.Location(null, [t.Id], TagMatch.All))));
-        m.Items.Add(Item("Open in new window", () => App.OpenWindow(new WindowViewModel(start: new ViewModels.Location(null, [t.Id], TagMatch.All)))));
+        m.Items.Add(Item("Open in new tab", () => Vm.NewTab(new ViewModels.Location([t.Id], TagMatch.All))));
+        m.Items.Add(Item("Open in new window", () => App.OpenWindow(new WindowViewModel(start: new ViewModels.Location([t.Id], TagMatch.All)))));
         m.Items.Add(Item("Hide items with this value", () => Vm.ExcludeTag(t), tip: OperatingSystem.IsMacOS() ? "Option+click" : "Alt+click"));
         m.Items.Add(new Separator());
         m.Items.Add(Item("Edit name and color…", async () => await TagDialog.EditValue(this, t.Tag)));

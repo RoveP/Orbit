@@ -75,7 +75,7 @@ public static class Grouping
 
     private static (int, string) BySize(ItemViewModel i)
     {
-        if (i.IsDirectory) return (0, "Folders");
+        if (i.IsDirectory && i.Size < 0) return (0, "Folders");
         return i.Size switch
         {
             < 0 => (9, "Unknown"),

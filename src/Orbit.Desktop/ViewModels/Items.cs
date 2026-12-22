@@ -67,15 +67,12 @@ public sealed record TagChip(long Id, string Name, string Icon, IBrush Brush, st
 
 public static class TagLook
 {
-    private static readonly Dictionary<string, IBrush> Brushes = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly IBrush NeutralTint = new SolidColorBrush(Avalonia.Media.Color.FromRgb(0xA0, 0xA0, 0xA8));
+    // Lists are read in the background, so brushes are made there too: immutable ones can be used from any thread.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, IBrush> Brushes = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly IBrush NeutralTint = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Avalonia.Media.Color.FromRgb(0xA0, 0xA0, 0xA8));
 
-    public static IBrush Brush(string hex)
-    {
-        if (Brushes.TryGetValue(hex, out var b)) return b;
-        b = Avalonia.Media.Color.TryParse(hex, out var c) ? new SolidColorBrush(c) : new SolidColorBrush(Colors.Gray);
-        return Brushes[hex] = b;
-    }
+    public static IBrush Brush(string hex) => Brushes.GetOrAdd(hex, h =>
+        new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Avalonia.Media.Color.TryParse(h, out var c) ? c : Colors.Gray));
 
     public static IBrush Tint(IBrush b)
     {
@@ -88,7 +85,10 @@ public static class TagLook
 }
 
 /// <summary>A sidebar place: a well-known folder or a volume.</summary>
-public sealed record PlaceViewModel(string Name, string Path, string Kind);
+public sealed record PlaceViewModel(string Name, string Path, string Kind)
+{
+    public string IconKey => Converters.PlaceIconKey(Kind);
+}
 
 /// <summary>A row in the file list (and a tile in the icon view).</summary>
 public sealed partial class ItemViewModel(FileEntry entry, IReadOnlyList<TagChip> tags, bool showFolder) : ObservableObject
@@ -100,8 +100,12 @@ public sealed partial class ItemViewModel(FileEntry entry, IReadOnlyList<TagChip
     public bool IsFile => !Entry.IsDirectory;
     public DateTime Modified => Trashed?.Deleted ?? Entry.Modified;
     public string ModifiedText => Modified == DateTime.MinValue ? "" : Modified.ToString("g");
-    public long Size => Entry.IsDirectory ? -1 : Entry.Size;
-    public string SizeText => Entry.IsDirectory ? "" : FormatSize(Entry.Size);
+    public long Size => Entry.IsDirectory ? FolderSize ?? -1 : Entry.Size;
+    public string SizeText => Size < 0 ? "" : FormatSize(Size);
+    /// <summary>A folder's size, once "Calculate folder sizes" has added it up.</summary>
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Size), nameof(SizeText))] private long? _folderSize;
+    /// <summary>Inside an archive: <see cref="FullPath"/> is the archive's path plus the path in it, not a real file.</summary>
+    public bool IsInArchive { get; init; }
     public string Kind => Entry.IsDirectory ? "Folder" : Path.GetExtension(Entry.Name).TrimStart('.').ToUpperInvariant() is { Length: > 0 } e ? e + " file" : "File";
     /// <summary>The folder the item is in. Shown as a column in tag views, which mix folders.</summary>
     public string Location => Trashed != null ? (Trashed.OriginalPath is { } o ? Path.GetDirectoryName(o) ?? "" : "Unknown") : Path.GetDirectoryName(Entry.FullPath) ?? "";
@@ -132,7 +136,7 @@ public sealed partial class ItemViewModel(FileEntry entry, IReadOnlyList<TagChip
     {
         if (_iconRequested || !Thumbnails.HasSystemIcons) return;
         _iconRequested = true;
-        var bmp = await Thumbnails.IconAsync(Entry, 32);
+        var bmp = await Thumbnails.IconAsync(Entry, 32, exists: !IsInArchive);
         if (bmp != null) Icon = bmp;
     }
 
@@ -141,7 +145,7 @@ public sealed partial class ItemViewModel(FileEntry entry, IReadOnlyList<TagChip
         var px = Math.Min(512, tileSize * 2); // sharp on Retina screens
         if (px <= _thumbPx) return;
         _thumbPx = px;
-        var bmp = await Thumbnails.ThumbnailAsync(Entry, px);
+        var bmp = IsInArchive ? await Thumbnails.IconAsync(Entry, px, exists: false) : await Thumbnails.ThumbnailAsync(Entry, px);
         if (bmp != null && px == _thumbPx) Thumbnail = bmp;
     }
 

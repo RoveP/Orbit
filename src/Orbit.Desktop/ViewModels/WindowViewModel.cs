@@ -45,14 +45,16 @@ public sealed partial class WindowViewModel : ObservableObject, IDisposable
     /// <summary>Open a new window holding this tab.</summary>
     public event Action<TabViewModel>? TearOffRequested;
 
-    /// <summary>A new window. With no session, one pane with one tab at <paramref name="start"/> (Home if null).</summary>
+    /// <summary>A new window. With no session, one pane with one tab at <paramref name="start"/> (the Home page if null).</summary>
     public WindowViewModel(WindowSession? session = null, Location? start = null, TabViewModel? tab = null)
     {
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        Places.Add(new PlaceViewModel("Home", home, "home"));
+        Places.Add(new PlaceViewModel("Home", "", "start"));
+        Places.Add(new PlaceViewModel(Path.GetFileName(home) is { Length: > 0 } user ? user : "User folder", home, "home"));
         Places.Add(new PlaceViewModel("Desktop", Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "desktop"));
         Places.Add(new PlaceViewModel("Documents", Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "documents"));
         Places.Add(new PlaceViewModel("Downloads", Path.Combine(home, "Downloads"), "downloads"));
+        foreach (var c in Cloud.Folders()) Places.Add(new PlaceViewModel(c.Name, c.Path, c.Kind));
         Places.Add(new PlaceViewModel(App.Shell.TrashName, "", "trash"));
         LoadVolumes();
         LoadTags();
@@ -60,10 +62,7 @@ public sealed partial class WindowViewModel : ObservableObject, IDisposable
         if (session != null)
             foreach (var ps in session.Panes.Take(2))
             {
-                var tabs = ps.Tabs.Select(Location.Parse).OfType<Location>()
-                    .Where(l => l.IsTrash || (l.IsTagView
-                        ? l.TagIds.Concat(l.Exclude).All(TagCatalog.Exists) && l.AttributeIds.All(TagCatalog.AttributeExists)
-                        : Directory.Exists(l.Folder))).ToList();
+                var tabs = ps.Tabs.Select(Location.Parse).OfType<Location>().Where(l => l.StillExists).ToList();
                 if (tabs.Count == 0) continue;
                 var pane = NewPane();
                 foreach (var l in tabs) pane.AddTab(l, select: false);
@@ -73,7 +72,7 @@ public sealed partial class WindowViewModel : ObservableObject, IDisposable
         {
             var pane = NewPane();
             if (tab != null) pane.Insert(tab);
-            else pane.AddTab(start ?? Location.Home);
+            else pane.AddTab(start ?? Location.Start);
         }
         _activePane = Panes[Math.Clamp(session?.ActivePane ?? 0, 0, Panes.Count - 1)];
         _activePane.IsActive = true;
@@ -154,9 +153,9 @@ public sealed partial class WindowViewModel : ObservableObject, IDisposable
     /// <summary>The view of one sidebar row: a value, or any value of an attribute.</summary>
     public Location LocationOf(object row) => row switch
     {
-        AttributeViewModel a => new Location(null, [], MatchAll ? TagMatch.All : TagMatch.Any, attributeIds: [a.Id]),
-        TagViewModel t => new Location(null, [t.Id], MatchAll ? TagMatch.All : TagMatch.Any),
-        _ => Location.Home,
+        AttributeViewModel a => new Location([], MatchAll ? TagMatch.All : TagMatch.Any, attributeIds: [a.Id]),
+        TagViewModel t => new Location([t.Id], MatchAll ? TagMatch.All : TagMatch.Any),
+        _ => Location.Start,
     };
 
     /// <summary>
@@ -191,7 +190,7 @@ public sealed partial class WindowViewModel : ObservableObject, IDisposable
     public void ExcludeTag(TagViewModel t)
     {
         if (ActiveTab is not { } tab) return;
-        var cur = tab.Current.IsTagView ? tab.Current : new Location(null, [], MatchAll ? TagMatch.All : TagMatch.Any);
+        var cur = tab.Current.IsTagView ? tab.Current : new Location([], MatchAll ? TagMatch.All : TagMatch.Any);
         tab.Navigate(cur.WithFilter(cur.TagIds.Where(x => x != t.Id).ToArray(), cur.AttributeIds, cur.Exclude.Append(t.Id).Distinct().ToArray()));
     }
 
@@ -209,9 +208,15 @@ public sealed partial class WindowViewModel : ObservableObject, IDisposable
 
     public void NavigatePlace(PlaceViewModel p)
     {
-        if (p.Kind == "trash") ActiveTab?.Navigate(Location.Trash);
-        else ActiveTab?.NavigateFolder(p.Path);
+        ActiveTab?.Navigate(LocationOf(p));
     }
+
+    public static Location LocationOf(PlaceViewModel p) => p.Kind switch
+    {
+        "trash" => Location.Trash,
+        "start" => Location.Start,
+        _ => Location.ForFolder(p.Path),
+    };
 
     partial void OnMatchAllChanged(bool value)
     {
@@ -291,15 +296,15 @@ public sealed partial class WindowViewModel : ObservableObject, IDisposable
 
     // ---------- tabs ----------
 
-    /// <summary>Cmd+T: a new tab after the current one, at Home.</summary>
-    public TabViewModel NewTab(Location? loc = null, PaneViewModel? pane = null) => (pane ?? ActivePane).AddTab(loc ?? Location.Home);
+    /// <summary>Cmd+T: a new tab after the current one, at the Home page.</summary>
+    public TabViewModel NewTab(Location? loc = null, PaneViewModel? pane = null) => (pane ?? ActivePane).AddTab(loc ?? Location.Start);
 
     public void CloseTab(TabViewModel tab)
     {
         var pane = PaneOf(tab);
         if (pane == null) return;
         Remember(tab, pane);
-        if (pane.Tabs.Count == 1 && !IsSplit) pane.AddTab(Location.Home); // never close the window: its last tab becomes a fresh Home tab
+        if (pane.Tabs.Count == 1 && !IsSplit) pane.AddTab(Location.Start); // never close the window: its last tab becomes a fresh Home tab
         pane.Detach(tab);
         tab.Dispose();
         AfterTabLeft(pane);
@@ -310,7 +315,7 @@ public sealed partial class WindowViewModel : ObservableObject, IDisposable
     {
         if (!Panes.Contains(pane)) return;
         if (IsSplit) { RemovePane(pane); return; }
-        var fresh = pane.AddTab(Location.Home);
+        var fresh = pane.AddTab(Location.Start);
         CloseOtherTabs(fresh);
     }
 
@@ -411,7 +416,7 @@ public sealed partial class WindowViewModel : ObservableObject, IDisposable
         else
         {
             var pane = NewPane();
-            pane.AddTab(ActiveTab?.Current ?? Location.Home);
+            pane.AddTab(ActiveTab?.Current ?? Location.Start);
             ActivePane = pane;
         }
     }

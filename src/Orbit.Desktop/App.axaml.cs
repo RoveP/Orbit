@@ -57,7 +57,7 @@ public partial class App : Application
 
     // ---------- windows ----------
 
-    /// <summary>Opens the windows that were open at the last quit, or one window at Home (or at ORBIT_START).</summary>
+    /// <summary>Opens the windows that were open at the last quit, or one window at the Home page (or at ORBIT_START).</summary>
     private static void RestoreSession()
     {
         var start = Environment.GetEnvironmentVariable("ORBIT_START") is { Length: > 0 } s && Directory.Exists(s) ? s : null;
@@ -111,7 +111,7 @@ public partial class App : Application
     private static bool OnSomeScreen(Window w, PixelPoint p) =>
         w.Screens.All.Count == 0 || w.Screens.All.Any(s => s.WorkingArea.Contains(p + new PixelPoint(40, 10)));
 
-    /// <summary>Cmd+N: a new window at Home.</summary>
+    /// <summary>Cmd+N: a new window at the Home page.</summary>
     public static MainWindow OpenNewWindow(MainWindow? from = null) => OpenWindow(new WindowViewModel());
 
     /// <summary>A tab dragged out of a window, or "Move to new window": a new window holding it, near where it was dropped.</summary>

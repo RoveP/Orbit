@@ -54,6 +54,11 @@ public sealed class DesktopSettings
     public List<long> CollapsedAttributes { get; set; } = [];
     /// <summary>Details list: every value in one Attributes column, instead of a column per attribute.</summary>
     public bool TagsInOneColumn { get; set; }
+    /// <summary>The preview pane beside the list (Option+P / Alt+P), and its width.</summary>
+    public bool ShowPreview { get; set; } = true;
+    public double PreviewWidth { get; set; } = 340;
+    /// <summary>Files opened from Orbit, newest first, where the system doesn't keep such a list (see <see cref="Services.RecentFiles"/>).</summary>
+    public List<RecentFiles.Recent> RecentFiles { get; set; } = [];
     /// <summary>The order was taken over from the WPF app's settings (done once).</summary>
     public bool OrderImported { get; set; }
 

@@ -14,7 +14,8 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
     private readonly Stack<Location> _forward = new();
     private readonly DispatcherTimer _fsDebounce;
     private FileSystemWatcher? _watcher;
-    private int _loadGeneration;
+    private readonly DispatcherTimer _searchDebounce;
+    private CancellationTokenSource? _loadCts;
     private List<ItemViewModel> _all = [];
     private bool _restoringView;
 
@@ -25,6 +26,11 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _status = "";
     [ObservableProperty] private string? _error;
     [ObservableProperty] private string _title = "";
+    /// <summary>What's typed in the search box: searches below a folder (or, on the Home page, the whole computer); filters any other view.</summary>
+    [ObservableProperty] private string _searchText = "";
+    [ObservableProperty] private bool _isLoading;
+    /// <summary>What's being done with files right now ("Extracting photos.zip…"), or null.</summary>
+    [ObservableProperty] private string? _busy;
     /// <summary>The selected tab of its pane (set by the pane).</summary>
     [ObservableProperty] private bool _isSelected;
 
@@ -45,9 +51,24 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
     public bool IsIconView => IconSize > 0;
     public bool IsTagView => Current.IsTagView;
     public bool IsTrash => Current.IsTrash;
-    /// <summary>Tag views and the Trash mix folders: they show where each item is (or came from).</summary>
-    public bool ShowLocation => Current.Folder == null;
-    public bool CanGoUp => Current.Folder is { } f && f != "/" && Path.GetDirectoryName(f.TrimEnd(Path.DirectorySeparatorChar)) != null;
+    public bool IsArchive => Current.IsArchive;
+    /// <summary>The list holds search results from below a folder, or from the whole computer.</summary>
+    public bool IsSearching => Current.IsSearch || (Current.Kind is LocationKind.Folder or LocationKind.Start && SearchText.Trim().Length > 0);
+    /// <summary>The Home page is showing (not results of a search typed on it).</summary>
+    public bool IsStartPage => Current.IsStart && SearchText.Trim().Length == 0;
+    /// <summary>Tag views, search results and the Trash mix folders: they show where each item is (or came from).</summary>
+    public bool ShowLocation => Current.IsTagView || Current.IsTrash || IsSearching;
+    /// <summary>Files can be created, renamed, moved and tagged here (not on the Home page, in an archive or in the Trash).</summary>
+    public bool AllowsFileActions => !Current.IsArchive && !Current.IsTrash && !IsStartPage;
+    public string SearchPlaceholder => Current.Kind switch
+    {
+        LocationKind.Folder => "Search " + TitleOf(Current),
+        LocationKind.Start => OperatingSystem.IsWindows() ? "Search this PC" : "Search this Mac",
+        LocationKind.Archive => "Filter " + Path.GetFileName(Current.Archive),
+        LocationKind.Trash => "Filter the " + App.Shell.TrashName,
+        _ => "Filter",
+    };
+    public bool CanGoUp => Current.IsArchive || Current.Folder is { } f && f != "/" && Path.GetDirectoryName(f.TrimEnd(Path.DirectorySeparatorChar)) != null;
 
     /// <summary>Set by the view: the items currently selected.</summary>
     public IReadOnlyList<ItemViewModel> Selection { get; set; } = [];
@@ -62,8 +83,15 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
         _fsDebounce = new DispatcherTimer(TimeSpan.FromMilliseconds(300), DispatcherPriority.Background, (_, _) =>
         {
             _fsDebounce!.Stop();
-            _ = LoadAsync();
+            if (!IsSearching) _ = LoadAsync(); // a search is run again with Refresh, not on every change in the folder
         });
+        _fsDebounce.Stop();
+        _searchDebounce = new DispatcherTimer(TimeSpan.FromMilliseconds(200), DispatcherPriority.Background, (_, _) =>
+        {
+            _searchDebounce!.Stop();
+            _ = LoadAsync(clear: true);
+        });
+        _searchDebounce.Stop();
         RestoreView();
         TagCatalog.Changed += OnTagsChanged;
         Watch(location.IsTrash ? TrashItems.Folder : location.Folder);
@@ -87,7 +115,7 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
         {
             var next = loc.WithFilter(loc.TagIds.Where(TagCatalog.Exists).ToArray(), loc.AttributeIds.Where(TagCatalog.AttributeExists).ToArray(),
                 loc.Exclude.Where(TagCatalog.Exists).ToArray());
-            Current = next.IsEmptyTagView ? Location.Home : next;
+            Current = next.IsEmptyTagView ? Location.Start : next;
             return;
         }
         if (GroupBy == GroupBy.Attribute && GroupAttribute is { } ga && !TagCatalog.AttributeExists(ga)) { GroupBy = GroupBy.None; GroupAttribute = null; }
@@ -182,18 +210,53 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
 
     public void Navigate(Location loc)
     {
-        if (loc == Current) { _ = LoadAsync(); return; }
+        if (loc == Current)
+        {
+            if (SearchText.Length > 0) SearchText = "";
+            else _ = LoadAsync();
+            return;
+        }
         _back.Push(Current);
         _forward.Clear();
         Current = loc;
     }
 
+    partial void OnSearchTextChanged(string value)
+    {
+        NotifyMode();
+        if (_navigating) return;
+        _searchDebounce.Stop();
+        // An emptied box shows the folder again at once; typing waits for a short pause.
+        if (value.Trim().Length == 0) _ = LoadAsync(clear: true);
+        else _searchDebounce.Start();
+    }
+
+    /// <summary>Enter in the search box: search now rather than after the pause.</summary>
+    public async Task SearchNow()
+    {
+        if (!_searchDebounce.IsEnabled) return;
+        _searchDebounce.Stop();
+        await LoadAsync(clear: true);
+    }
+
+    private void NotifyMode()
+    {
+        foreach (var n in new[] { nameof(IsTagView), nameof(IsTrash), nameof(IsArchive), nameof(IsSearching), nameof(IsStartPage), nameof(AllowsFileActions), nameof(ShowLocation) })
+            OnPropertyChanged(n);
+    }
+
+    private bool _navigating;
+
     partial void OnCurrentChanged(Location value)
     {
         Error = null;
-        OnPropertyChanged(nameof(IsTagView));
-        OnPropertyChanged(nameof(IsTrash));
-        OnPropertyChanged(nameof(ShowLocation));
+        _searchDebounce.Stop();
+        _sizesCts?.Cancel();
+        _navigating = true;
+        SearchText = "";
+        _navigating = false;
+        NotifyMode();
+        OnPropertyChanged(nameof(SearchPlaceholder));
         OnPropertyChanged(nameof(CanGoUp));
         NotifyHistory();
         RestoreView();
@@ -210,7 +273,15 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
         GoUpCommand.NotifyCanExecuteChanged();
     }
 
-    public static string Describe(Location loc) => loc.IsTrash ? App.Shell.TrashName : loc.IsTagView ? "Attributes: " + TagTitle(loc) : loc.Folder!;
+    public static string Describe(Location loc) => loc.Kind switch
+    {
+        LocationKind.Trash => App.Shell.TrashName,
+        LocationKind.Tags => "Attributes: " + TagTitle(loc),
+        LocationKind.Start => "Home",
+        LocationKind.Search => loc.Query,
+        LocationKind.Archive => loc.Inner.Length == 0 ? loc.Archive : Path.Combine(loc.Archive, loc.Inner.Replace('/', Path.DirectorySeparatorChar)),
+        _ => loc.Folder!,
+    };
 
     /// <summary>
     /// "Feature + Squad: Red + Black + Tags: Urgent − Done": attributes (any of their values) by name, then the values of each
@@ -231,6 +302,9 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
     {
         if (loc.IsTrash) return App.Shell.TrashName;
         if (loc.IsTagView) return TagTitle(loc);
+        if (loc.IsStart) return "Home";
+        if (loc.IsSearch) return "Search: " + loc.Query;
+        if (loc.IsArchive) return Path.GetFileName(loc.Inner.Length == 0 ? loc.Archive : loc.Inner);
         var f = loc.Folder!;
         if (f == "/") return OperatingSystem.IsMacOS() ? "Macintosh HD" : "/";
         return Path.GetFileName(f.TrimEnd(Path.DirectorySeparatorChar)) is { Length: > 0 } name ? name : f;
@@ -258,6 +332,12 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(CanGoUp))]
     public void GoUp()
     {
+        if (Current.IsArchive)
+        {
+            if (Current.Inner.Length > 0) Navigate(Location.ForArchive(Current.Archive, Archives.ParentOf(Current.Inner)));
+            else NavigateFolder(Path.GetDirectoryName(Current.Archive)!);
+            return;
+        }
         if (Current.Folder is not { } f) return;
         var parent = Path.GetDirectoryName(f.TrimEnd(Path.DirectorySeparatorChar));
         if (parent == null && f != "/") parent = "/";
@@ -267,78 +347,123 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
     [RelayCommand]
     public void Refresh() => _ = LoadAsync();
 
-    /// <summary>Enter in the path bar. Accepts ~, relative paths (from the current folder) and file paths (opens the folder it's in).</summary>
+    /// <summary>
+    /// Enter in the path bar. Accepts ~, relative paths (from the current folder), archives (and folders inside them) and file
+    /// paths (opens the folder it's in). Anything that isn't a path searches the whole computer.
+    /// </summary>
     [RelayCommand]
     public void GoToPathText()
     {
-        var text = PathText.Trim().Trim('"');
-        if (text.Length == 0) { PathText = Describe(Current); return; }
+        var typed = PathText.Trim();
+        if (typed.Length == 0 || typed == Describe(Current)) { ResetPathText(); if (typed.Length > 0) Navigate(Current); return; }
+        Error = null;
+        var text = typed.Length > 1 && typed[0] == '"' && typed.IndexOf('"', 1) == typed.Length - 1 ? typed[1..^1] : typed;
         if (text == "~" || text.StartsWith("~/")) text = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + text[1..];
-        string full;
-        try { full = Path.GetFullPath(text, Current.Folder ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)); }
-        catch { Error = $"Not a valid path: {text}"; return; }
-        if (Directory.Exists(full)) { Error = null; NavigateFolder(TagStore.Normalize(full)); }
-        else if (File.Exists(full)) { Error = null; NavigateFolder(Path.GetDirectoryName(TagStore.Normalize(full))!); }
-        else Error = $"Not found: {full}";
+        if (text.Equals("home", StringComparison.OrdinalIgnoreCase)) { Navigate(Location.Start); return; }
+        if (text.Equals(App.Shell.TrashName, StringComparison.OrdinalIgnoreCase)) { Navigate(Location.Trash); return; }
+        // A path has a separator in it (or is ~, . or ..); a bare word is a search, also when a folder here has that name.
+        if (text.Contains('/') || text.Contains(Path.DirectorySeparatorChar) || text is "." or ".." || OperatingSystem.IsWindows() && text.Contains(':') && Path.IsPathRooted(text)) try
+        {
+            var full = Path.GetFullPath(text, Current.Folder ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+            if (Directory.Exists(full)) { NavigateFolder(TagStore.Normalize(full)); return; }
+            if (Archives.LocationOf(full) is { } inside) { Navigate(inside); return; }
+            if (File.Exists(full)) { NavigateFolder(Path.GetDirectoryName(TagStore.Normalize(full))!); return; }
+        }
+        catch (ArgumentException) { /* not a path */ }
+        if (text.StartsWith('/') || text.StartsWith("./") || text.StartsWith("../") || OperatingSystem.IsWindows() && Path.IsPathFullyQualified(text))
+        { Error = $"Not found: {text}"; return; }
+        Navigate(Location.ForSearch(typed));
     }
 
     public void ResetPathText() { PathText = Describe(Current); Error = null; }
 
     // ---------- loading ----------
 
+    /// <summary>The most a search lists.</summary>
+    private const int MaxResults = 2000;
+
     public async Task LoadAsync(bool clear = false)
     {
         var loc = Current;
-        var gen = ++_loadGeneration;
-        if (clear) { _all = []; Items = []; }
-        List<FileEntry> entries;
-        List<TrashedItem>? trashed = null;
-        var missing = 0;
-        try
-        {
-            if (loc.Folder is { } folder)
-                entries = await Task.Run(() => FileIdentity.ListDirectory(folder));
-            else if (loc.IsTrash)
-            {
-                trashed = await Task.Run(TrashItems.List);
-                entries = trashed.Select(t => t.Entry).ToList();
-            }
-            else
-            {
-                var hits = await Task.Run(() => App.Tags.QueryGroups(loc.Groups(), loc.Match, loc.Exclude));
-                missing = hits.Count(h => h.Entry == null);
-                entries = hits.Where(h => h.Entry != null).Select(h => h.Entry!).ToList();
-            }
-        }
+        var search = SearchText.Trim();
+        _loadCts?.Cancel();
+        var cts = _loadCts = new CancellationTokenSource();
+        if (clear) { _all = []; Items = []; Status = IsSearching ? "Searching…" : ""; }
+        IsLoading = true;
+        List<ItemViewModel> items;
+        string? note;
+        try { (items, note) = await Task.Run(() => Fetch(loc, search, cts.Token), cts.Token); }
+        catch (OperationCanceledException) { return; } // a newer load started, or the tab closed
         catch (Exception ex)
         {
-            if (gen != _loadGeneration) return;
+            if (cts.IsCancellationRequested) return;
+            IsLoading = false;
             _all = [];
             Items = [];
             Error = ex is UnauthorizedAccessException
                 ? loc.IsTrash && OperatingSystem.IsMacOS()
                     ? "macOS doesn't let Orbit read the Trash. To see it here, add Orbit (or the Terminal you start it from) under System Settings → Privacy & Security → Full Disk Access."
-                    : $"Orbit isn't allowed to read {loc.Folder}. On macOS, allow it under System Settings → Privacy & Security → Files and Folders."
+                    : $"Orbit isn't allowed to read {Describe(loc)}. On macOS, allow it under System Settings → Privacy & Security → Files and Folders."
                 : ex.Message;
             Status = "";
             return;
         }
-        if (gen != _loadGeneration) return; // a newer load started meanwhile
-
-        var showFolder = loc.Folder == null;
-        if (trashed != null)
-            _all = trashed.Select(t => new ItemViewModel(t.Entry, Chips(t.Entry), showFolder) { Trashed = t }).ToList();
-        else
-            _all = entries
-                .Where(e => !IsHidden(e))
-                .Select(e => new ItemViewModel(e, Chips(e), showFolder))
-                .ToList();
+        if (cts.IsCancellationRequested) return;
+        IsLoading = false;
+        _all = items;
         Resort();
-
+        if (IsStartPage) { Status = ""; return; }
         var folders = _all.Count(r => r.IsDirectory);
-        Status = $"{_all.Count} items ({folders} folders, {_all.Count - folders} files)" + (missing > 0 ? $" · {missing} tagged items not found" : "");
-        if (trashed != null && trashed.Count(t => t.OriginalPath == null) is > 0 and var unknown)
-            Status += $" · {unknown} can't be put back (moved to the {App.Shell.TrashName} by another app)";
+        Status = $"{_all.Count:N0} item{(_all.Count == 1 ? "" : "s")} ({folders:N0} folders, {_all.Count - folders:N0} files)" + (note != null ? $"  ·  {note}" : "");
+    }
+
+    /// <summary>Reads a location's items (off the UI thread), with a note for the status bar.</summary>
+    private static async Task<(List<ItemViewModel> Items, string? Note)> Fetch(Location loc, string search, CancellationToken ct)
+    {
+        static ItemViewModel Item(FileEntry e, bool showFolder) => new(e, Chips(e), showFolder) { FolderSize = e.IsDirectory ? FolderSizes.Cached(e.FullPath) : null };
+
+        if (loc.IsStart && search.Length == 0) return ([], null);
+        if (loc.IsSearch || search.Length > 0 && loc.Kind is LocationKind.Folder or LocationKind.Start)
+        {
+            var found = await FileSearch.SearchAsync(SearchQuery.Parse(loc.IsSearch ? loc.Query : search, App.Tags), loc.Folder, App.Tags, MaxResults, ct);
+            var list = found.Items.Select(e => Item(e, true)).ToList();
+            return loc.IsSearch && search.Length > 0 ? await Filter(list, search, found.Note, ct) : (list, found.Note);
+        }
+
+        List<ItemViewModel> items;
+        string? note = null;
+        switch (loc.Kind)
+        {
+            case LocationKind.Folder:
+                items = FileIdentity.ListDirectory(loc.Folder!).Where(e => !IsHidden(e)).Select(e => Item(e, false)).ToList();
+                break;
+            case LocationKind.Archive:
+                items = Archives.Children(loc.Archive, loc.Inner).Select(e => new ItemViewModel(e.ToFileEntry(loc.Archive), [], false) { IsInArchive = true }).ToList();
+                break;
+            case LocationKind.Trash:
+                var trashed = TrashItems.List();
+                items = trashed.Select(t => new ItemViewModel(t.Entry, Chips(t.Entry), true) { Trashed = t }).ToList();
+                if (trashed.Count(t => t.OriginalPath == null) is > 0 and var unknown)
+                    note = $"{unknown} can't be put back (moved to the {App.Shell.TrashName} by another app)";
+                break;
+            default:
+                var hits = App.Tags.QueryGroups(loc.Groups(), loc.Match, loc.Exclude);
+                items = hits.Where(h => h.Entry != null && !IsHidden(h.Entry)).Select(h => Item(h.Entry!, true)).ToList();
+                if (hits.Count(h => h.Entry == null) is > 0 and var missing) note = $"{missing} tagged items not found";
+                break;
+        }
+        ct.ThrowIfCancellationRequested();
+        return search.Length > 0 ? await Filter(items, search, note, ct) : (items, note);
+    }
+
+    /// <summary>The search box in a view that isn't searched but filtered: same language, applied to the items at hand.</summary>
+    private static async Task<(List<ItemViewModel>, string?)> Filter(List<ItemViewModel> items, string search, string? note, CancellationToken ct)
+    {
+        var q = SearchQuery.Parse(search, App.Tags);
+        if (q.UnknownTags.Count > 0) return ([], "no value called " + string.Join(", ", q.UnknownTags.Select(t => $"\"{t}\"")));
+        if (q.HasContent && items.Any(i => i.IsInArchive)) return ([], "content: can't look inside archives");
+        var indexed = await FileSearch.IndexedContentAsync(q, ct);
+        return (items.Where(i => !ct.IsCancellationRequested && q.Matches(i.Entry, i.Tags.Select(t => t.Id).ToList()) && q.MatchesContent(i.Entry, indexed)).ToList(), note);
     }
 
     /// <summary>Sorts and groups the loaded items again, keeping the selection.</summary>
@@ -409,7 +534,7 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
         try
         {
             _watcher = new FileSystemWatcher(folder) { IncludeSubdirectories = false, NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size };
-            FileSystemEventHandler h = (_, _) => Dispatcher.UIThread.Post(() => { _fsDebounce.Stop(); _fsDebounce.Start(); });
+            FileSystemEventHandler h = (_, e) => { FolderSizes.Forget(e.FullPath); Dispatcher.UIThread.Post(() => { _fsDebounce.Stop(); _fsDebounce.Start(); }); };
             _watcher.Created += h; _watcher.Deleted += h; _watcher.Changed += h;
             _watcher.Renamed += (s, e) => h(s, e);
             _watcher.EnableRaisingEvents = true;
@@ -421,8 +546,95 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
 
     public void Open(ItemViewModel item)
     {
-        if (item.IsDirectory) NavigateFolder(item.FullPath);
-        else App.Shell.Open(item.FullPath);
+        if (item.IsInArchive)
+        {
+            var inner = Current.InnerOf(item.FullPath);
+            if (item.IsDirectory) Navigate(Location.ForArchive(Current.Archive, inner));
+            else _ = OpenFromArchive([item]);
+        }
+        else if (item.IsDirectory) NavigateFolder(item.FullPath);
+        else if (Path.GetExtension(item.Name).Equals(".zip", StringComparison.OrdinalIgnoreCase)) Navigate(Location.ForArchive(item.FullPath)); // as Explorer does
+        else { App.Shell.Open(item.FullPath); RecentFiles.Note(item.FullPath); }
+    }
+
+    // ---------- longer work: archives, folder sizes ----------
+
+    /// <summary>Runs work in the background with <paramref name="text"/> in the status bar. An error lands in the error bar; the result is then default.</summary>
+    private async Task<T?> RunBusy<T>(string text, Func<T> work)
+    {
+        Busy = text;
+        Error = null;
+        try { return await Task.Run(work); }
+        catch (OperationCanceledException) { return default; }
+        catch (Exception ex) { Error = ex.Message; return default; }
+        finally { if (Busy == text) Busy = null; }
+    }
+
+    /// <summary>Opens files inside an archive: throwaway copies, so changes to them aren't saved back.</summary>
+    private async Task OpenFromArchive(IReadOnlyList<ItemViewModel> items)
+    {
+        foreach (var p in await ExtractToTemp(items, "Opening…")) App.Shell.Open(p);
+    }
+
+    /// <summary>Temporary copies of items inside the archive shown, for opening, previewing or dragging out.</summary>
+    public async Task<IReadOnlyList<string>> ExtractToTemp(IReadOnlyList<ItemViewModel> items, string text = "Extracting…")
+    {
+        var loc = Current;
+        if (!loc.IsArchive) return [];
+        var inner = items.Select(i => loc.InnerOf(i.FullPath)).ToList();
+        return await RunBusy(text, () => Archives.ExtractToTemp(loc.Archive, inner, loc.Inner)) ?? [];
+    }
+
+    /// <summary>Extracts some of the items shown in an archive to <paramref name="destDir"/>.</summary>
+    public async Task<IReadOnlyList<string>> ExtractFromArchive(IReadOnlyList<ItemViewModel> items, string destDir)
+    {
+        var loc = Current;
+        var inner = items.Select(i => loc.InnerOf(i.FullPath)).ToList();
+        return await Extracted(RunBusy($"Extracting from {Path.GetFileName(loc.Archive)}…", () => Archives.Extract(loc.Archive, inner, destDir, loc.Inner)));
+    }
+
+    /// <summary>"Extract here" (<see cref="Archives.ExtractSmart"/>), or into a new folder named after the archive. Returns what was created.</summary>
+    public async Task<IReadOnlyList<string>> ExtractArchive(string archive, bool newFolder) =>
+        await Extracted(RunBusy($"Extracting {Path.GetFileName(archive)}…", () => newFolder ? Archives.ExtractToNewFolder(archive) : Archives.ExtractSmart(archive)));
+
+    private async Task<IReadOnlyList<string>> Extracted(Task<List<string>?> work)
+    {
+        var created = await work ?? [];
+        TagCatalog.AfterOwnWrite(); // values saved in the archive come back with the files
+        if (Current.Folder != null) await LoadAsync();
+        return created;
+    }
+
+    /// <summary>Compresses items to a new .zip or .7z next to the first. Returns its path.</summary>
+    public async Task<string?> Compress(IReadOnlyList<ItemViewModel> items, string format)
+    {
+        var paths = items.Select(i => i.FullPath).ToList();
+        if (paths.Count == 0 || !AllowsFileActions) return null;
+        var dest = await RunBusy($"Compressing {paths.Count} item{(paths.Count == 1 ? "" : "s")}…", () => Archives.Compress(paths, format));
+        if (dest != null && Current.Folder != null) await LoadAsync();
+        return dest;
+    }
+
+    private CancellationTokenSource? _sizesCts;
+
+    /// <summary>Adds up the size of every folder in the list; each shows as soon as it's known.</summary>
+    public async Task CalculateFolderSizes()
+    {
+        _sizesCts?.Cancel();
+        var cts = _sizesCts = new CancellationTokenSource();
+        var folders = _all.Where(i => i.IsDirectory && !i.IsInArchive).Select(i => i.FullPath).ToList();
+        if (folders.Count == 0) return;
+        await RunBusy($"Calculating {folders.Count:N0} folder size{(folders.Count == 1 ? "" : "s")}…", () =>
+        {
+            FolderSizes.CalculateAsync(folders, (path, size) => Dispatcher.UIThread.Post(() =>
+            {
+                // By path: a refresh may have replaced the items meanwhile.
+                foreach (var i in _all.Where(i => i.IsDirectory && i.FullPath == path)) i.FolderSize = size;
+            }), cts.Token).GetAwaiter().GetResult();
+            return true;
+        });
+        if (!cts.IsCancellationRequested && (SortColumn == SortColumn.Size || ThenBy == SortColumn.Size || GroupBy == GroupBy.Size))
+            Dispatcher.UIThread.Post(Resort); // after the sizes posted above
     }
 
     /// <summary>Gives the value to every item, or takes it away if all of them already have it.</summary>
@@ -441,6 +653,12 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
     public void AddTag(IReadOnlyList<ItemViewModel> items, long tagId)
     {
         if (items.Count > 0) Run(() => App.Tags.AddTag(items.Select(i => i.FullPath), tagId));
+        TagCatalog.AfterOwnWrite();
+    }
+
+    public void RemoveTag(IReadOnlyList<ItemViewModel> items, long tagId)
+    {
+        if (items.Count > 0) Run(() => App.Tags.RemoveTag(items.Select(i => i.FullPath), tagId));
         TagCatalog.AfterOwnWrite();
     }
 
@@ -481,7 +699,7 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
             else if (to != null) TrashItems.Remember(i.FullPath, to);
         }
         Error = errors.Count > 0 ? string.Join("\n", errors) : null;
-        if (IsTagView) TagCatalog.AfterOwnWrite(); // counts in the sidebar change; tag views drop trashed items
+        if (IsTagView || IsSearching) TagCatalog.AfterOwnWrite(); // counts in the sidebar change; tag views drop trashed items
         _ = LoadAsync();
     }
 
@@ -615,8 +833,10 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
     {
         TagCatalog.Changed -= OnTagsChanged;
         _fsDebounce.Stop();
+        _searchDebounce.Stop();
         _watcher?.Dispose();
         _watcher = null;
-        _loadGeneration++;
+        _loadCts?.Cancel();
+        _sizesCts?.Cancel();
     }
 }

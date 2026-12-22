@@ -34,9 +34,15 @@ public static class Thumbnails
     public static string CacheFolder => Path.Combine(Path.GetTempPath(), "Orbit-thumbs");
 
     /// <summary>The Finder icon of a file or folder, <paramref name="px"/> pixels square. Null where there are none (Windows for now).</summary>
-    public static Task<Bitmap?> IconAsync(FileEntry e, int px)
+    /// <remarks><paramref name="exists"/>: false for items inside archives, which get the icon of their type.</remarks>
+    public static Task<Bitmap?> IconAsync(FileEntry e, int px, bool exists = true)
     {
         if (!HasSystemIcons) return Task.FromResult<Bitmap?>(null);
+        if (!exists)
+        {
+            var type = e.IsDirectory ? "" : Path.GetExtension(e.Name).ToLowerInvariant();
+            return Icons.GetOrAdd($"t:{type}{(e.IsDirectory ? "/" : "")}:{px}", _ => Task.Run(() => MacIcons.TypeIconPng(e.IsDirectory, type, px) is { } png ? Decode(png) : null));
+        }
         return Icons.GetOrAdd(IconKey(e) + ":" + px, _ => Task.Run(() => MacIcons.IconPng(e.FullPath, px) is { } png ? Decode(png) : null));
     }
 
@@ -58,6 +64,33 @@ public static class Thumbnails
         while (ThumbOrder.Count > MaxThumbs && ThumbOrder.TryDequeue(out var old)) Thumbs.TryRemove(old, out _);
         return task;
     }
+
+    /// <summary>
+    /// A big preview for the preview pane, up to <paramref name="px"/> pixels wide: the picture itself, or Quick Look's thumbnail.
+    /// Null when there's neither. Not kept in memory, unlike the small ones.
+    /// </summary>
+    public static Task<Bitmap?> LargeAsync(string path, int px, CancellationToken ct) => Task.Run(() =>
+    {
+        try
+        {
+            var ext = Path.GetExtension(path).ToLowerInvariant();
+            if (Decodable.Contains(ext) && !(OperatingSystem.IsMacOS() && ext is ".jpg" or ".jpeg")) // Quick Look turns photos the right way up
+            {
+                using var s = File.OpenRead(path);
+                var full = new Bitmap(s);
+                if (full.PixelSize.Width <= px * 2) return full;
+                using (full) return full.CreateScaledBitmap(new Avalonia.PixelSize(px, Math.Max(1, (int)((long)full.PixelSize.Height * px / full.PixelSize.Width))));
+            }
+            if (!OperatingSystem.IsMacOS()) return null;
+            var info = new FileInfo(path);
+            var cached = Path.Combine(CacheFolder, Hash($"{path}|{info.LastWriteTimeUtc.Ticks}|{info.Length}|{px}|large") + ".png");
+            if (File.Exists(cached)) return Decode(File.ReadAllBytes(cached));
+            if (QuickLook(path, px) is not { } png) return null;
+            try { Directory.CreateDirectory(CacheFolder); File.WriteAllBytes(cached, png); } catch { }
+            return Decode(png);
+        }
+        catch { return null; }
+    }, ct);
 
     private static Bitmap? Make(FileEntry e, int px, string key)
     {
@@ -155,7 +188,23 @@ public static class Thumbnails
         [StructLayout(LayoutKind.Sequential)]
         private struct NSSize { public double W, H; }
 
-        public static byte[]? IconPng(string path, int px)
+        public static byte[]? IconPng(string path, int px) => Png(px, () =>
+        {
+            var ws = Msg(Cls("NSWorkspace"), Sel("sharedWorkspace"));
+            return Msg(ws, Sel("iconForFile:"), MsgStr(Cls("NSString"), Sel("stringWithUTF8String:"), path));
+        });
+
+        /// <summary>The icon of a kind of file (by extension) or of a plain folder.</summary>
+        public static byte[]? TypeIconPng(bool folder, string ext, int px) => Png(px, () =>
+        {
+            NativeLibrary.Load("/System/Library/Frameworks/UniformTypeIdentifiers.framework/UniformTypeIdentifiers");
+            nint Str(string s) => MsgStr(Cls("NSString"), Sel("stringWithUTF8String:"), s);
+            var type = folder || ext.Length < 2 ? 0 : Msg(Cls("UTType"), Sel("typeWithFilenameExtension:"), Str(ext[1..]));
+            if (type == 0) type = Msg(Cls("UTType"), Sel("typeWithIdentifier:"), Str(folder ? "public.folder" : "public.data"));
+            return type == 0 ? 0 : Msg(Msg(Cls("NSWorkspace"), Sel("sharedWorkspace")), Sel("iconForContentType:"), type);
+        });
+
+        private static byte[]? Png(int px, Func<nint> image)
         {
             if (!OperatingSystem.IsMacOS()) return null;
             lock (Lock)
@@ -164,9 +213,7 @@ public static class Thumbnails
                 var pool = objc_autoreleasePoolPush();
                 try
                 {
-                    var ws = Msg(Cls("NSWorkspace"), Sel("sharedWorkspace"));
-                    var str = MsgStr(Cls("NSString"), Sel("stringWithUTF8String:"), path);
-                    var img = Msg(ws, Sel("iconForFile:"), str);
+                    var img = image();
                     if (img == 0) return null;
                     MsgSize(img, Sel("setSize:"), new NSSize { W = px, H = px });
                     var cg = Msg(img, Sel("CGImageForProposedRect:context:hints:"), 0, 0, 0);

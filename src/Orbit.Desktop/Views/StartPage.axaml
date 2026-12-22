@@ -1,0 +1,76 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Orbit.Desktop.ViewModels"
+             xmlns:v="using:Orbit.Desktop.Views"
+             x:Class="Orbit.Desktop.Views.StartPage" Focusable="True" FocusAdorner="{x:Null}">
+  <ScrollViewer Name="Scroller">
+    <StackPanel Margin="24,6,16,24">
+
+      <TextBlock Classes="section" Text="Quick access" />
+      <ItemsControl Name="QuickAccess">
+        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:PlaceViewModel">
+            <Button Classes="card" Width="210" ToolTip.Tip="{Binding Path}">
+              <Grid ColumnDefinitions="Auto,*">
+                <Path Classes="icon accent" Data="{Binding Kind, Converter={x:Static vm:Converters.PlaceIcon}}" Margin="0,0,10,0" />
+                <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+              </Grid>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <TextBlock Name="TagsHeader" Classes="section" Text="Attributes" />
+      <ItemsControl Name="TagCards">
+        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="v:StartTag">
+            <Button Classes="card" ToolTip.Tip="{Binding Tag.FullName}">
+              <StackPanel Orientation="Horizontal" Spacing="7">
+                <v:TagGlyph Icon="{Binding Tag.Icon}" Fill="{Binding Brush}" Width="16" Height="16" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding Tag.AttributeName}" Opacity="0.55" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding Tag.Name}" VerticalAlignment="Center" MaxWidth="200" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding Tag.Count}" Opacity="0.55" FontSize="12" Margin="5,0,0,0" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <TextBlock Classes="section" Text="Recent files" />
+      <TextBlock Name="RecentEmpty" Text="Nothing yet" Opacity="0.55" Margin="8,0,0,0" IsVisible="False" />
+      <ItemsControl Name="Recent" Margin="-8,0,0,0">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="v:StartRecent">
+            <Button Classes="line" ToolTip.Tip="{Binding Path}">
+              <Grid ColumnDefinitions="26,1.2*,1.4*,130">
+                <Image Source="{Binding Icon}" Width="16" Height="16" HorizontalAlignment="Left" />
+                <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="2" Text="{Binding Folder}" Opacity="0.55" FontSize="12" Margin="12,0" TextTrimming="PrefixCharacterEllipsis" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="3" Text="{Binding When}" Opacity="0.55" FontSize="12" VerticalAlignment="Center" />
+              </Grid>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <TextBlock Classes="section" Text="Drives" />
+      <ItemsControl Name="Drives">
+        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="v:StartDrive">
+            <Button Classes="card" Width="260" ToolTip.Tip="{Binding Place.Path}">
+              <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto">
+                <Path Classes="icon accent" Data="{StaticResource DiskIcon}" Margin="0,0,10,0" />
+                <TextBlock Grid.Column="1" Text="{Binding Place.Name}" TextTrimming="CharacterEllipsis" />
+                <ProgressBar Grid.Row="1" Grid.ColumnSpan="2" Value="{Binding Used}" Maximum="1" MinWidth="0" Height="5" Margin="0,8,0,5" IsVisible="{Binding HasSpace}" />
+                <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Text="{Binding Space}" Opacity="0.55" FontSize="12" IsVisible="{Binding HasSpace}" />
+              </Grid>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

@@ -1,0 +1,59 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ae="using:AvaloniaEdit"
+             x:Class="Orbit.Desktop.Views.PreviewPane">
+  <Grid RowDefinitions="Auto,*,Auto" Background="{DynamicResource OrbitChromeBrush}">
+    <Grid ColumnDefinitions="*,Auto,Auto,Auto" Margin="14,4,8,4" MinHeight="32">
+      <TextBlock Name="Heading" Text="Preview" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+      <Button Name="PlayButton" Grid.Column="1" Classes="flat" ToolTip.Tip="Play in Quick Look (Space)">
+        <Path Classes="icon" Data="M5,3 L13,8 L5,13 Z" />
+      </Button>
+      <Button Name="OpenButton" Grid.Column="2" Classes="flat" ToolTip.Tip="Open">
+        <Path Classes="icon" Data="M7,3 H3 V13 H13 V9 M9.5,3 H13 V6.5 M13,3 L7.5,8.5" />
+      </Button>
+      <Button Name="CloseButton" Grid.Column="3" Classes="flat" ToolTip.Tip="Hide the preview pane">
+        <Path Classes="icon" Data="{StaticResource CloseIcon}" Width="10" Height="10" />
+      </Button>
+    </Grid>
+
+    <Panel Name="Stage" Grid.Row="1" ClipToBounds="True">
+      <StackPanel Name="MessagePanel" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="24" Spacing="12">
+        <Image Name="MessageIcon" Width="96" Height="96" IsVisible="False" />
+        <TextBlock Name="MessageText" Text="Select a file to preview it." TextAlignment="Center" TextWrapping="Wrap" Opacity="0.55" />
+      </StackPanel>
+
+      <Panel Name="PicturePanel" Margin="12,4" IsVisible="False" Background="Transparent">
+        <Image Name="Picture" Stretch="Uniform" StretchDirection="DownOnly" />
+        <Border Name="PlayBadge" Width="54" Height="54" CornerRadius="27" Background="#99000000" HorizontalAlignment="Center" VerticalAlignment="Center" Cursor="Hand">
+          <Path Data="M9,5 L22,13 L9,21 Z" Fill="White" Width="26" Height="26" />
+        </Border>
+      </Panel>
+
+      <ScrollViewer Name="PdfScroll" IsVisible="False">
+        <StackPanel Name="PdfList" Margin="12,4" Spacing="10" />
+      </ScrollViewer>
+
+      <ScrollViewer Name="FolderScroll" IsVisible="False">
+        <StackPanel Margin="12,4" Spacing="3">
+          <WrapPanel Name="PhotoGrid" />
+          <StackPanel Name="FolderList" Spacing="4" />
+          <TextBlock Name="FolderMore" Opacity="0.55" Margin="2,6" IsVisible="False" />
+        </StackPanel>
+      </ScrollViewer>
+
+      <ae:TextEditor Name="Code" IsVisible="False" IsReadOnly="True" ShowLineNumbers="True" WordWrap="False" FontSize="12"
+                     FontFamily="Menlo,Cascadia Mono,Consolas,monospace" Background="{DynamicResource OrbitContentBrush}" Foreground="{DynamicResource TextControlForeground}"
+                     HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Padding="4" />
+
+      <ProgressBar Name="Loading" IsIndeterminate="True" VerticalAlignment="Top" MinWidth="0" Height="2" IsVisible="False" />
+    </Panel>
+
+    <StackPanel Name="Details" Grid.Row="2" Margin="14,10,14,12" Spacing="6" IsVisible="False">
+      <SelectableTextBlock Name="NameText" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="4" />
+      <ItemsControl Name="Chips" ItemTemplate="{StaticResource ChipTemplate}">
+        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+      </ItemsControl>
+      <Grid Name="Facts" ColumnDefinitions="Auto,*" />
+    </StackPanel>
+  </Grid>
+</UserControl>
