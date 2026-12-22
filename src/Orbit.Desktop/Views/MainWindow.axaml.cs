@@ -42,6 +42,7 @@ public partial class MainWindow : Window
         AddHandler(PointerPressedEvent, OnPointerPressedAnywhere, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(ContextRequestedEvent, OnContextRequested);
         SetUpDragDrop();
+        SetUpMacMenu();
         foreach (var list in new[] { List, IconList })
         {
             list.DoubleTapped += OnListDoubleTapped;
