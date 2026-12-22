@@ -18,7 +18,7 @@ public partial class MainWindow
         NativeMenu.SetMenu(this, new NativeMenu
         {
             Sub("File",
-                Cmd("New Tab", "Cmd+T", () => _vm?.NewTab(new HomeNav())),
+                Cmd("New Tab", "Cmd+T", () => _vm?.NewTab(new WelcomeNav())),
                 Cmd("New Folder", "Cmd+Shift+N", () => _ = NewFolderAsync()),
                 new NativeMenuItemSeparator(),
                 Cmd("Close Tab", "Cmd+W", () => { if (_vm != null) _vm.CloseTab(_vm.Tab); }),

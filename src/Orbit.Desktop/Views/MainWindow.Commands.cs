@@ -503,7 +503,7 @@ public partial class MainWindow : IPageHost
             new(title, keys == null ? null : Keys(keys), PaletteGroups.Commands, icon, null, () => { run(); return Task.CompletedTask; }, words);
         var commands = new List<PaletteItem>
         {
-            Cmd("New tab", "Mod+T", UiIcons.Plus, () => vm.NewTab(new HomeNav()), "open"),
+            Cmd("New tab", "Mod+T", UiIcons.Plus, () => vm.NewTab(new WelcomeNav()), "open"),
             Cmd("Close tab", "Mod+W", UiIcons.Close, () => vm.CloseTab(vm.Tab)),
             Cmd("Home", null, UiIcons.For("home"), () => vm.Tab.Navigate(new HomeNav()), "start"),
             Cmd("Welcome to Orbit", null, TagIcons.Find("orbit"), () => vm.Tab.Navigate(new WelcomeNav()), "help", "getting started"),

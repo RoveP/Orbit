@@ -23,7 +23,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _order = app.Order;
         NavigateCommand = new RelayCommand(p => { if (p is SidebarEntry e) Navigate(e.Target); });
         ToggleCommand = new RelayCommand(p => { if (p is AttributeEntry a) ToggleAttribute(a); });
-        NewTabCommand = new RelayCommand(() => NewTab(new HomeNav()));
+        NewTabCommand = new RelayCommand(() => NewTab(new WelcomeNav()));
         CloseTabCommand = new RelayCommand(p => CloseTab(p as TabViewModel ?? Tab));
         _app.TagsChanged += BuildSidebar;
         _app.OrbitsChanged += BuildSidebar;
@@ -63,7 +63,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public string Title => _tab?.Title ?? "";
 
     /// <summary>Where a new window starts: the Home page.</summary>
-    public NavLocation StartLocation() => new HomeNav();
+    public NavLocation StartLocation() => new WelcomeNav();
 
     /// <summary>Shows a location in the tab in front (or a new tab).</summary>
     public void Navigate(NavLocation location, bool newTab = false)
@@ -92,7 +92,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         if (tab == null) return;
         var i = Tabs.IndexOf(tab);
         if (i < 0) return;
-        if (Tabs.Count == 1) NewTab(new HomeNav());
+        if (Tabs.Count == 1) NewTab(new WelcomeNav());
         Tabs.Remove(tab);
         if (_tab == tab) Tab = Tabs[Math.Min(i, Tabs.Count - 1)];
         tab.Dispose();

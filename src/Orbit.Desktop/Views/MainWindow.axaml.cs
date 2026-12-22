@@ -344,7 +344,7 @@ public partial class MainWindow : Window
         else if ((alt || cmd) && e.Key == Key.Up) tab.UpCommand.Execute(null);
         else if (e.Key == Key.F5 || (cmd && e.Key == Key.R)) tab.RefreshCommand.Execute(null);
         else if (cmd && e.Key == Key.G) OpenAttributesMenu();
-        else if (cmd && e.Key == Key.T) vm.NewTab(new HomeNav());
+        else if (cmd && e.Key == Key.T) vm.NewTab(new WelcomeNav());
         else if (cmd && e.Key == Key.W) vm.CloseTab(tab);
         else if (ctrl && e.Key == Key.Tab) vm.CycleTab(shift ? -1 : 1);
         else if (cmd && e.Key is >= Key.D1 and <= Key.D9 && !shift)

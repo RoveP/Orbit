@@ -179,8 +179,8 @@ public sealed class TabsTests : IDisposable
         Assert.Equal(_w.P("f/Zeta"), ((FolderNav)vm.Tab.Current).Path);
         vm.CloseTab(vm.Tabs[0]);
         vm.CloseTab(vm.Tabs[0]);
-        Assert.Single(vm.Tabs); // the last tab is replaced by Home
-        Assert.IsType<HomeNav>(vm.Tab.Current);
+        Assert.Single(vm.Tabs); // the last tab is replaced by Welcome
+        Assert.IsType<WelcomeNav>(vm.Tab.Current);
 
         _w.Settings.PaneTabs[0] = [Root, "start:", "search:report"];
         _w.Settings.PaneSelectedTab[0] = 1;
