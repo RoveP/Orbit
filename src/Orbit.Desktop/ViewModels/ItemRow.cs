@@ -9,13 +9,20 @@ namespace Orbit.Desktop.ViewModels;
 public sealed record TagChip(long Id, string Name, string FullName, TagIcon? Icon, IBrush Brush, IBrush Background);
 
 /// <summary>A file or folder in the list.</summary>
-public sealed class ItemRow(FileEntry entry, IReadOnlyList<TagChip> chips, bool isFolderIcon)
+public sealed class ItemRow(FileEntry entry, IReadOnlyList<TagChip> chips, bool isFolderIcon) : ObservableObject
 {
     public FileEntry Entry { get; } = entry;
     public string Name => Entry.Name;
     public string Path => Entry.FullPath;
     public bool IsDirectory => Entry.IsDirectory;
-    public IReadOnlyList<TagChip> Chips { get; } = chips;
+
+    private IReadOnlyList<TagChip> _chips = chips;
+    /// <summary>Its values, in the sidebar's order. Replaced when they change.</summary>
+    public IReadOnlyList<TagChip> Chips
+    {
+        get => _chips;
+        set { if (Set(ref _chips, value)) OnPropertyChanged(nameof(HasChips)); }
+    }
     public bool HasChips => Chips.Count > 0;
     public TagIcon? Icon => TagIcons.Find(isFolderIcon ? "folder" : "file");
     public string Kind => IsDirectory ? "Folder" : System.IO.Path.GetExtension(Name) is { Length: > 1 } ext ? ext[1..].ToUpperInvariant() + " file" : "File";

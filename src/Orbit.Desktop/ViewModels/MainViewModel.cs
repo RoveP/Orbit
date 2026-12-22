@@ -214,12 +214,15 @@ public sealed class MainViewModel : ObservableObject
 
     // ---------- sidebar ----------
 
+    /// <summary>Builds the sidebar from the tag database. Attributes folded away stay folded.</summary>
     public void BuildSidebar()
     {
+        var folded = Attributes.Where(a => !a.IsExpanded).Select(a => a.AttributeId).ToHashSet();
+
         Orbits.Clear();
         foreach (var o in _store.GetOrbits())
             if (NavLocation.ParseTags(o.View) is { } t)
-                Orbits.Add(new SidebarEntry(o.Name, TagIcons.Find("orbit"), new ImmutableSolidColorBrush(ParseColor(o.Color ?? "#8B5CF6")), t with { OrbitId = o.Id }));
+                Orbits.Add(new SidebarEntry(o.Name, TagIcons.Find("orbit"), new ImmutableSolidColorBrush(ParseColor(o.Color ?? "#8B5CF6")), t with { OrbitId = o.Id }) { OrbitId = o.Id });
 
         Attributes.Clear();
         var subtle = new ImmutableSolidColorBrush(Color.FromRgb(0x8C, 0x8C, 0x98));
@@ -228,8 +231,12 @@ public sealed class MainViewModel : ObservableObject
             var icon = TagIcons.Find(a.Icon);
             var values = _order.Sort(_store.GetValues(a.Id)).Select(v =>
                 new SidebarEntry(v.Name, icon, new ImmutableSolidColorBrush(ParseColor(v.Color)), new TagNav([v.Id], [], TagMatch.All, []),
-                    v.Count > 0 ? v.Count.ToString() : null) { ToolTip = v.FullName });
-            Attributes.Add(new AttributeEntry(a.Name, icon, subtle, new TagNav([], [a.Id], TagMatch.All, []), values));
+                    v.Count > 0 ? v.Count.ToString() : null) { ToolTip = v.FullName, ValueId = v.Id, AttributeId = a.Id });
+            Attributes.Add(new AttributeEntry(a.Name, icon, subtle, new TagNav([], [a.Id], TagMatch.All, []), values)
+            {
+                AttributeId = a.Id,
+                IsExpanded = !folded.Contains(a.Id),
+            });
         }
 
         Folders.Clear();
@@ -237,6 +244,74 @@ public sealed class MainViewModel : ObservableObject
         Drives.Clear();
         foreach (var p in Places.Drives()) Drives.Add(new SidebarEntry(p.Name, UiIcons.For(p.Icon), subtle, new FolderNav(p.Path)) { ToolTip = p.Path });
         UpdateCurrentEntry();
+    }
+
+    // ---------- tagging ----------
+
+    /// <summary>Attributes in sidebar order, each with its values in order: what the Attributes menu lists.</summary>
+    public IReadOnlyList<(TagAttribute Attribute, IReadOnlyList<Tag> Values)> AttributesWithValues() =>
+        _order.Sort(_store.GetAttributes()).Select(a => (a, (IReadOnlyList<Tag>)_order.Sort(_store.GetValues(a.Id)).ToList())).ToList();
+
+    public TagStore Store => _store;
+
+    /// <summary>Whether the items have a value: true when all of them do, false when none do, null when some do.</summary>
+    public bool? ValueState(IReadOnlyList<ItemRow> rows, long valueId)
+    {
+        if (rows.Count == 0) return false;
+        var n = rows.Count(r => r.Chips.Any(c => c.Id == valueId));
+        return n == 0 ? false : n == rows.Count ? true : null;
+    }
+
+    /// <summary>Gives the items a value, or takes it away from them.</summary>
+    public void SetValue(IReadOnlyList<ItemRow> rows, long valueId, bool on)
+    {
+        if (rows.Count == 0) return;
+        var paths = rows.Select(r => r.Path).ToList();
+        if (on) _store.AddTag(paths, valueId);
+        else _store.RemoveTag(paths, valueId);
+        TagsChanged(rows);
+    }
+
+    /// <summary>
+    /// Creates a value from what was typed ("Team: Red" goes in Team, created if needed; "Urgent" goes in Tags), or of
+    /// <paramref name="attributeId"/> when given, and gives it to the items. Returns it. Throws with a message for the user.
+    /// </summary>
+    public Tag NewValue(string text, string? color, long? attributeId, IReadOnlyList<ItemRow> rows)
+    {
+        var tag = attributeId is { } a ? _store.CreateValue(a, text, color) : _store.CreateTag(text, color);
+        if (rows.Count > 0) _store.AddTag(rows.Select(r => r.Path), tag.Id);
+        TagsChanged(rows.Count > 0 ? rows : null);
+        return tag;
+    }
+
+    public void RenameValue(long id, string name) { _store.RenameTag(id, name); TagsChanged(); }
+    public void RecolorValue(long id, string color) { _store.SetTagColor(id, color); TagsChanged(); }
+    public void DeleteValue(long id) { _store.DeleteTag(id); TagsChanged(); }
+    public TagAttribute NewAttribute(string name) { var a = _store.CreateAttribute(name); TagsChanged(); return a; }
+    public void RenameAttribute(long id, string name) { _store.RenameAttribute(id, name); TagsChanged(); }
+    public void DeleteAttribute(long id) { _store.DeleteAttribute(id); TagsChanged(); }
+
+    /// <summary>How many items have a value or any value of an attribute: for "Delete Red? 12 items have it".</summary>
+    public int CountWith(long? valueId, long? attributeId) => valueId is { } v ? _store.GetTag(v)?.Count ?? 0
+        : attributeId is { } a ? _store.QueryGroups([_store.GetValues(a).Select(t => t.Id).ToList()], TagMatch.All).Count : 0;
+
+    /// <summary>
+    /// After values changed: the sidebar (counts, names, colors), the chips of <paramref name="rows"/> (null: every row), and,
+    /// in a view of values, the list itself; a view of a value that's gone goes home.
+    /// </summary>
+    private void TagsChanged(IReadOnlyList<ItemRow>? rows = null)
+    {
+        BuildSidebar();
+        if (Current is TagNav t)
+        {
+            if (t.Values.Any(id => _store.GetTag(id) == null) || t.Attributes.Any(id => _store.GetAttribute(id) == null))
+            {
+                Navigate(StartLocation());
+                return;
+            }
+            if (t.OrbitId == null) (Title, Subtitle) = Describe(t);
+        }
+        foreach (var r in rows ?? _all) r.Chips = Chips(_store.GetTagIds(r.Path));
     }
 
     private IEnumerable<SidebarEntry> AllEntries() =>

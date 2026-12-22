@@ -14,6 +14,12 @@ public class SidebarEntry(string name, TagIcon? icon, IBrush? brush, NavLocation
     /// <summary>How many items have it, as shown (null: not shown).</summary>
     public string? Count { get; } = count;
     public string? ToolTip { get; init; }
+    /// <summary>The value this row is (null for other rows).</summary>
+    public long? ValueId { get; init; }
+    /// <summary>The attribute this row is, or the one its value belongs to.</summary>
+    public long? AttributeId { get; init; }
+    /// <summary>The Orbit this row is.</summary>
+    public string? OrbitId { get; init; }
 
     private bool _isCurrent;
     public bool IsCurrent { get => _isCurrent; set => Set(ref _isCurrent, value); }

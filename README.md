@@ -204,7 +204,8 @@ ask first; deleting values and attributes is left to Orbit and the command line.
   on Windows, Spotlight on macOS), folder listing with file ids
 - `src/Orbit` — the WPF app (builds `Orbit.exe`)
 - `src/Orbit.Desktop` — Orbit for Windows and macOS (Avalonia), being built to replace the WPF app. So far: the sidebar
-  (Orbits, attributes, locations), folder and attribute views with value chips, filter, back/forward/up.
+  (Orbits, attributes, locations), folder and attribute views with value chips, filter, back/forward/up, and tagging:
+  the Attributes menu (right-click, the Attributes button, Ctrl/Cmd+G) and new/rename/recolor/delete in the sidebar.
   `Orbit.Desktop --screenshot <file.png> [folder | tags:… | orbit:<id>] [--dark] [--size WxH]` renders it off screen.
 - `src/orbitx` — command-line tool
 - `skills/orbitx` — Claude Code skill (other AI apps connect through `orbitx mcp`)
