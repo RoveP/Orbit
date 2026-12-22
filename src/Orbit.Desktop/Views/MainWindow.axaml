@@ -6,324 +6,561 @@
         x:DataType="vm:MainViewModel"
         Title="{Binding Title, StringFormat='{}{0} – Orbit'}"
         Icon="/Assets/app.ico"
-        Width="1280" Height="800" MinWidth="720" MinHeight="420"
-        Background="{DynamicResource OrbitContentBrush}"
+        Width="1280" Height="780" MinWidth="640" MinHeight="400"
+        Background="{DynamicResource OrbitWindowBrush}"
+        TransparencyLevelHint="Mica"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaTitleBarHeightHint="40"
         DragDrop.AllowDrop="True">
+  <!-- No title bar of the system's: the tab row is the title bar (empty space drags the window). On Windows the
+       minimize/maximize/close buttons sit over its right end, on macOS the traffic lights over its left end. -->
 
   <Window.Resources>
-    <!-- One sidebar row: icon, name, count -->
+    <!-- One sidebar row: icon, name, count; the row showing gets the accent pill -->
     <DataTemplate x:Key="SideRow" x:DataType="vm:SidebarEntry">
-      <Button Classes="side" Classes.current="{Binding IsCurrent}"
-              Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).NavigateCommand}" CommandParameter="{Binding}"
-              ToolTip.Tip="{Binding ToolTip}">
-        <Grid ColumnDefinitions="Auto,*,Auto">
-          <v:TagGlyph Icon="{Binding Icon}" Brush="{Binding Brush}" Width="16" Height="16" Margin="0,0,10,0" />
-          <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-          <TextBlock Grid.Column="2" Text="{Binding Count}" Classes="subtle" FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0" />
-        </Grid>
+      <Button Classes="side" Classes.current="{Binding IsCurrent}" Click="OnSideClick" ToolTip.Tip="{Binding ToolTip}">
+        <Panel>
+          <Border Classes="pill" Margin="-10,0,0,0" IsVisible="{Binding IsCurrent}" />
+          <Grid ColumnDefinitions="Auto,*,Auto">
+            <v:TagGlyph Icon="{Binding Icon}" Brush="{Binding Brush}" Width="24" Height="18" Margin="2,0,0,0" />
+            <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="13,0,0,0" />
+            <TextBlock Grid.Column="2" Text="{Binding Count}" Classes="faint" FontSize="11.5" VerticalAlignment="Center" Margin="6,0,2,0" />
+          </Grid>
+        </Panel>
       </Button>
     </DataTemplate>
 
-    <!-- A value on an item -->
+    <!-- A value on an item: a tinted pill with its icon -->
     <DataTemplate x:Key="Chip" x:DataType="vm:TagChip">
-      <Border Background="{Binding Background}" CornerRadius="9" Padding="6,2,8,2" ToolTip.Tip="{Binding FullName}">
-        <StackPanel Orientation="Horizontal" Spacing="4">
-          <v:TagGlyph Icon="{Binding Icon}" Brush="{Binding Brush}" Width="11" Height="11" VerticalAlignment="Center" />
-          <TextBlock Text="{Binding Name}" Foreground="{Binding Brush}" FontSize="12" FontWeight="Medium" VerticalAlignment="Center" />
+      <Border Background="{Binding Background}" BorderBrush="{Binding Outline}" BorderThickness="1" CornerRadius="10" Height="20"
+              Padding="7,0,8,0" ToolTip.Tip="{Binding FullName}">
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <v:TagGlyph Icon="{Binding Icon}" Brush="{Binding Brush}" Width="14" Height="14" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding Name}" Margin="5,0,0,1" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource OrbitTextBrush}" />
         </StackPanel>
       </Border>
     </DataTemplate>
   </Window.Resources>
 
   <Window.Styles>
-    <!-- Tabs: a ListBox drawn as a tab strip -->
+    <!-- Tabs: a ListBox drawn as a tab strip; the tab in front joins the bars below it -->
     <Style Selector="ListBox.tabs > ListBoxItem">
-      <Setter Property="Padding" Value="0" />
-      <Setter Property="Margin" Value="0,0,2,0" />
-      <Setter Property="CornerRadius" Value="8,8,0,0" />
+      <Setter Property="Padding" Value="10,0,4,0" />
+      <Setter Property="Height" Value="34" />
       <Setter Property="MinWidth" Value="120" />
       <Setter Property="MaxWidth" Value="220" />
+      <Setter Property="Margin" Value="0,0,2,0" />
+      <Setter Property="CornerRadius" Value="7,7,0,0" />
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
-    <Style Selector="ListBox.tabs > ListBoxItem:selected /template/ ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource OrbitContentBrush}" />
+    <Style Selector="ListBox.tabs > ListBoxItem /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
     </Style>
-    <Style Selector="ListBox.tabs > ListBoxItem:selected:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource OrbitContentBrush}" />
+    <Style Selector="ListBox.tabs > ListBoxItem:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource OrbitHoverBrush}" />
     </Style>
-    <Style Selector="ListBox.tabs > ListBoxItem:not(:selected):not(:pointerover) Button.tabclose">
-      <Setter Property="Opacity" Value="0" />
+    <Style Selector="ListBox.tabs > ListBoxItem:selected /template/ ContentPresenter, ListBox.tabs > ListBoxItem:selected:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource OrbitLayerBrush}" />
     </Style>
+    <Style Selector="ListBox.tabs > ListBoxItem:selected Border.tabsep">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+
+    <!-- File rows: a soft fill on hover, a stronger one and the accent pill when selected -->
+    <Style Selector="ListBox.files > ListBoxItem">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="MinHeight" Value="32" />
+      <Setter Property="Margin" Value="4,0" />
+      <Setter Property="CornerRadius" Value="5" />
+    </Style>
+    <Style Selector="ListBox.files > ListBoxItem /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox.files > ListBoxItem:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource OrbitHoverBrush}" />
+    </Style>
+    <Style Selector="ListBox.files > ListBoxItem:selected /template/ ContentPresenter, ListBox.files > ListBoxItem:selected:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource OrbitSelectedBrush}" />
+    </Style>
+    <Style Selector="ListBox.files > ListBoxItem.group:pointerover /template/ ContentPresenter, ListBox.files > ListBoxItem.group:selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox.tiles > ListBoxItem">
+      <Setter Property="Padding" Value="2" />
+      <Setter Property="Margin" Value="2" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox.tiles > ListBoxItem /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox.tiles > ListBoxItem:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource OrbitHoverBrush}" />
+    </Style>
+    <Style Selector="ListBox.tiles > ListBoxItem:selected /template/ ContentPresenter, ListBox.tiles > ListBoxItem:selected:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource OrbitSelectedBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource OrbitAccentBrush}" />
+    </Style>
+    <Style Selector="ListBox.tiles > ListBoxItem.group:pointerover /template/ ContentPresenter, ListBox.tiles > ListBoxItem.group:selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+
     <!-- Column headers -->
     <Style Selector="Button.header">
       <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Padding" Value="12,6" />
-      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Height" Value="26" />
+      <Setter Property="Margin" Value="1,2" />
+      <Setter Property="Padding" Value="9,0" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource OrbitSubtleTextBrush}" />
     </Style>
     <Style Selector="Button.header:pointerover /template/ ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource OrbitHoverBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource OrbitSubtleTextBrush}" />
     </Style>
   </Window.Styles>
 
-  <Grid ColumnDefinitions="248,Auto,*">
+  <Grid RowDefinitions="Auto,Auto,Auto,*">
 
-    <!-- ===== Sidebar ===== -->
-    <Border x:Name="Sidebar" Background="{DynamicResource OrbitSidebarBrush}" BorderThickness="0,0,1,0" BorderBrush="{DynamicResource OrbitDividerBrush}">
-      <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="0,10,0,16">
-          <ItemsControl ItemsSource="{Binding Pages}" ItemTemplate="{StaticResource SideRow}" />
-
-          <TextBlock Classes="section" Text="ORBITS" IsVisible="{Binding Orbits.Count}" />
-          <ItemsControl ItemsSource="{Binding Orbits}" ItemTemplate="{StaticResource SideRow}" />
-
-          <!-- Right-click it for New attribute / New value -->
-          <TextBlock x:Name="AttributesHeader" Classes="section" Text="ATTRIBUTES" Background="Transparent" />
-          <ItemsControl ItemsSource="{Binding Attributes}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:AttributeEntry">
-                <StackPanel>
-                  <Grid ColumnDefinitions="*,Auto">
-                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource SideRow}" />
-                    <Button Grid.Column="1" Classes="tool" Padding="4" Margin="0,0,10,0"
-                            Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ToggleCommand}" CommandParameter="{Binding}"
-                            ToolTip.Tip="Show or hide its values">
-                      <v:TagGlyph Icon="{Binding Chevron}" Brush="{DynamicResource OrbitSubtleTextBrush}" Width="12" Height="12" />
-                    </Button>
-                  </Grid>
-                  <ItemsControl ItemsSource="{Binding Values}" IsVisible="{Binding IsExpanded}" Margin="18,0,0,0"
-                                ItemTemplate="{StaticResource SideRow}" />
-                </StackPanel>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-
-          <TextBlock Classes="section" Text="QUICK ACCESS" />
-          <ItemsControl ItemsSource="{Binding Folders}" ItemTemplate="{StaticResource SideRow}" />
-          <TextBlock Classes="section" Text="DRIVES" />
-          <ItemsControl ItemsSource="{Binding Drives}" ItemTemplate="{StaticResource SideRow}" />
-        </StackPanel>
-      </ScrollViewer>
-    </Border>
-
-    <!-- Drag the sidebar's edge to resize it -->
-    <GridSplitter Grid.Column="1" Width="5" Margin="-3,0,-2,0" Background="Transparent" ResizeDirection="Columns" />
-
-    <!-- ===== Content ===== -->
-    <DockPanel Grid.Column="2">
-
-      <!-- Tabs -->
-      <Border DockPanel.Dock="Top" Background="{DynamicResource OrbitSidebarBrush}" Padding="8,6,8,0"
-              BorderThickness="0,0,0,1" BorderBrush="{DynamicResource OrbitDividerBrush}">
-        <StackPanel Orientation="Horizontal">
-          <ListBox x:Name="TabStrip" Classes="tabs" ItemsSource="{Binding Tabs}" SelectedItem="{Binding Tab}" Background="Transparent"
-                   ScrollViewer.HorizontalScrollBarVisibility="Hidden">
-            <ListBox.ItemsPanel>
-              <ItemsPanelTemplate>
-                <StackPanel Orientation="Horizontal" />
-              </ItemsPanelTemplate>
-            </ListBox.ItemsPanel>
-            <ListBox.ItemTemplate>
-              <DataTemplate x:DataType="vm:TabViewModel">
-                <Grid ColumnDefinitions="*,Auto" Background="Transparent" ToolTip.Tip="{Binding Subtitle}" Height="32">
-                  <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="12,0,4,0"
-                             FontSize="13" Foreground="{DynamicResource OrbitTextBrush}" />
-                  <Button Grid.Column="1" Classes="tool tabclose" Padding="4" Margin="0,0,6,0" ToolTip.Tip="Close tab (Ctrl+W)"
+    <!-- ===== Tabs: also the title bar ===== -->
+    <Grid x:Name="TabRow" Background="Transparent" Margin="6,6,6,0" PointerPressed="OnTitleBarPressed" DoubleTapped="OnTitleBarDoubleTapped">
+      <DockPanel LastChildFill="False">
+        <Image x:Name="AppIcon" DockPanel.Dock="Left" Source="/Assets/app.ico" Width="18" Height="18" Margin="8,0,10,0" VerticalAlignment="Center"
+               ToolTip.Tip="Orbit" />
+        <ListBox x:Name="TabStrip" DockPanel.Dock="Left" Classes="tabs" ItemsSource="{Binding Tabs}" SelectedItem="{Binding Tab}" Background="Transparent"
+                 ScrollViewer.HorizontalScrollBarVisibility="Hidden" ScrollViewer.VerticalScrollBarVisibility="Disabled" Padding="0">
+          <ListBox.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Orientation="Horizontal" />
+            </ItemsPanelTemplate>
+          </ListBox.ItemsPanel>
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:TabViewModel">
+              <Panel Background="Transparent" ToolTip.Tip="{Binding Subtitle}">
+                <Border Classes="tabsep" Width="1" Height="16" HorizontalAlignment="Right" Margin="0,0,-5,0" Background="{DynamicResource OrbitDividerBrush}" />
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Classes="icon" Width="22" Height="22" Margin="6,0,0,0" ToolTip.Tip="Close tab (Ctrl+W)"
                           Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).CloseTabCommand}" CommandParameter="{Binding}">
-                    <v:TagGlyph Icon="{x:Static v:Icons.Close}" Brush="{DynamicResource OrbitSubtleTextBrush}" Width="11" Height="11" />
+                    <v:TagGlyph Icon="{x:Static v:Icons.Close}" Brush="{DynamicResource OrbitTextBrush}" Width="10" Height="10" />
                   </Button>
-                </Grid>
-              </DataTemplate>
-            </ListBox.ItemTemplate>
-          </ListBox>
-          <Button Classes="tool" Command="{Binding NewTabCommand}" ToolTip.Tip="New tab (Ctrl+T)" VerticalAlignment="Center" Margin="2,0,0,4">
-            <v:TagGlyph Icon="{x:Static v:Icons.Plus}" Brush="{DynamicResource OrbitSubtleTextBrush}" Width="14" Height="14" />
-          </Button>
-        </StackPanel>
-      </Border>
+                  <ItemsControl DockPanel.Dock="Left" ItemsSource="{Binding TabIcons}" VerticalAlignment="Center" Margin="0,0,8,0">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <StackPanel Orientation="Horizontal" Spacing="-3" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:TabIcon">
+                        <v:TagGlyph Icon="{Binding Icon}" Brush="{Binding Brush}" Width="18" Height="15" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontSize="12.5"
+                             Foreground="{DynamicResource OrbitTextBrush}" />
+                </DockPanel>
+              </Panel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <Button x:Name="NewTabButton" DockPanel.Dock="Left" Classes="icon" Width="30" Height="30" Margin="4,0,0,0" VerticalAlignment="Center"
+                Command="{Binding NewTabCommand}" ToolTip.Tip="New tab (Ctrl+T)">
+          <v:TagGlyph Icon="{x:Static v:Icons.Plus}" Brush="{DynamicResource OrbitTextBrush}" Width="13" Height="13" />
+        </Button>
+      </DockPanel>
+    </Grid>
 
-      <!-- Toolbar -->
-      <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*,Auto" Margin="12,10,16,4">
-        <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
-          <Button Classes="tool" Command="{Binding Tab.BackCommand}" ToolTip.Tip="Back">
+    <!-- ===== Navigation: back, forward, up, refresh; the address; search ===== -->
+    <Border Grid.Row="1" Background="{DynamicResource OrbitLayerBrush}" Padding="6,6,6,4">
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" MinWidth="120" />
+          <ColumnDefinition Width="0.5*" MinWidth="140" MaxWidth="300" />
+        </Grid.ColumnDefinitions>
+        <StackPanel Orientation="Horizontal">
+          <Button Classes="icon" Command="{Binding Tab.BackCommand}" ToolTip.Tip="Back (Alt+Left)">
             <v:TagGlyph Icon="{x:Static v:Icons.Back}" Brush="{DynamicResource OrbitTextBrush}" Width="16" Height="16" />
           </Button>
-          <Button Classes="tool" Command="{Binding Tab.ForwardCommand}" ToolTip.Tip="Forward">
+          <Button Classes="icon" Command="{Binding Tab.ForwardCommand}" ToolTip.Tip="Forward (Alt+Right)">
             <v:TagGlyph Icon="{x:Static v:Icons.Forward}" Brush="{DynamicResource OrbitTextBrush}" Width="16" Height="16" />
           </Button>
-          <Button Classes="tool" Command="{Binding Tab.UpCommand}" ToolTip.Tip="Up">
+          <Button Classes="icon" Command="{Binding Tab.UpCommand}" ToolTip.Tip="Up (Alt+Up)">
             <v:TagGlyph Icon="{x:Static v:Icons.Up}" Brush="{DynamicResource OrbitTextBrush}" Width="16" Height="16" />
           </Button>
-          <Button Classes="tool" Command="{Binding Tab.RefreshCommand}" ToolTip.Tip="Refresh (F5)">
-            <v:TagGlyph Icon="{x:Static v:Icons.Refresh}" Brush="{DynamicResource OrbitTextBrush}" Width="16" Height="16" />
+          <Button Classes="icon" Command="{Binding Tab.RefreshCommand}" ToolTip.Tip="Refresh (F5)" Margin="0,0,6,0">
+            <v:TagGlyph Icon="{x:Static v:Icons.Refresh}" Brush="{DynamicResource OrbitTextBrush}" Width="15" Height="15" />
           </Button>
         </StackPanel>
 
-        <!-- Title and where it is; click it (or Ctrl+L) to type a place to go -->
-        <Panel Grid.Column="1" Margin="14,0" VerticalAlignment="Center">
-          <StackPanel x:Name="TitleBlock" Background="Transparent" Cursor="IBeam" PointerPressed="OnTitlePressed"
-                      ToolTip.Tip="Click to type a folder, or tags:, orbit: or search:">
-            <TextBlock Text="{Binding Tab.Title}" FontSize="20" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                       Foreground="{DynamicResource OrbitTextBrush}" />
-            <TextBlock Text="{Binding Tab.Subtitle}" Classes="subtle" FontSize="12" TextTrimming="PathSegmentEllipsis" />
-          </StackPanel>
-          <TextBox x:Name="AddressBox" IsVisible="False" VerticalAlignment="Center" Background="{DynamicResource OrbitFieldBrush}"
-                   CornerRadius="8" KeyDown="OnAddressKeyDown" LostFocus="OnAddressLostFocus" />
-        </Panel>
+        <!-- The address: breadcrumbs; click empty space (or Ctrl+L) to type a place to go -->
+        <Border Grid.Column="1" Classes="field">
+          <Panel>
+            <DockPanel x:Name="TitleBlock" Background="Transparent" Cursor="IBeam" PointerPressed="OnTitlePressed">
+              <v:TagGlyph DockPanel.Dock="Left" Icon="{Binding Tab.PlaceIcon}" Brush="{DynamicResource OrbitSubtleTextBrush}" Width="15" Height="15" Margin="10,0,4,0" />
+              <ScrollViewer x:Name="CrumbScroll" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" VerticalAlignment="Center">
+                <ItemsControl ItemsSource="{Binding Tab.Crumbs}" VerticalAlignment="Center" HorizontalAlignment="Left">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <StackPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:Crumb">
+                      <StackPanel Orientation="Horizontal">
+                        <Button Classes="crumb" Content="{Binding Name}" Click="OnCrumbClick" Cursor="Arrow" />
+                        <v:TagGlyph Icon="{x:Static v:Icons.ChevronRight}" Brush="{DynamicResource OrbitSubtleTextBrush}" Width="10" Height="10" Margin="1,0" />
+                      </StackPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </DockPanel>
+            <TextBox x:Name="AddressBox" Classes="plain" IsVisible="False" Padding="10,0" KeyDown="OnAddressKeyDown" LostFocus="OnAddressLostFocus" />
+          </Panel>
+        </Border>
 
-        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-          <Button x:Name="AttributesButton" Classes="tool" Click="OnAttributesButton" ToolTip.Tip="Give the selected items values (Ctrl+G)"
-                  IsVisible="{Binding Tab.IsList}">
-            <StackPanel Orientation="Horizontal" Spacing="6">
-              <v:TagGlyph Icon="{x:Static v:Icons.Tag}" Brush="{DynamicResource OrbitTextBrush}" Width="15" Height="15" />
+        <!-- Search -->
+        <Border Grid.Column="2" Classes="field" Margin="6,0,0,0">
+          <TextBox x:Name="SearchBox" Classes="plain" PlaceholderText="{Binding Tab.SearchPlaceholder}" Text="{Binding Tab.SearchText}"
+                   Padding="4,0,8,0" KeyDown="OnSearchKeyDown">
+            <TextBox.InnerLeftContent>
+              <v:TagGlyph Icon="{x:Static v:Icons.Search}" Brush="{DynamicResource OrbitSubtleTextBrush}" Width="14" Height="14" Margin="10,0,2,0" />
+            </TextBox.InnerLeftContent>
+          </TextBox>
+        </Border>
+      </Grid>
+    </Border>
+
+    <!-- ===== Command bar ===== -->
+    <Border Grid.Row="2" Background="{DynamicResource OrbitLayerBrush}" Padding="6,0,6,6" IsVisible="{Binding !Tab.IsPage}"
+            BorderBrush="{DynamicResource OrbitDividerBrush}" BorderThickness="0,0,0,1">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+          <Button x:Name="SortButton" Classes="cmd" Click="OnSortButton" ToolTip.Tip="Sort and group" IsEnabled="{Binding Tab.IsList}">
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <v:TagGlyph Icon="{x:Static v:Icons.Sort}" Brush="{DynamicResource OrbitAccentTextBrush}" Width="16" Height="16" />
+              <TextBlock Text="Sort" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <Button x:Name="ViewButton" Classes="cmd" Click="OnViewButton" ToolTip.Tip="View (Ctrl+mouse wheel changes the size)" IsEnabled="{Binding Tab.IsList}">
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <Panel Width="16" Height="16">
+                <v:TagGlyph Icon="{x:Static v:Icons.Details}" Brush="{DynamicResource OrbitAccentTextBrush}" IsVisible="{Binding Tab.IsDetails}" />
+                <v:TagGlyph Icon="{x:Static v:Icons.Grid}" Brush="{DynamicResource OrbitAccentTextBrush}" IsVisible="{Binding Tab.IsIcons}" />
+              </Panel>
+              <TextBlock Text="View" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <ToggleButton x:Name="PreviewToggle" Classes="cmd" Click="OnPreviewToggle" ToolTip.Tip="Preview pane (Alt+P)">
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <v:TagGlyph Icon="{x:Static v:Icons.PreviewPane}" Brush="{DynamicResource OrbitAccentTextBrush}" Width="16" Height="16" />
+              <TextBlock Text="Preview" VerticalAlignment="Center" />
+            </StackPanel>
+          </ToggleButton>
+          <Button x:Name="MoreButton" Classes="cmd" Click="OnMoreButton" ToolTip.Tip="More">
+            <v:TagGlyph Icon="{x:Static v:Icons.More}" Brush="{DynamicResource OrbitTextBrush}" Width="16" Height="16" />
+          </Button>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal">
+          <Button Classes="cmd" Click="OnNewFolderButton" ToolTip.Tip="New folder (Ctrl+Shift+N)" IsEnabled="{Binding Tab.IsFolder}">
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <v:TagGlyph Icon="{x:Static v:Icons.NewFolder}" Brush="{DynamicResource OrbitAccentTextBrush}" Width="16" Height="16" />
+              <TextBlock Text="New folder" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <Rectangle Width="1" Height="18" Fill="{DynamicResource OrbitDividerBrush}" Margin="4,0" />
+          <Button Classes="icon" ToolTip.Tip="Cut (Ctrl+X)" Click="OnCutButton" IsEnabled="{Binding Tab.HasSelection}">
+            <v:TagGlyph Icon="{x:Static v:Icons.Cut}" Brush="{DynamicResource OrbitTextBrush}" Width="16" Height="16" />
+          </Button>
+          <Button Classes="icon" ToolTip.Tip="Copy (Ctrl+C)" Click="OnCopyButton" IsEnabled="{Binding Tab.HasSelection}">
+            <v:TagGlyph Icon="{x:Static v:Icons.Copy}" Brush="{DynamicResource OrbitTextBrush}" Width="16" Height="16" />
+          </Button>
+          <Button Classes="icon" ToolTip.Tip="Paste (Ctrl+V)" Click="OnPasteButton" IsEnabled="{Binding Tab.IsFolder}">
+            <v:TagGlyph Icon="{x:Static v:Icons.Paste}" Brush="{DynamicResource OrbitTextBrush}" Width="16" Height="16" />
+          </Button>
+          <Button Classes="icon" ToolTip.Tip="Rename (F2)" Click="OnRenameButton" IsEnabled="{Binding Tab.HasOneSelected}">
+            <v:TagGlyph Icon="{x:Static v:Icons.Rename}" Brush="{DynamicResource OrbitTextBrush}" Width="16" Height="16" />
+          </Button>
+          <Button Classes="icon" ToolTip.Tip="Delete (Del)" Click="OnDeleteButton" IsEnabled="{Binding Tab.HasSelection}">
+            <v:TagGlyph Icon="{x:Static v:Icons.Trash}" Brush="{DynamicResource OrbitTextBrush}" Width="16" Height="16" />
+          </Button>
+          <Rectangle Width="1" Height="18" Fill="{DynamicResource OrbitDividerBrush}" Margin="4,0" />
+          <Button x:Name="AttributesButton" Classes="cmd" Click="OnAttributesButton" ToolTip.Tip="Set attributes on the selection (Ctrl+G)"
+                  IsEnabled="{Binding Tab.HasSelection}">
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <v:TagGlyph Icon="{x:Static v:Icons.TagOutline}" Brush="{DynamicResource OrbitAccentTextBrush}" Width="16" Height="16" />
               <TextBlock Text="Attributes" VerticalAlignment="Center" />
             </StackPanel>
           </Button>
-          <Button x:Name="SortButton" Classes="tool" Click="OnSortButton" ToolTip.Tip="Sort by" IsVisible="{Binding Tab.IsList}">
-            <v:TagGlyph Icon="{x:Static v:Icons.Sort}" Brush="{DynamicResource OrbitTextBrush}" Width="16" Height="16" />
-          </Button>
-          <Button x:Name="GroupButton" Classes="tool" Click="OnGroupButton" ToolTip.Tip="Group by" IsVisible="{Binding Tab.IsList}">
-            <v:TagGlyph Icon="{x:Static v:Icons.Group}" Brush="{DynamicResource OrbitTextBrush}" Width="16" Height="16" />
-          </Button>
-          <Button x:Name="ViewButton" Classes="tool" Click="OnViewButton" ToolTip.Tip="Details or icons" IsVisible="{Binding Tab.IsList}" Margin="0,0,6,0">
-            <Panel Width="16" Height="16">
-              <v:TagGlyph Icon="{x:Static v:Icons.Details}" Brush="{DynamicResource OrbitTextBrush}" IsVisible="{Binding Tab.IsDetails}" />
-              <v:TagGlyph Icon="{x:Static v:Icons.Grid}" Brush="{DynamicResource OrbitTextBrush}" IsVisible="{Binding Tab.IsIcons}" />
-            </Panel>
-          </Button>
-          <TextBox x:Name="SearchBox" Width="280" PlaceholderText="{Binding Tab.SearchPlaceholder}" Text="{Binding Tab.SearchText}"
-                   VerticalAlignment="Center" Background="{DynamicResource OrbitFieldBrush}" CornerRadius="8" KeyDown="OnSearchKeyDown">
-            <TextBox.InnerLeftContent>
-              <v:TagGlyph Icon="{x:Static v:Icons.Search}" Brush="{DynamicResource OrbitSubtleTextBrush}" Width="14" Height="14" Margin="10,0,0,0" />
-            </TextBox.InnerLeftContent>
-          </TextBox>
         </StackPanel>
-      </Grid>
+      </DockPanel>
+    </Border>
 
-      <!-- Status bar -->
-      <Border DockPanel.Dock="Bottom" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource OrbitDividerBrush}" Padding="16,6"
-              IsVisible="{Binding Tab.IsList}">
-        <TextBlock Text="{Binding Tab.Status}" Classes="subtle" FontSize="12" TextTrimming="CharacterEllipsis" />
-      </Border>
+    <!-- ===== Sidebar, files, preview ===== -->
+    <Grid Grid.Row="3" x:Name="MainArea" ColumnDefinitions="250,Auto,*">
 
-      <Grid x:Name="Body" ColumnDefinitions="*,Auto,Auto">
+      <ScrollViewer x:Name="Sidebar" HorizontalScrollBarVisibility="Disabled" Padding="0,4,0,12">
+        <StackPanel>
+          <!-- Orbits: saved attribute views. Right-click here to make one. -->
+          <StackPanel x:Name="OrbitsSection" Background="Transparent">
+            <TextBlock Classes="section" Text="Orbits" Margin="14,8,8,4" />
+            <ItemsControl ItemsSource="{Binding Orbits}" ItemTemplate="{StaticResource SideRow}" />
+            <TextBlock Margin="14,6,14,8" TextWrapping="Wrap" TextAlignment="Center" FontSize="12" Classes="faint"
+                       Text="Pin attribute selections as Orbits for quick access." ToolTip.Tip="Right-click here to make a new Orbit" />
+          </StackPanel>
 
-        <!-- Pages (Home, Welcome) -->
-        <ContentControl x:Name="PageHost" IsVisible="{Binding Tab.IsPage}" />
+          <Rectangle Classes="divider" />
 
-        <!-- The list -->
-        <DockPanel x:Name="ListArea" IsVisible="{Binding Tab.IsList}">
-          <Border DockPanel.Dock="Top" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource OrbitDividerBrush}" Margin="12,8,12,0"
-                  IsVisible="{Binding Tab.IsDetails}">
-            <v:ColumnHeader x:Name="Header" />
-          </Border>
-
-          <Grid>
-            <ListBox x:Name="List" ItemsSource="{Binding Tab.Items}" SelectionMode="Multiple" Background="Transparent" Margin="12,2,12,0"
-                     IsVisible="{Binding Tab.IsDetails}">
-              <ListBox.Styles>
-                <Style Selector="ListBoxItem">
-                  <Setter Property="Padding" Value="0" />
-                  <Setter Property="MinHeight" Value="34" />
-                  <Setter Property="CornerRadius" Value="6" />
-                </Style>
-              </ListBox.Styles>
-              <ListBox.DataTemplates>
-                <DataTemplate DataType="vm:ItemRow">
-                  <v:ColumnsPanel Background="Transparent" ToolTip.Tip="{Binding Path}">
-                    <StackPanel v:ColumnsPanel.Column="Name" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center" Margin="12,0,8,0">
-                      <Panel Width="18" Height="18">
-                        <v:TagGlyph Icon="{Binding Icon}" Brush="{DynamicResource OrbitFolderBrush}" IsVisible="{Binding IsDirectory}" />
-                        <v:TagGlyph Icon="{Binding Icon}" Brush="{DynamicResource OrbitFileBrush}" IsVisible="{Binding !IsDirectory}" />
+          <!-- Attributes and their values. Right-click the header for New attribute. -->
+          <DockPanel x:Name="AttributesHeader" Background="Transparent" Margin="0,10,8,0">
+            <Button DockPanel.Dock="Right" Classes="cmd" Height="26" Padding="7,0" Click="OnMatchClick"
+                    ToolTip.Tip="With several selected: show items that have ALL of them, or ANY of them. An attribute counts as any one of its values.">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Text="Match " Classes="subtle" FontSize="11.5" />
+                <TextBlock Text="{Binding MatchLabel}" FontWeight="SemiBold" FontSize="11.5" />
+              </StackPanel>
+            </Button>
+            <Button DockPanel.Dock="Left" Classes="icon" Width="22" Height="22" Margin="7,0,1,0" Click="OnTagsSectionToggle" ToolTip.Tip="Show or hide the attributes">
+              <Panel Width="10" Height="10">
+                <v:TagGlyph Icon="{x:Static v:Icons.ChevronDown}" Brush="{DynamicResource OrbitSubtleTextBrush}" IsVisible="{Binding TagsExpanded}" />
+                <v:TagGlyph Icon="{x:Static v:Icons.ChevronRight}" Brush="{DynamicResource OrbitSubtleTextBrush}" IsVisible="{Binding !TagsExpanded}" />
+              </Panel>
+            </Button>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <TextBlock Classes="section" Text="Attributes" />
+              <!-- Folds or unfolds every attribute: two small chevrons pointing the way it will go -->
+              <Button Classes="icon" Width="22" Height="22" Margin="4,0,0,0" Click="OnFoldAllClick" ToolTip.Tip="Collapse or expand all attributes">
+                <Panel Width="10" Height="12">
+                  <StackPanel IsVisible="{Binding !AllFolded}" Spacing="-5">
+                    <v:TagGlyph Icon="{x:Static v:Icons.ChevronUp}" Brush="{DynamicResource OrbitTextBrush}" Width="9" Height="9" />
+                    <v:TagGlyph Icon="{x:Static v:Icons.ChevronUp}" Brush="{DynamicResource OrbitTextBrush}" Width="9" Height="9" />
+                  </StackPanel>
+                  <StackPanel IsVisible="{Binding AllFolded}" Spacing="-5">
+                    <v:TagGlyph Icon="{x:Static v:Icons.ChevronDown}" Brush="{DynamicResource OrbitTextBrush}" Width="9" Height="9" />
+                    <v:TagGlyph Icon="{x:Static v:Icons.ChevronDown}" Brush="{DynamicResource OrbitTextBrush}" Width="9" Height="9" />
+                  </StackPanel>
+                </Panel>
+              </Button>
+            </StackPanel>
+          </DockPanel>
+          <StackPanel IsVisible="{Binding TagsExpanded}">
+            <ItemsControl ItemsSource="{Binding Attributes}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:AttributeEntry">
+                  <StackPanel>
+                    <!-- An attribute: selecting it shows items with any of its values; the chevron folds them -->
+                    <Button Classes="side" Classes.current="{Binding IsCurrent}" Click="OnSideClick">
+                      <Panel>
+                        <Border Classes="pill" Margin="-10,0,0,0" IsVisible="{Binding IsCurrent}" />
+                        <StackPanel Orientation="Horizontal">
+                          <v:TagGlyph Icon="{Binding Icon}" Brush="{DynamicResource OrbitSubtleTextBrush}" Width="24" Height="18" Margin="2,0,0,0" />
+                          <TextBlock Text="{Binding Name}" Margin="13,0,4,0" VerticalAlignment="Center" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                          <Button Classes="icon" Width="18" Height="18" Cursor="Hand" ToolTip.Tip="Show or hide its values"
+                                  Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ToggleCommand}" CommandParameter="{Binding}">
+                            <v:TagGlyph Icon="{Binding Chevron}" Brush="{DynamicResource OrbitSubtleTextBrush}" Width="10" Height="10" />
+                          </Button>
+                        </StackPanel>
                       </Panel>
-                      <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
-                                 Foreground="{DynamicResource OrbitTextBrush}" />
-                    </StackPanel>
-                    <ItemsControl v:ColumnsPanel.Column="Values" ItemsSource="{Binding Chips}" VerticalAlignment="Center" ClipToBounds="True"
-                                  Margin="12,0,8,0" ItemTemplate="{StaticResource Chip}">
-                      <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                          <StackPanel Orientation="Horizontal" Spacing="4" />
-                        </ItemsPanelTemplate>
-                      </ItemsControl.ItemsPanel>
-                    </ItemsControl>
-                    <TextBlock v:ColumnsPanel.Column="Location" Text="{Binding Location}" Classes="subtle" FontSize="12" VerticalAlignment="Center"
-                               Margin="12,0,8,0" TextTrimming="PathSegmentEllipsis" />
-                    <TextBlock v:ColumnsPanel.Column="Modified" Text="{Binding Modified}" Classes="subtle" FontSize="12" VerticalAlignment="Center"
-                               Margin="12,0,8,0" TextTrimming="CharacterEllipsis" />
-                    <TextBlock v:ColumnsPanel.Column="Type" Text="{Binding Kind}" Classes="subtle" FontSize="12" VerticalAlignment="Center"
-                               Margin="12,0,8,0" TextTrimming="CharacterEllipsis" />
-                    <TextBlock v:ColumnsPanel.Column="Size" Text="{Binding Size}" Classes="subtle" FontSize="12" VerticalAlignment="Center"
-                               HorizontalAlignment="Right" Margin="0,0,12,0" />
-                  </v:ColumnsPanel>
-                </DataTemplate>
-                <DataTemplate DataType="vm:GroupHeader">
-                  <Border Background="Transparent" Padding="8,12,8,4" PointerPressed="OnGroupHeaderPressed">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                      <v:TagGlyph Icon="{Binding Chevron}" Brush="{DynamicResource OrbitSubtleTextBrush}" Width="12" Height="12" VerticalAlignment="Center" />
-                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{DynamicResource OrbitTextBrush}" VerticalAlignment="Center" />
-                      <TextBlock Text="{Binding Count}" Classes="subtle" FontSize="12" VerticalAlignment="Center" />
-                    </StackPanel>
-                  </Border>
-                </DataTemplate>
-              </ListBox.DataTemplates>
-            </ListBox>
-
-            <ListBox x:Name="IconList" ItemsSource="{Binding Tab.Items}" SelectionMode="Multiple" Background="Transparent" Margin="12,8,12,0"
-                     IsVisible="{Binding Tab.IsIcons}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-              <ListBox.ItemsPanel>
-                <ItemsPanelTemplate>
-                  <WrapPanel Orientation="Horizontal" />
-                </ItemsPanelTemplate>
-              </ListBox.ItemsPanel>
-              <ListBox.Styles>
-                <Style Selector="ListBoxItem">
-                  <Setter Property="Padding" Value="6" />
-                  <Setter Property="Margin" Value="2" />
-                  <Setter Property="CornerRadius" Value="8" />
-                </Style>
-              </ListBox.Styles>
-              <ListBox.DataTemplates>
-                <DataTemplate DataType="vm:ItemRow">
-                  <StackPanel Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).Tab.IconCellWidth}" Spacing="6" ToolTip.Tip="{Binding Path}">
-                    <Panel Height="{Binding $parent[Window].((vm:MainViewModel)DataContext).Tab.IconSize}"
-                           Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).Tab.IconSize}" HorizontalAlignment="Center">
-                      <v:TagGlyph Icon="{Binding Icon}" Brush="{DynamicResource OrbitFolderBrush}" IsVisible="{Binding ShowFolderGlyph}" Margin="8" />
-                      <v:TagGlyph Icon="{Binding Icon}" Brush="{DynamicResource OrbitFileBrush}" IsVisible="{Binding ShowFileGlyph}" Margin="8" />
-                      <Image Source="{Binding Thumbnail}" IsVisible="{Binding HasThumbnail}" Stretch="Uniform" />
-                    </Panel>
-                    <TextBlock Text="{Binding Name}" TextAlignment="Center" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
-                               FontSize="12" Foreground="{DynamicResource OrbitTextBrush}" />
-                    <ItemsControl ItemsSource="{Binding Chips}" HorizontalAlignment="Center" ItemTemplate="{StaticResource Chip}" IsVisible="{Binding HasChips}">
-                      <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                          <WrapPanel Orientation="Horizontal" HorizontalAlignment="Center" ItemSpacing="3" LineSpacing="3" />
-                        </ItemsPanelTemplate>
-                      </ItemsControl.ItemsPanel>
-                    </ItemsControl>
+                    </Button>
+                    <ItemsControl ItemsSource="{Binding Values}" IsVisible="{Binding IsExpanded}" Margin="18,0,0,0" ItemTemplate="{StaticResource SideRow}" />
                   </StackPanel>
                 </DataTemplate>
-                <DataTemplate DataType="vm:GroupHeader">
-                  <Border Background="Transparent" Padding="4,10,4,2" PointerPressed="OnGroupHeaderPressed"
-                          Width="{Binding $parent[ScrollViewer].Viewport.Width}">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                      <v:TagGlyph Icon="{Binding Chevron}" Brush="{DynamicResource OrbitSubtleTextBrush}" Width="12" Height="12" VerticalAlignment="Center" />
-                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{DynamicResource OrbitTextBrush}" VerticalAlignment="Center" />
-                      <TextBlock Text="{Binding Count}" Classes="subtle" FontSize="12" VerticalAlignment="Center" />
-                    </StackPanel>
-                  </Border>
-                </DataTemplate>
-              </ListBox.DataTemplates>
-            </ListBox>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Margin="16,8,14,0" TextWrapping="Wrap" FontSize="11.5" Classes="faint"
+                       Text="Ctrl+click to combine. Drop files on a value to give it to them." />
+          </StackPanel>
 
-            <TextBlock Text="{Binding Tab.Error}" IsVisible="{Binding Tab.HasError}" Classes="subtle" HorizontalAlignment="Center"
-                       TextWrapping="Wrap" MaxWidth="460" TextAlignment="Center" Margin="0,60,0,0" />
-          </Grid>
-        </DockPanel>
+          <Rectangle Classes="divider" Margin="14,12,14,6" />
+
+          <!-- Locations: the regular file explorer, below what Orbit is about -->
+          <Button Classes="side" Height="28" Padding="4,0" Margin="6,4,6,0" Click="OnPlacesToggle">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <Panel Width="10" Height="10">
+                <v:TagGlyph Icon="{x:Static v:Icons.ChevronDown}" Brush="{DynamicResource OrbitSubtleTextBrush}" IsVisible="{Binding PlacesExpanded}" />
+                <v:TagGlyph Icon="{x:Static v:Icons.ChevronRight}" Brush="{DynamicResource OrbitSubtleTextBrush}" IsVisible="{Binding !PlacesExpanded}" />
+              </Panel>
+              <TextBlock Classes="section" Text="Locations" />
+            </StackPanel>
+          </Button>
+          <StackPanel IsVisible="{Binding PlacesExpanded}" Margin="10,0,0,0">
+            <Button Classes="side" Height="28" Padding="4,0" Margin="6,4,6,0" Click="OnQuickAccessToggle">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <Panel Width="10" Height="10">
+                  <v:TagGlyph Icon="{x:Static v:Icons.ChevronDown}" Brush="{DynamicResource OrbitSubtleTextBrush}" IsVisible="{Binding QuickAccessExpanded}" />
+                  <v:TagGlyph Icon="{x:Static v:Icons.ChevronRight}" Brush="{DynamicResource OrbitSubtleTextBrush}" IsVisible="{Binding !QuickAccessExpanded}" />
+                </Panel>
+                <TextBlock Classes="section" Text="Quick access" />
+              </StackPanel>
+            </Button>
+            <ItemsControl ItemsSource="{Binding Folders}" ItemTemplate="{StaticResource SideRow}" IsVisible="{Binding QuickAccessExpanded}" />
+            <Button Classes="side" Height="28" Padding="4,0" Margin="6,4,6,0" Click="OnDrivesToggle">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <Panel Width="10" Height="10">
+                  <v:TagGlyph Icon="{x:Static v:Icons.ChevronDown}" Brush="{DynamicResource OrbitSubtleTextBrush}" IsVisible="{Binding DrivesExpanded}" />
+                  <v:TagGlyph Icon="{x:Static v:Icons.ChevronRight}" Brush="{DynamicResource OrbitSubtleTextBrush}" IsVisible="{Binding !DrivesExpanded}" />
+                </Panel>
+                <TextBlock Classes="section" Text="Drives" />
+              </StackPanel>
+            </Button>
+            <ItemsControl ItemsSource="{Binding Drives}" ItemTemplate="{StaticResource SideRow}" IsVisible="{Binding DrivesExpanded}" />
+          </StackPanel>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- Drag the sidebar's edge to resize it -->
+      <GridSplitter Grid.Column="1" Width="5" Background="Transparent" ResizeDirection="Columns" />
+
+      <Grid x:Name="Body" Grid.Column="2" ColumnDefinitions="*,Auto,Auto">
+
+        <!-- The card around the files and the status line -->
+        <Border x:Name="Card" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource OrbitCardStrokeBrush}" Margin="0,6,8,8" ClipToBounds="True">
+          <DockPanel>
+            <!-- Status -->
+            <DockPanel DockPanel.Dock="Bottom" Margin="12,4,20,10" IsVisible="{Binding Tab.IsList}">
+              <TextBlock Text="{Binding Tab.Status}" FontSize="12" Classes="subtle" TextTrimming="CharacterEllipsis" />
+            </DockPanel>
+
+            <Panel>
+              <!-- Pages (Home, Welcome) -->
+              <ContentControl x:Name="PageHost" IsVisible="{Binding Tab.IsPage}" />
+
+              <!-- The list -->
+              <DockPanel x:Name="ListArea" IsVisible="{Binding Tab.IsList}" Margin="1,1,1,0">
+
+                <!-- An Orbit's header: its name, what it shows, and grouping by its attributes (filled in code) -->
+                <Border x:Name="OrbitHeader" DockPanel.Dock="Top" IsVisible="False" Margin="10,6,4,10" Padding="18,14,18,14" CornerRadius="8"
+                        BorderThickness="1" BorderBrush="{DynamicResource OrbitCardStrokeBrush}" Background="{DynamicResource OrbitCardBrush}">
+                  <StackPanel>
+                    <DockPanel>
+                      <Button x:Name="OrbitEdit" DockPanel.Dock="Right" Classes="cmd" VerticalAlignment="Top" Click="OnOrbitEdit"
+                              ToolTip.Tip="Change what this Orbit shows, its name or color">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                          <v:TagGlyph Icon="{x:Static v:Icons.Rename}" Brush="{DynamicResource OrbitTextBrush}" Width="15" Height="15" />
+                          <TextBlock Text="Edit" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </Button>
+                      <v:TagGlyph x:Name="OrbitGlyph" Width="30" Height="30" VerticalAlignment="Center" Margin="0,0,14,0" />
+                      <StackPanel VerticalAlignment="Center">
+                        <TextBlock x:Name="OrbitTitle" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource OrbitTextBrush}" />
+                        <WrapPanel x:Name="OrbitShows" Margin="0,4,0,0" />
+                      </StackPanel>
+                    </DockPanel>
+                    <Rectangle Height="1" Margin="0,12,0,10" Fill="{DynamicResource OrbitDividerBrush}" />
+                    <WrapPanel x:Name="GroupBar" />
+                  </StackPanel>
+                </Border>
+
+                <Border DockPanel.Dock="Top" Margin="4,0,4,0" IsVisible="{Binding Tab.IsDetails}">
+                  <v:ColumnHeader x:Name="Header" Height="30" />
+                </Border>
+
+                <Grid>
+                  <ListBox x:Name="List" Classes="files" ItemsSource="{Binding Tab.Items}" SelectionMode="Multiple" Background="Transparent"
+                           Padding="0,2,0,0" IsVisible="{Binding Tab.IsDetails}">
+                    <ListBox.DataTemplates>
+                      <DataTemplate DataType="vm:ItemRow">
+                        <Panel Background="Transparent">
+                          <Border Classes="pill" IsVisible="{Binding $parent[ListBoxItem].IsSelected}" />
+                          <v:ColumnsPanel ToolTip.Tip="{Binding Path}">
+                            <DockPanel v:ColumnsPanel.Column="Name" VerticalAlignment="Center" Margin="12,0,8,0">
+                              <Panel DockPanel.Dock="Left" Width="20" Height="20">
+                                <v:TagGlyph Icon="{Binding Icon}" Brush="{DynamicResource OrbitFolderBrush}" IsVisible="{Binding ShowSmallFolderGlyph}" Margin="1" />
+                                <v:TagGlyph Icon="{Binding Icon}" Brush="{DynamicResource OrbitFileBrush}" IsVisible="{Binding ShowSmallFileGlyph}" Margin="1" />
+                                <Image Source="{Binding SmallIcon}" IsVisible="{Binding HasSmallIcon}" Width="20" Height="20" />
+                              </Panel>
+                              <TextBlock Text="{Binding Name}" Margin="9,0,0,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                         Foreground="{DynamicResource OrbitTextBrush}" />
+                            </DockPanel>
+                            <v:AttributeCells v:ColumnsPanel.Column="Values" Chips="{Binding Chips}" ChipTemplate="{StaticResource Chip}" VerticalAlignment="Center" />
+                            <TextBlock v:ColumnsPanel.Column="Location" Text="{Binding Location}" Classes="subtle" VerticalAlignment="Center"
+                                       Margin="10,0,8,0" TextTrimming="CharacterEllipsis" />
+                            <TextBlock v:ColumnsPanel.Column="Modified" Text="{Binding Modified}" Classes="subtle" VerticalAlignment="Center"
+                                       Margin="10,0,8,0" TextTrimming="CharacterEllipsis" />
+                            <TextBlock v:ColumnsPanel.Column="Type" Text="{Binding Kind}" Classes="subtle" VerticalAlignment="Center"
+                                       Margin="10,0,8,0" TextTrimming="CharacterEllipsis" />
+                            <TextBlock v:ColumnsPanel.Column="Size" Text="{Binding Size}" Classes="subtle" VerticalAlignment="Center"
+                                       HorizontalAlignment="Right" Margin="0,0,12,0" />
+                          </v:ColumnsPanel>
+                        </Panel>
+                      </DataTemplate>
+                      <DataTemplate DataType="vm:GroupHeader">
+                        <DockPanel Background="Transparent" Margin="6,10,0,4" PointerPressed="OnGroupHeaderPressed" ToolTip.Tip="Click to fold or unfold">
+                          <v:TagGlyph DockPanel.Dock="Left" Icon="{Binding Icon}" Brush="{Binding Brush}" Width="14" Height="14" Margin="0,0,7,0"
+                                      IsVisible="{Binding HasIcon}" VerticalAlignment="Center" />
+                          <TextBlock DockPanel.Dock="Left" Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource OrbitTextBrush}" VerticalAlignment="Center" />
+                          <TextBlock DockPanel.Dock="Left" Text="{Binding CountText}" FontSize="13" Classes="faint" Margin="4,0,0,0" VerticalAlignment="Center" />
+                          <Rectangle Height="1" Margin="10,1,12,0" VerticalAlignment="Center" Fill="{DynamicResource OrbitDividerBrush}" />
+                        </DockPanel>
+                      </DataTemplate>
+                    </ListBox.DataTemplates>
+                  </ListBox>
+
+                  <ListBox x:Name="IconList" Classes="tiles" ItemsSource="{Binding Tab.Items}" SelectionMode="Multiple" Background="Transparent" Padding="6,6,0,0"
+                           IsVisible="{Binding Tab.IsIcons}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListBox.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Horizontal" />
+                      </ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
+                    <ListBox.DataTemplates>
+                      <DataTemplate DataType="vm:ItemRow">
+                        <StackPanel Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).Tab.IconCellWidth}" ToolTip.Tip="{Binding Path}">
+                          <Panel Height="{Binding $parent[Window].((vm:MainViewModel)DataContext).Tab.IconSize}" Margin="0,4,0,6"
+                                 Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).Tab.IconSize}" HorizontalAlignment="Center">
+                            <v:TagGlyph Icon="{Binding Icon}" Brush="{DynamicResource OrbitFolderBrush}" IsVisible="{Binding ShowFolderGlyph}" Margin="8" />
+                            <v:TagGlyph Icon="{Binding Icon}" Brush="{DynamicResource OrbitFileBrush}" IsVisible="{Binding ShowFileGlyph}" Margin="8" />
+                            <Image Source="{Binding Thumbnail}" IsVisible="{Binding HasThumbnail}" Stretch="Uniform" VerticalAlignment="Bottom" />
+                          </Panel>
+                          <TextBlock Text="{Binding Name}" TextAlignment="Center" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
+                                     Height="34" LineHeight="16" Margin="4,0" FontSize="12" Foreground="{DynamicResource OrbitTextBrush}" />
+                          <!-- Its values as small icons -->
+                          <ItemsControl ItemsSource="{Binding Chips}" HorizontalAlignment="Center" Margin="0,3,0,2" Height="14">
+                            <ItemsControl.ItemsPanel>
+                              <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal" />
+                              </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate x:DataType="vm:TagChip">
+                                <v:TagGlyph Icon="{Binding Icon}" Brush="{Binding Brush}" Width="22" Height="14" Margin="1,0" ToolTip.Tip="{Binding FullName}" />
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                        </StackPanel>
+                      </DataTemplate>
+                      <DataTemplate DataType="vm:GroupHeader">
+                        <DockPanel Background="Transparent" Margin="4,8,0,6" PointerPressed="OnGroupHeaderPressed"
+                                   Width="{Binding $parent[ScrollViewer].Viewport.Width}">
+                          <v:TagGlyph DockPanel.Dock="Left" Icon="{Binding Icon}" Brush="{Binding Brush}" Width="14" Height="14" Margin="0,0,7,0"
+                                      IsVisible="{Binding HasIcon}" VerticalAlignment="Center" />
+                          <TextBlock DockPanel.Dock="Left" Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource OrbitTextBrush}" VerticalAlignment="Center" />
+                          <TextBlock DockPanel.Dock="Left" Text="{Binding CountText}" FontSize="13" Classes="faint" Margin="4,0,0,0" VerticalAlignment="Center" />
+                          <Rectangle Height="1" Margin="10,1,24,0" VerticalAlignment="Center" Fill="{DynamicResource OrbitDividerBrush}" />
+                        </DockPanel>
+                      </DataTemplate>
+                    </ListBox.DataTemplates>
+                  </ListBox>
+
+                  <ProgressBar IsIndeterminate="True" Height="2" MinHeight="2" VerticalAlignment="Top" IsVisible="{Binding Tab.IsLoading}" />
+                  <TextBlock Text="{Binding Tab.Error}" IsVisible="{Binding Tab.HasError}" Classes="subtle" HorizontalAlignment="Center"
+                             VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="360" TextAlignment="Center" />
+                </Grid>
+              </DockPanel>
+            </Panel>
+          </DockPanel>
+        </Border>
 
         <!-- The preview pane goes in column 2, after its splitter -->
-        <GridSplitter x:Name="PreviewSplitter" Grid.Column="1" Width="5" Margin="-2,0,-3,0" Background="Transparent" ResizeDirection="Columns" IsVisible="False" />
-        <Border x:Name="PreviewHost" Grid.Column="2" BorderThickness="1,0,0,0" BorderBrush="{DynamicResource OrbitDividerBrush}" IsVisible="False" />
+        <GridSplitter x:Name="PreviewSplitter" Grid.Column="1" Width="8" Background="Transparent" ResizeDirection="Columns" IsVisible="False" />
+        <Border x:Name="PreviewHost" Grid.Column="2" Margin="0,6,8,8" IsVisible="False" />
       </Grid>
-    </DockPanel>
+    </Grid>
   </Grid>
 </Window>

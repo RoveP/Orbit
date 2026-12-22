@@ -198,6 +198,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         folded.Remove(id);
         if (!a.IsExpanded) folded.Add(id);
         _app.Settings.Save();
+        OnPropertyChanged(nameof(AllFolded));
     }
 
     private IEnumerable<SidebarEntry> AllEntries() =>
@@ -206,8 +207,66 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private void UpdateCurrentEntry()
     {
         var current = _tab?.Current;
-        foreach (var e in AllEntries()) e.IsCurrent = current != null && e.Target.Equals(current);
+        // A selection of several values (Ctrl+click) marks each of them.
+        var picked = current as TagNav is { OrbitId: null } t ? t : null;
+        foreach (var e in AllEntries())
+            e.IsCurrent = current != null && (e.Target.Equals(current)
+                || picked != null && (e is AttributeEntry ? e.AttributeId is { } a && picked.Attributes.Contains(a) : e.ValueId is { } v && picked.Values.Contains(v)));
+        if (picked != null && picked.Values.Length + picked.Attributes.Length > 1) Match = picked.Match;
     }
+
+    // ---------- combining values ----------
+
+    private TagMatch _match = TagMatch.All;
+    /// <summary>With several values picked: items with all of them, or any of them.</summary>
+    public TagMatch Match
+    {
+        get => _match;
+        private set { if (Set(ref _match, value)) OnPropertyChanged(nameof(MatchLabel)); }
+    }
+    public string MatchLabel => Match == TagMatch.All ? "All" : "Any";
+
+    /// <summary>Switches between All and Any; the values picked now are shown again that way.</summary>
+    public void ToggleMatch()
+    {
+        Match = Match == TagMatch.All ? TagMatch.Any : TagMatch.All;
+        if (_tab?.Current is TagNav { OrbitId: null } t && t.Match != Match) _tab.Navigate(t with { Match = Match });
+    }
+
+    /// <summary>Ctrl/Cmd+click on a value or attribute: adds it to the values shown, or takes it out.</summary>
+    public void Combine(SidebarEntry entry)
+    {
+        if (_tab == null) return;
+        if (_tab.Current is not TagNav { OrbitId: null } t || entry.Target is not TagNav)
+        {
+            Navigate(entry.Target);
+            return;
+        }
+        var values = t.Values.ToList();
+        var attributes = t.Attributes.ToList();
+        if (entry is AttributeEntry { AttributeId: { } a }) { if (!attributes.Remove(a)) attributes.Add(a); }
+        else if (entry.ValueId is { } v) { if (!values.Remove(v)) values.Add(v); }
+        else return;
+        if (values.Count + attributes.Count == 0) { Navigate(new HomeNav()); return; }
+        _tab.Navigate(t with { Values = [.. values], Attributes = [.. attributes], Match = Match });
+    }
+
+    /// <summary>Whether every attribute's values are folded away (the Attributes header's button folds or unfolds all).</summary>
+    public bool AllFolded => Attributes.Count > 0 && Attributes.All(a => !a.IsExpanded);
+
+    public void FoldAll(bool fold)
+    {
+        foreach (var a in Attributes) a.IsExpanded = !fold;
+        _app.Settings.CollapsedAttributes = fold ? Attributes.Select(a => a.AttributeId).OfType<long>().ToList() : [];
+        _app.Settings.Save();
+        OnPropertyChanged(nameof(AllFolded));
+    }
+
+    /// <summary>The Attributes section, and the Locations section with its parts, open or folded (kept in settings).</summary>
+    public bool TagsExpanded { get => _app.Settings.TagsExpanded; set { _app.Settings.TagsExpanded = value; _app.Settings.Save(); OnPropertyChanged(); } }
+    public bool PlacesExpanded { get => _app.Settings.PlacesExpanded; set { _app.Settings.PlacesExpanded = value; _app.Settings.Save(); OnPropertyChanged(); } }
+    public bool QuickAccessExpanded { get => _app.Settings.QuickAccessExpanded; set { _app.Settings.QuickAccessExpanded = value; _app.Settings.Save(); OnPropertyChanged(); } }
+    public bool DrivesExpanded { get => _app.Settings.DrivesExpanded; set { _app.Settings.DrivesExpanded = value; _app.Settings.Save(); OnPropertyChanged(); } }
 
     // ---------- pins ----------
 

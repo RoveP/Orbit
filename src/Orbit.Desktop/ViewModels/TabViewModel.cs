@@ -1,3 +1,5 @@
+using Avalonia.Media.Immutable;
+using Avalonia.Media;
 using System.Collections.ObjectModel;
 using Avalonia.Threading;
 using Orbit.Core;
@@ -5,13 +7,24 @@ using Orbit.Desktop.Services;
 
 namespace Orbit.Desktop.ViewModels;
 
+/// <summary>A part of the address.</summary>
+public sealed record Crumb(string Name, NavLocation? Target);
+
+/// <summary>An icon on a tab.</summary>
+public sealed record TabIcon(TagIcon? Icon, IBrush Brush);
+
 /// <summary>A heading in a grouped list: click it to fold the group away.</summary>
 public sealed class GroupHeader(string name, int count, bool collapsed) : ObservableObject
 {
     public string Name { get; } = name;
     public int Count { get; } = count;
+    public string CountText => $"({Count:N0})";
     public bool IsCollapsed { get; } = collapsed;
     public TagIcon Chevron => IsCollapsed ? UiIcons.ChevronRight : UiIcons.ChevronDown;
+    /// <summary>The value's icon and color, when the groups are values.</summary>
+    public TagIcon? Icon { get; init; }
+    public IBrush? Brush { get; init; }
+    public bool HasIcon => Icon != null;
 }
 
 /// <summary>
@@ -63,13 +76,112 @@ public sealed class TabViewModel : ObservableObject, IDisposable
     public event Action? Navigated;
 
     private NavLocation _current = new HomeNav();
-    public NavLocation Current { get => _current; private set => Set(ref _current, value); }
+    public NavLocation Current { get => _current; private set { if (Set(ref _current, value)) { OnPropertyChanged(nameof(IsFolder)); OnLocationShown(); } } }
 
     private string _title = "";
-    public string Title { get => _title; private set => Set(ref _title, value); }
+    public string Title { get => _title; private set { if (Set(ref _title, value)) OnLocationShown(); } }
 
     private string _subtitle = "";
-    public string Subtitle { get => _subtitle; private set => Set(ref _subtitle, value); }
+    public string Subtitle { get => _subtitle; private set { if (Set(ref _subtitle, value)) OnLocationShown(); } }
+
+    private void OnLocationShown()
+    {
+        OnPropertyChanged(nameof(Crumbs));
+        OnPropertyChanged(nameof(TabIcons));
+        OnPropertyChanged(nameof(PlaceIcon));
+    }
+
+    /// <summary>The address as breadcrumbs: each part goes there when clicked (null: it doesn't go anywhere).</summary>
+    public IReadOnlyList<Crumb> Crumbs => BuildCrumbs(Current);
+
+    private IReadOnlyList<Crumb> BuildCrumbs(NavLocation location)
+    {
+        var store = _app.Store;
+        switch (location)
+        {
+            case FolderNav f: return FolderCrumbs(f.Path);
+            case ArchiveNav a:
+            {
+                var list = FolderCrumbs(Path.GetDirectoryName(a.Archive) ?? "").ToList();
+                list.Add(new Crumb(Path.GetFileName(a.Archive), a with { Inner = "" }));
+                var inner = "";
+                foreach (var part in a.Inner.Split('/', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    inner = inner.Length == 0 ? part : inner + "/" + part;
+                    list.Add(new Crumb(part, a with { Inner = inner }));
+                }
+                return list;
+            }
+            case TagNav { OrbitId: { } id }: return [new Crumb("Orbits", null), new Crumb(Title, location)];
+            case TagNav: return [new Crumb("Attributes", null), new Crumb(Title, location)];
+            case SearchNav s: return [new Crumb("Search", null), new Crumb(s.Query, location)];
+            case WelcomeNav: return [new Crumb("Welcome to Orbit", location)];
+            case HomeNav: return [new Crumb("Home", location)];
+            default: return [new Crumb(Title, location)];
+        }
+    }
+
+    private static IReadOnlyList<Crumb> FolderCrumbs(string path)
+    {
+        var list = new List<Crumb> { new(OperatingSystem.IsWindows() ? "This PC" : "Computer", new ComputerNav()) };
+        if (path.Length == 0) return list;
+        var root = Path.GetPathRoot(path) ?? "";
+        var home = Places.Home.TrimEnd('\\', '/');
+        var trimmed = path.Length > root.Length ? path.TrimEnd('\\', '/') : path;
+        // Under the home folder: start from it, as Explorer and Finder do, rather than from the drive.
+        var start = trimmed.StartsWith(home, StringComparison.OrdinalIgnoreCase) && (trimmed.Length == home.Length || trimmed[home.Length] is '\\' or '/') ? home : root;
+        if (start == home) list = [new Crumb(Path.GetFileName(home), new FolderNav(home))];
+        else list.Add(new Crumb(OperatingSystem.IsWindows() ? root.TrimEnd('\\') : "/", new FolderNav(root)));
+        var current = start;
+        foreach (var part in trimmed[start.Length..].Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = Path.Combine(current, part);
+            list.Add(new Crumb(part, new FolderNav(current)));
+        }
+        return list;
+    }
+
+    /// <summary>The icons on the tab: the values or Orbit it shows, or what kind of place it is.</summary>
+    public IReadOnlyList<TabIcon> TabIcons
+    {
+        get
+        {
+            var store = _app.Store;
+            var subtle = new ImmutableSolidColorBrush(Color.FromRgb(0x9C, 0x9C, 0xA8));
+            switch (Current)
+            {
+                case TagNav { OrbitId: { } id } when store.GetOrbits().FirstOrDefault(o => o.Id == id) is { } orbit:
+                    return [new TabIcon(TagIcons.Find("orbit"), new ImmutableSolidColorBrush(Chips.ParseColor(orbit.Color ?? "#8B5CF6")))];
+                case TagNav t:
+                    var icons = t.Values.Select(store.GetTag).OfType<Tag>()
+                        .Select(v => new TabIcon(v.AttributeId is { } a && store.GetAttribute(a) is { } attr ? TagIcons.Find(attr.Icon) : TagIcons.Find(v.Icon),
+                            new ImmutableSolidColorBrush(Chips.ParseColor(v.Color))))
+                        .Concat(t.Attributes.Select(store.GetAttribute).OfType<TagAttribute>().Select(a => new TabIcon(TagIcons.Find(a.Icon), subtle)))
+                        .Take(3).ToList();
+                    return icons.Count > 0 ? icons : [new TabIcon(TagIcons.Find("tag"), subtle)];
+                default:
+                    return [new TabIcon(PlaceIcon, Current is FolderNav ? FolderBrush : subtle)];
+            }
+        }
+    }
+
+    private static readonly IBrush FolderBrush = new ImmutableSolidColorBrush(Color.FromRgb(0xE8, 0xB2, 0x4C));
+
+    /// <summary>The icon in front of the address.</summary>
+    public TagIcon? PlaceIcon => Current switch
+    {
+        FolderNav f when Path.GetPathRoot(f.Path) is { } r && r.Length > 0 && f.Path.TrimEnd('\\', '/').Length <= r.TrimEnd('\\', '/').Length => UiIcons.Drive,
+        FolderNav => UiIcons.Folder,
+        ArchiveNav => UiIcons.Archive,
+        TagNav { OrbitId: not null } => TagIcons.Find("orbit"),
+        TagNav => UiIcons.TagOutline,
+        SearchNav => UiIcons.Search,
+        HomeNav => TagIcons.Find("home"),
+        WelcomeNav => TagIcons.Find("orbit"),
+        ComputerNav => UiIcons.Computer,
+        TrashNav => UiIcons.Trash,
+        _ => null,
+    };
 
     private string _status = "";
     public string Status { get => _status; private set => Set(ref _status, value); }
@@ -197,7 +309,17 @@ public sealed class TabViewModel : ObservableObject, IDisposable
         Rebuild();
     }
 
-    private string? ViewKey => Current is SearchNav or HomeNav or WelcomeNav ? null : Current.Serialize();
+    /// <summary>Key the view is remembered under, as the earlier Windows-only Orbit stored it, so saved views carry over.</summary>
+    private string? ViewKey => Current switch
+    {
+        FolderNav f => "f:" + f.Path.TrimEnd('\\', '/').ToLowerInvariant(),
+        TagNav { OrbitId: { } orbit } => "o:" + orbit,
+        TagNav t => t.Serialize(),
+        ArchiveNav a => "a:" + a.Archive.ToLowerInvariant(),
+        ComputerNav => "home",
+        TrashNav => "recyclebin",
+        _ => null,
+    };
 
     private void LoadView()
     {
@@ -206,7 +328,8 @@ public sealed class TabViewModel : ObservableObject, IDisposable
         Sort = v?.Sort ?? SortColumn.Name;
         Descending = v?.Descending ?? false;
         Group = v?.Group ?? GroupBy.None;
-        GroupAttribute = v?.GroupAttribute;
+        GroupAttribute = v?.GroupAttribute ?? v?.GroupAttributes?.FirstOrDefault();
+        if (Group == GroupBy.Attribute && GroupAttribute == null) Group = GroupBy.None;
         SortAttribute = v?.SortAttribute;
         IconSize = v?.IconSize ?? s.IconSize;
         _collapsed.Clear();
@@ -215,7 +338,8 @@ public sealed class TabViewModel : ObservableObject, IDisposable
     private void SaveView()
     {
         if (ViewKey is not { } key) return;
-        _app.Settings.FolderViews[key] = new FolderView(IconSize, Sort, Descending, null, false, Group, GroupAttribute, SortAttribute);
+        _app.Settings.FolderViews[key] = new FolderView(IconSize, Sort, Descending, null, false, Group, GroupAttribute, SortAttribute,
+            GroupAttribute is { } g ? [g] : []);
         _app.Settings.Save();
     }
 
@@ -512,16 +636,23 @@ public sealed class TabViewModel : ObservableObject, IDisposable
         else
         {
             var groups = new Dictionary<string, (int Order, List<ItemRow> Rows)>();
+            var valueOf = new Dictionary<string, long>();
             foreach (var r in sorted)
-                foreach (var (order, name, _) in Grouping.KeysOf(r, Group, GroupAttribute, _app.Store, _app.Order).DistinctBy(k => k.Name))
+                foreach (var (order, name, value) in Grouping.KeysOf(r, Group, GroupAttribute, _app.Store, _app.Order).DistinctBy(k => k.Name))
                 {
                     if (!groups.TryGetValue(name, out var g)) groups[name] = g = (order, []);
+                    if (value is { } v) valueOf[name] = v;
                     g.Rows.Add(r);
                 }
             foreach (var (name, g) in groups.OrderBy(g => g.Value.Order).ThenBy(g => g.Key, NaturalComparer.Instance))
             {
                 var collapsed = _collapsed.Contains(name);
-                items.Add(new GroupHeader(name.Length == 0 ? "Other" : name, g.Rows.Count, collapsed));
+                var tag = valueOf.TryGetValue(name, out var vid) ? _app.Store.GetTag(vid) : null;
+                items.Add(new GroupHeader(name.Length == 0 ? "Other" : name, g.Rows.Count, collapsed)
+                {
+                    Icon = tag == null ? null : tag.AttributeId is { } a && _app.Store.GetAttribute(a) is { } attr ? TagIcons.Find(attr.Icon) : TagIcons.Find(tag.Icon),
+                    Brush = tag == null ? null : new ImmutableSolidColorBrush(Chips.ParseColor(tag.Color)),
+                });
                 if (!collapsed) items.AddRange(g.Rows);
             }
         }
@@ -572,10 +703,23 @@ public sealed class TabViewModel : ObservableObject, IDisposable
     /// <summary>The view tells the tab what's selected, for the status bar.</summary>
     public void SetSelection(IReadOnlyList<ItemRow> selected)
     {
+        var had = (_selectedCount > 0, _selectedCount == 1);
         _selectedCount = selected.Count;
+        if (had != (_selectedCount > 0, _selectedCount == 1))
+        {
+            OnPropertyChanged(nameof(HasSelection));
+            OnPropertyChanged(nameof(HasOneSelected));
+        }
         _selectedSize = selected.Where(r => !r.IsDirectory && r.Entry.Size > 0).Sum(r => r.Entry.Size);
         UpdateStatus();
     }
+
+    /// <summary>Something is selected (the command bar's cut, copy, delete), or exactly one item (rename).</summary>
+    public bool HasSelection => _selectedCount > 0;
+    public bool HasOneSelected => _selectedCount == 1;
+
+    /// <summary>Lists a real folder: new folder and paste work here.</summary>
+    public bool IsFolder => Current is FolderNav;
 
     private void UpdateStatus()
     {

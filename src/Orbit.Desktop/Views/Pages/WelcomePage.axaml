@@ -100,12 +100,6 @@
         </StackPanel>
       </Grid>
       <StackPanel Margin="84,18,0,0">
-        <TextBox x:Name="SearchBox" Classes="pageSearch" HorizontalAlignment="Left" Width="480" Margin="0,0,0,12"
-                 PlaceholderText="Search your computer" KeyDown="OnSearchKeyDown">
-          <TextBox.InnerLeftContent>
-            <v:TagGlyph Icon="{x:Static v:Icons.Search}" Brush="{DynamicResource OrbitSubtleTextBrush}" Width="15" Height="15" Margin="12,0,2,0" />
-          </TextBox.InnerLeftContent>
-        </TextBox>
         <WrapPanel Classes="actions">
           <Button x:Name="NewAttributeButton" Classes="accent" Content="New attribute…" Tag="new-attribute" Click="OnCommand" />
           <Button x:Name="NewOrbitButton" Content="New Orbit…" Tag="new-orbit" Click="OnCommand" />

@@ -95,6 +95,9 @@ public partial class MainWindow : IPageHost
         var show = Services.Settings.ShowPreview;
         var pageOrNone = _tab?.IsPage ?? true;
         PreviewHost.IsVisible = PreviewSplitter.IsVisible = show && !pageOrNone;
+        PreviewToggle.IsChecked = show;
+        // The card around the files reaches the window's edge unless the preview sits beside it.
+        Card.Margin = new Avalonia.Thickness(0, 6, PreviewHost.IsVisible ? 0 : 8, 8);
         Body.ColumnDefinitions[2].Width = PreviewHost.IsVisible ? new GridLength(Math.Clamp(Services.Settings.PreviewWidth, 240, 900)) : GridLength.Auto;
         UpdatePreview();
     }

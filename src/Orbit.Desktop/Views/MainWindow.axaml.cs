@@ -24,6 +24,18 @@ public static class Icons
     public static TagIcon Sort => UiIcons.Sort;
     public static TagIcon Group => UiIcons.Group;
     public static TagIcon? Tag => TagIcons.Find("tag");
+    public static TagIcon TagOutline => UiIcons.TagOutline;
+    public static TagIcon ChevronRight => UiIcons.ChevronRight;
+    public static TagIcon ChevronDown => UiIcons.ChevronDown;
+    public static TagIcon ChevronUp => UiIcons.ChevronUp;
+    public static TagIcon NewFolder => UiIcons.NewFolder;
+    public static TagIcon Cut => UiIcons.Cut;
+    public static TagIcon Copy => UiIcons.Copy;
+    public static TagIcon Paste => UiIcons.Paste;
+    public static TagIcon Rename => UiIcons.Rename;
+    public static TagIcon Trash => UiIcons.Trash;
+    public static TagIcon PreviewPane => UiIcons.PreviewPane;
+    public static TagIcon More => UiIcons.More;
 }
 
 public partial class MainWindow : Window
@@ -44,13 +56,18 @@ public partial class MainWindow : Window
         SetUpDragDrop();
         SetUpMacMenu();
         SetUpPlatform();
+        SetUpChrome();
         foreach (var list in new[] { List, IconList })
         {
             list.DoubleTapped += OnListDoubleTapped;
             list.KeyDown += OnListKeyDown;
             list.SelectionChanged += (_, _) => { _tab?.SetSelection(SelectedRows); UpdatePreview(); };
             list.AddHandler(PointerWheelChangedEvent, OnListWheel, RoutingStrategies.Tunnel);
-            list.ContainerPrepared += (_, e) => e.Container.Classes.Set("group", e.Container.DataContext is GroupHeader);
+            list.ContainerPrepared += (_, e) =>
+            {
+                e.Container.Classes.Set("group", e.Container.DataContext is GroupHeader);
+                if (list == List) LoadSmallIcon(e.Container);
+            };
         }
     }
 
@@ -95,6 +112,8 @@ public partial class MainWindow : Window
         }
         Header.Tab = _tab;
         _columns.ShowLocation = _tab?.ShowLocationColumn ?? false;
+        UpdateAttributeColumns();
+        UpdateOrbitHeader();
         UpdatePage();
         _tab?.SetSelection(SelectedRows);
     }
@@ -106,6 +125,8 @@ public partial class MainWindow : Window
 
     private void OnRebuilt()
     {
+        UpdateAttributeColumns();
+        UpdateOrbitHeader();
         if (_keepSelected is not { Count: > 0 } keep || _tab == null) { _keepSelected = null; return; }
         _keepSelected = null;
         var list = ActiveList;
@@ -117,7 +138,8 @@ public partial class MainWindow : Window
         switch (e.PropertyName)
         {
             case nameof(TabViewModel.ShowLocationColumn): _columns.ShowLocation = _tab?.ShowLocationColumn ?? false; break;
-            case nameof(TabViewModel.Current): UpdatePage(); break;
+            case nameof(TabViewModel.Current): UpdatePage(); UpdateOrbitHeader(); break;
+            case nameof(TabViewModel.Group) or nameof(TabViewModel.GroupAttribute) or nameof(TabViewModel.IsLoading): UpdateOrbitHeader(); UpdateAttributeColumns(); break;
             case nameof(TabViewModel.IconSize): ReloadThumbnails(); break;
         }
     }
@@ -209,7 +231,11 @@ public partial class MainWindow : Window
     {
         if (_vm is not { } vm || e.Source is not Control source) return;
         List<Control>? items = null;
-        if (source == AttributesHeader) items = TagMenus.ForAttributesSection(this, vm);
+        if (source.DataContext is not SidebarEntry && source.FindAncestorOfType<Button>(includeSelf: true) == null
+            && (source == AttributesHeader || source.FindAncestorOfType<DockPanel>(includeSelf: true) == AttributesHeader))
+            items = TagMenus.ForAttributesSection(this, vm);
+        else if (source.DataContext is not SidebarEntry && (source == OrbitsSection || source.GetVisualAncestors().Contains(OrbitsSection)))
+            items = [Item("New Orbit…", () => _ = NewOrbitAsync())];
         else if (source.DataContext is SidebarEntry entry)
         {
             items = TagMenus.ForSidebar(this, vm, entry) ?? [];
@@ -249,13 +275,14 @@ public partial class MainWindow : Window
 
     private void OnSortButton(object? sender, RoutedEventArgs e)
     {
-        if (_tab is { } tab && _vm is { } vm) ShowMenu(ViewMenus.Sort(tab, vm), SortButton, PlacementMode.BottomEdgeAlignedRight);
+        if (_tab is not { } tab || _vm is not { } vm) return;
+        // Sort, and grouping under it, as the earlier Orbit had them.
+        var items = ViewMenus.Sort(tab, vm);
+        items.Add(new Separator());
+        items.Add(new MenuItem { Header = "Group by", ItemsSource = ViewMenus.Group(tab, vm) });
+        ShowMenu(items, SortButton, PlacementMode.BottomEdgeAlignedRight);
     }
 
-    private void OnGroupButton(object? sender, RoutedEventArgs e)
-    {
-        if (_tab is { } tab && _vm is { } vm) ShowMenu(ViewMenus.Group(tab, vm), GroupButton, PlacementMode.BottomEdgeAlignedRight);
-    }
 
     private void OnViewButton(object? sender, RoutedEventArgs e)
     {

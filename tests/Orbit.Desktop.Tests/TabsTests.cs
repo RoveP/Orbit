@@ -58,7 +58,7 @@ public sealed class TabsTests : IDisposable
         Assert.Equal(["Zeta", "a10.md", "a2.md", "b.txt"], Names());
 
         // The view is remembered for the folder.
-        Assert.Equal(SortColumn.Size, _w.Settings.FolderViews[Root].Sort);
+        Assert.Equal(SortColumn.Size, _w.Settings.FolderViews[FolderKey(Root)].Sort);
         _w.Show(new FolderNav(_w.P("f/Zeta")));
         Assert.Equal(SortColumn.Name, _w.Vm.Tab.Sort);
         _w.Vm.Tab.BackCommand.Execute(null);
@@ -197,6 +197,9 @@ public sealed class TabsTests : IDisposable
         _w.Vm.Tab.SetIconSize(96);
         Assert.True(_w.Vm.Tab.IsIcons);
         _w.Screenshot("icons");
-        Assert.Equal(96, _w.Settings.FolderViews[Root].IconSize);
+        Assert.Equal(96, _w.Settings.FolderViews[FolderKey(Root)].IconSize);
     }
+
+    /// <summary>How a folder's view is saved: the key the first Orbit used, so views carry over.</summary>
+    private static string FolderKey(string path) => "f:" + path.TrimEnd('\\', '/').ToLowerInvariant();
 }

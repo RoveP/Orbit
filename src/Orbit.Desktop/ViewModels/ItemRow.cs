@@ -6,7 +6,8 @@ using Orbit.Desktop.Services;
 namespace Orbit.Desktop.ViewModels;
 
 /// <summary>A value on an item: its name in the value's color, with its attribute's icon. The tooltip is "Team: Red".</summary>
-public sealed record TagChip(long Id, string Name, string FullName, TagIcon? Icon, IBrush Brush, IBrush Background);
+/// <summary>A value on an item, as a chip: tinted with the value's color, outlined a little stronger.</summary>
+public sealed record TagChip(long Id, string Name, string FullName, TagIcon? Icon, IBrush Brush, IBrush Background, IBrush? Outline = null, long? AttributeId = null);
 
 /// <summary>A file or folder in the list.</summary>
 public sealed class ItemRow(FileEntry entry, IReadOnlyList<TagChip> chips, bool isFolderIcon) : ObservableObject
@@ -47,6 +48,17 @@ public sealed class ItemRow(FileEntry entry, IReadOnlyList<TagChip> chips, bool 
         }
     }
     public bool HasThumbnail => Thumbnail != null;
+
+    private Avalonia.Media.Imaging.Bitmap? _smallIcon;
+    /// <summary>The system's icon for it in the details view (loaded as it scrolls into view); a glyph until then.</summary>
+    public Avalonia.Media.Imaging.Bitmap? SmallIcon
+    {
+        get => _smallIcon;
+        set { if (Set(ref _smallIcon, value)) { OnPropertyChanged(nameof(HasSmallIcon)); OnPropertyChanged(nameof(ShowSmallFolderGlyph)); OnPropertyChanged(nameof(ShowSmallFileGlyph)); } }
+    }
+    public bool HasSmallIcon => SmallIcon != null;
+    public bool ShowSmallFolderGlyph => IsDirectory && SmallIcon == null;
+    public bool ShowSmallFileGlyph => !IsDirectory && SmallIcon == null;
     public bool ShowFolderGlyph => IsDirectory && Thumbnail == null;
     public bool ShowFileGlyph => !IsDirectory && Thumbnail == null;
     /// <summary>The size <see cref="Thumbnail"/> was loaded at (bigger icons load it again).</summary>

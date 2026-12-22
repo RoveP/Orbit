@@ -208,7 +208,7 @@ public sealed class PagesTests : IDisposable
     // ---------- Welcome ----------
 
     [AvaloniaFact]
-    public void Welcome_buttons_run_their_commands_and_its_search_box_searches()
+    public void Welcome_buttons_run_their_commands()
     {
         var host = Host();
         var page = new WelcomePage(host);
@@ -217,10 +217,6 @@ public sealed class PagesTests : IDisposable
         foreach (var name in new[] { "NewAttributeButton", "NewOrbitButton", "NewRuleButton", "HomeButton" })
             Click(Find<Button>(page, b => b.Name == name));
         Assert.Equal([PageCommands.NewAttribute, PageCommands.NewOrbit, PageCommands.NewRule, PageCommands.Home], host.Commands);
-
-        Type(window, Find<TextBox>(page, b => b.Name == "SearchBox"), "report");
-        Press(window, Key.Enter, PhysicalKey.Enter);
-        Assert.Equal(["report"], host.Searched);
 
         // Keys as the system names them.
         var mod = OperatingSystem.IsMacOS() ? "Cmd" : "Ctrl";

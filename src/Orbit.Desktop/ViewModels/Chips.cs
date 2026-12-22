@@ -16,7 +16,7 @@ public static class Chips
         {
             var color = ParseColor(t.Color);
             var icon = t.AttributeId is { } a && store.GetAttribute(a) is { } attr ? TagIcons.Find(attr.Icon) : TagIcons.Find(t.Icon);
-            return new TagChip(t.Id, t.Name, t.FullName, icon, TextBrush(color), new ImmutableSolidColorBrush(color, 0.16));
+            return new TagChip(t.Id, t.Name, t.FullName, icon, TextBrush(color), new ImmutableSolidColorBrush(color, 0.16), new ImmutableSolidColorBrush(color, 0.35), t.AttributeId);
         }).ToList();
     }
 

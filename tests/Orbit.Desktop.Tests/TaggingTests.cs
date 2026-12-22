@@ -145,7 +145,7 @@ public sealed class TaggingTests : IDisposable
         }
         var buttons = _w.Window.GetVisualDescendants().OfType<Button>().ToList();
         Assert.True(Opens(buttons.First(b => b.DataContext is SidebarEntry { Name: "Red" })));
-        Assert.True(Opens(_w.Window.FindControl<TextBlock>("AttributesHeader")!));
+        Assert.True(Opens(_w.Window.FindControl<DockPanel>("AttributesHeader")!));
         Assert.True(Opens((Control)List.ContainerFromItem(Row("Notes"))!));
         _w.Screenshot("tagging-menu");
     }

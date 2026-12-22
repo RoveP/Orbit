@@ -89,13 +89,6 @@ public partial class WelcomePage : UserControl
         if (sender is Button { Tag: string id }) Host.RunCommand(id);
     }
 
-    private void OnSearchKeyDown(object? sender, KeyEventArgs e)
-    {
-        if (e.Key != Key.Enter || string.IsNullOrWhiteSpace(SearchBox.Text)) return;
-        Host.Search(SearchBox.Text.Trim());
-        e.Handled = true;
-    }
-
     /// <summary>Copies an example request; the button says so for a moment.</summary>
     private async void OnCopyPrompt(object? sender, RoutedEventArgs e)
     {

@@ -14,7 +14,17 @@ namespace Orbit.Desktop;
 
 public partial class App : Application
 {
-    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+    public override void Initialize()
+    {
+        AvaloniaXamlLoader.Load(this);
+        // The system's own font, as the first Orbit used: Segoe UI Variable on Windows 11, San Francisco on macOS.
+        if (SystemFont() is { } font) Resources["ContentControlThemeFontFamily"] = font;
+    }
+
+    private static Avalonia.Media.FontFamily? SystemFont() =>
+        OperatingSystem.IsWindows() ? new Avalonia.Media.FontFamily("Segoe UI Variable Text, Segoe UI")
+        : OperatingSystem.IsMacOS() ? new Avalonia.Media.FontFamily(".AppleSystemUIFont, Helvetica Neue")
+        : null;
 
     public override void OnFrameworkInitializationCompleted()
     {
