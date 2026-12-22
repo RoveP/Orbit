@@ -5,8 +5,9 @@ using Orbit.Desktop.ViewModels;
 
 namespace Orbit.Desktop.Services;
 
-/// <summary>A folder's view: icons (tile size) or details (0), sort keys and grouping.</summary>
-public sealed record FolderView(int IconSize, SortColumn Sort, bool Descending, SortColumn? ThenBy, bool ThenDescending, GroupBy Group)
+/// <summary>A folder's view. <paramref name="GroupAttribute"/> / <paramref name="SortAttribute"/>: the attribute for Group by / Sort by an attribute.</summary>
+public sealed record FolderView(int IconSize, SortColumn Sort, bool Descending, SortColumn? ThenBy, bool ThenDescending, GroupBy Group,
+    long? GroupAttribute = null, long? SortAttribute = null)
 {
     public static readonly FolderView Default = new(0, SortColumn.Name, false, null, false, GroupBy.None);
 }
@@ -45,6 +46,16 @@ public sealed class DesktopSettings
     public int LastIconSize { get; set; } = 112;
     public bool PlacesExpanded { get; set; } = true;
     public bool TagsExpanded { get; set; } = true;
+    /// <summary>Order of values in the sidebar (drag to reorder), within their attribute; ones not listed come after, by name.</summary>
+    public List<long> TagOrder { get; set; } = [];
+    /// <summary>Order of attributes in the sidebar (drag to reorder); ones not listed come after, by name.</summary>
+    public List<long> AttributeOrder { get; set; } = [];
+    /// <summary>Attributes folded shut in the sidebar.</summary>
+    public List<long> CollapsedAttributes { get; set; } = [];
+    /// <summary>Details list: every value in one Attributes column, instead of a column per attribute.</summary>
+    public bool TagsInOneColumn { get; set; }
+    /// <summary>The order was taken over from the WPF app's settings (done once).</summary>
+    public bool OrderImported { get; set; }
 
     private static readonly JsonSerializerOptions Json = new()
     {

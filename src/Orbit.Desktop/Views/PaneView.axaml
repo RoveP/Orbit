@@ -1,17 +1,25 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Orbit.Desktop.ViewModels"
+             xmlns:v="using:Orbit.Desktop.Views"
              x:Class="Orbit.Desktop.Views.PaneView"
              x:DataType="vm:PaneViewModel"
              Classes.active="{Binding IsActive}">
-  <Grid RowDefinitions="34,40,Auto,*">
+  <Grid RowDefinitions="38,40,Auto,*">
 
-    <!-- Tabs: click to show, middle-click or × to close, drag to reorder / to the other pane / out of the window, right-click for more. -->
-    <Border Grid.Row="0" Background="{DynamicResource OrbitChromeBrush}"
-            BorderBrush="{DynamicResource OrbitDividerBrush}" BorderThickness="0,0,0,1">
-      <Grid ColumnDefinitions="*,Auto">
-        <ScrollViewer Name="TabScroller" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
-          <ItemsControl Name="TabStrip" ItemsSource="{Binding Tabs}" Margin="6,4,0,0">
+    <!-- The header runs the pane's full width: the tab row in the sidebar's color, the selected tab joined to the path bar below. -->
+    <Border Grid.Row="0" Background="{DynamicResource OrbitChromeBrush}" />
+    <Border Grid.Row="1" Background="{DynamicResource OrbitContentBrush}" BorderBrush="{DynamicResource OrbitDividerBrush}" BorderThickness="0,0,0,1" />
+
+    <!-- Tabs, which are also the window's title bar: click to show, middle-click or × to close, drag to reorder / to the
+         other pane / out of the window, right-click for more. Empty space drags the window, double-click zooms it. The first
+         pane leaves room for the traffic lights and shows the Orbit icon (SetTitleBar). -->
+    <Border Name="TabRow" Grid.Row="0" Background="Transparent">
+      <Grid Name="TabRowGrid" ColumnDefinitions="Auto,Auto,Auto,*">
+        <Image Name="AppIcon" Source="avares://Orbit/Assets/app-256.png" Width="18" Height="18" Margin="4,2,8,0"
+               VerticalAlignment="Center" IsVisible="False" ToolTip.Tip="Orbit" />
+        <ScrollViewer Name="TabScroller" Grid.Column="1" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" VerticalAlignment="Bottom">
+          <ItemsControl Name="TabStrip" ItemsSource="{Binding Tabs}" VerticalAlignment="Bottom">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="2" /></ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
@@ -29,14 +37,14 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
         </ScrollViewer>
-        <Button Name="NewTabButton" Grid.Column="1" Classes="flat" Margin="2,2,6,0" VerticalAlignment="Center" ToolTip.Tip="New tab">
+        <Button Name="NewTabButton" Grid.Column="2" Classes="flat" Margin="2,4,6,0" VerticalAlignment="Center" ToolTip.Tip="New tab">
           <Path Classes="icon" Data="{StaticResource PlusIcon}" Width="14" />
         </Button>
       </Grid>
     </Border>
 
     <!-- Navigation and path bar of the selected tab -->
-    <Grid Name="NavBar" Grid.Row="1" ColumnDefinitions="Auto,*,Auto,Auto" Margin="8,0,8,0"
+    <Grid Name="NavBar" Grid.Row="1" ColumnDefinitions="Auto,*,Auto,Auto,Auto" Margin="8,0,8,0"
           DataContext="{Binding SelectedTab}" x:DataType="vm:TabViewModel">
       <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center" Margin="0,0,6,0">
         <Button Classes="flat" Command="{Binding GoBackCommand}" ToolTip.Tip="Back"><Path Classes="icon" Data="{StaticResource BackIcon}" /></Button>
@@ -53,14 +61,19 @@
       <Button Grid.Column="3" Classes="flat" Command="{Binding RefreshCommand}" ToolTip.Tip="Refresh" Margin="2,0,0,0" VerticalAlignment="Center">
         <Path Classes="icon" Data="{StaticResource RefreshIcon}" />
       </Button>
+      <Button Name="SplitButton" Grid.Column="4" Classes="flat" Margin="2,0,0,0" VerticalAlignment="Center"
+              ToolTip.Tip="One or two panes (Cmd/Ctrl+\; F6 switches between them)">
+        <Path Classes="icon" Data="{StaticResource SplitIcon}" />
+      </Button>
     </Grid>
 
-    <Border Grid.Row="2" DataContext="{Binding SelectedTab}" x:DataType="vm:TabViewModel"
+    <Border Name="ErrorBar" Grid.Row="2" DataContext="{Binding SelectedTab}" x:DataType="vm:TabViewModel"
             IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" Background="#33E5484D" Padding="12,6">
       <TextBlock Text="{Binding Error}" TextWrapping="Wrap" />
     </Border>
 
     <Panel Name="ListHost" Grid.Row="3">
+      <TextBlock Name="EmptyText" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.5" TextAlignment="Center" IsVisible="False" />
       <DataGrid Name="Grid" x:DataType="vm:ItemViewModel" IsReadOnly="True" SelectionMode="Extended"
                 CanUserResizeColumns="True" CanUserSortColumns="True" HeadersVisibility="Column"
                 Background="Transparent" RowHeight="28">
@@ -79,23 +92,14 @@
               </DataTemplate>
             </DataGridTemplateColumn.CellTemplate>
           </DataGridTemplateColumn>
-          <DataGridTemplateColumn Header="Tags" Width="1.2*" MinWidth="60" Tag="Tags" SortMemberPath="TagsSort">
+          <!-- All values in one column (View → All attributes in one column); otherwise a column per attribute, added in code. -->
+          <DataGridTemplateColumn Header="Attributes" Width="1.4*" MinWidth="60" Tag="Tags" SortMemberPath="TagsSort" IsVisible="False">
             <DataGridTemplateColumn.CellTemplate>
               <DataTemplate x:DataType="vm:ItemViewModel">
-                <ItemsControl ItemsSource="{Binding Tags}" VerticalAlignment="Center" Margin="4,0" ClipToBounds="True">
+                <ItemsControl ItemsSource="{Binding Tags}" ItemTemplate="{StaticResource ChipTemplate}" VerticalAlignment="Center" Margin="4,0" ClipToBounds="True">
                   <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="4" /></ItemsPanelTemplate>
+                    <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
                   </ItemsControl.ItemsPanel>
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:TagChip">
-                      <Border Background="{Binding Background}" CornerRadius="9" Padding="7,1,8,1" Height="18">
-                        <StackPanel Orientation="Horizontal" Spacing="4">
-                          <TextBlock Text="{Binding Icon}" Foreground="{Binding Foreground}" FontSize="10" VerticalAlignment="Center" />
-                          <TextBlock Text="{Binding Name}" Foreground="{Binding Foreground}" FontSize="11" VerticalAlignment="Center" />
-                        </StackPanel>
-                      </Border>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
                 </ItemsControl>
               </DataTemplate>
             </DataGridTemplateColumn.CellTemplate>
@@ -133,7 +137,7 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:TagChip">
-                    <Ellipse Width="8" Height="8" Fill="{Binding Background}" ToolTip.Tip="{Binding Name}" />
+                    <v:TagGlyph Icon="{Binding Icon}" Fill="{Binding Brush}" Width="13" Height="13" ToolTip.Tip="{Binding FullName}" />
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>

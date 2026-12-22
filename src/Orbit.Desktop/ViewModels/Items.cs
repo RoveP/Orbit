@@ -6,71 +6,85 @@ using Orbit.Desktop.Services;
 
 namespace Orbit.Desktop.ViewModels;
 
-/// <summary>A tag in the sidebar.</summary>
+/// <summary>A value in the sidebar (Red), shown under its attribute (Squad).</summary>
 public sealed partial class TagViewModel(Tag tag) : ObservableObject
 {
     public long Id { get; } = tag.Id;
-    [ObservableProperty] private string _name = tag.Name;
-    [ObservableProperty] private string _icon = TagLook.Icon(tag.Icon);
-    [ObservableProperty] private IBrush _brush = TagLook.Brush(tag.Color);
-    [ObservableProperty] private int _count = tag.Count;
+    [ObservableProperty] private Tag _tag = tag;
     [ObservableProperty] private bool _isSelected;
+    /// <summary>The row being dragged (shown faded) or the one a dragged row would land on.</summary>
+    [ObservableProperty] private bool _isDragged;
 
-    public void Update(Tag t)
+    public string Name => Tag.Name;
+    public string FullName => Tag.FullName;
+    public long? AttributeId => Tag.AttributeId;
+    public string Icon => Tag.Icon;
+    public IBrush Brush => TagLook.Brush(Tag.Color);
+    public string Color => Tag.Color;
+    public int Count => Tag.Count;
+
+    partial void OnTagChanged(Tag value) => OnPropertyChanged(string.Empty);
+
+    public void Update(Tag t) { if (t != Tag) Tag = t; }
+}
+
+/// <summary>An attribute's row in the sidebar (Squad): the caret folds its values; clicking it shows items with any of them.</summary>
+public sealed partial class AttributeViewModel(TagAttribute attribute) : ObservableObject
+{
+    public long Id { get; } = attribute.Id;
+    [ObservableProperty] private TagAttribute _attribute = attribute;
+    [ObservableProperty] private bool _isSelected;
+    [ObservableProperty] private bool _isDragged;
+    /// <summary>Its values' ids, in sidebar order.</summary>
+    public long[] ValueIds { get; private set; } = [];
+
+    public string Name => Attribute.Name;
+    public string Icon => Attribute.Icon;
+    public int ValueCount => ValueIds.Length;
+    public bool IsExpanded => !App.Settings.CollapsedAttributes.Contains(Id);
+
+    partial void OnAttributeChanged(TagAttribute value) => OnPropertyChanged(string.Empty);
+
+    public void Update(TagAttribute a, long[] values)
     {
-        Name = t.Name;
-        Icon = TagLook.Icon(t.Icon);
-        Brush = TagLook.Brush(t.Color);
-        Count = t.Count;
+        var changed = !values.SequenceEqual(ValueIds);
+        ValueIds = values;
+        if (a != Attribute) Attribute = a;
+        else if (changed) OnPropertyChanged(nameof(ValueCount));
+        OnPropertyChanged(nameof(IsExpanded));
     }
 }
 
-/// <summary>A tag shown as a chip on a file row.</summary>
-public sealed record TagChip(string Name, string Icon, IBrush Background, IBrush Foreground);
+/// <summary>
+/// A value on an item. <see cref="Name"/> is what the chip shows (just the value: "Red"); <see cref="FullName"/> its tooltip
+/// ("Squad: Red"), as in the WPF app.
+/// </summary>
+public sealed record TagChip(long Id, string Name, string Icon, IBrush Brush, string FullName, long? AttributeId)
+{
+    /// <summary>For the chip's tinted background and outline: very dark (or very light) colors use gray so the pill still shows.</summary>
+    public IBrush Tint => TagLook.Tint(Brush);
+}
 
 public static class TagLook
 {
     private static readonly Dictionary<string, IBrush> Brushes = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly IBrush NeutralTint = new SolidColorBrush(Avalonia.Media.Color.FromRgb(0xA0, 0xA0, 0xA8));
 
     public static IBrush Brush(string hex)
     {
         if (Brushes.TryGetValue(hex, out var b)) return b;
-        b = Color.TryParse(hex, out var c) ? new SolidColorBrush(c) : new SolidColorBrush(Colors.Gray);
+        b = Avalonia.Media.Color.TryParse(hex, out var c) ? new SolidColorBrush(c) : new SolidColorBrush(Colors.Gray);
         return Brushes[hex] = b;
     }
 
-    /// <summary>Black or white, whichever reads better on the tag color.</summary>
-    public static IBrush TextOn(string hex)
+    public static IBrush Tint(IBrush b)
     {
-        if (!Color.TryParse(hex, out var c)) return Avalonia.Media.Brushes.White;
-        var lum = 0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B;
-        return lum > 160 ? Avalonia.Media.Brushes.Black : Avalonia.Media.Brushes.White;
+        if (b is not ISolidColorBrush { Color: var c }) return b;
+        var lum = (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255;
+        return lum < 0.18 || lum > 0.92 ? NeutralTint : b;
     }
 
-    // Tags store an icon name ("star", the SVG files in src/Orbit/TagIcons); older databases store a symbol. Until the SVG
-    // icons are ported, a name is drawn as the symbol it replaced.
-    private static readonly Dictionary<string, string> Symbols = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["orb"] = "●", ["team"] = "👥", ["person"] = "👤", ["star"] = "★", ["branch"] = "⬢", ["code"] = "</>", ["folder"] = "▰",
-        ["file"] = "▮", ["briefcase"] = "⬟", ["bug"] = "✹", ["tag"] = "◆", ["heart"] = "♥", ["flag"] = "⚑",
-        ["important"] = "!", ["priority"] = "▲", ["done"] = "✓", ["health"] = "✚", ["bolt"] = "⚡", ["sparkle"] = "✦",
-        ["cloud"] = "☁", ["home"] = "⌂", ["mail"] = "✉", ["pencil"] = "✎", ["music"] = "♬", ["coins"] = "$",
-        ["infinity"] = "∞", ["question"] = "?", ["calendar"] = "▦", ["lock"] = "⊡", ["package"] = "⬚", ["square"] = "■",
-        ["sun"] = "☀", ["hexagon"] = "⬣",
-    };
-
-    /// <summary>One icon the WPF app stores is a Segoe Fluent Icons glyph (Code), which macOS has no font for.</summary>
-    public static string Icon(string icon) => icon switch
-    {
-        "\uE943" => "</>",
-        _ when icon.Length > 0 && icon[0] is >= '\uE000' and <= '\uF8FF' => "●",
-        "" => "●",
-        _ when Symbols.TryGetValue(icon, out var s) => s,
-        _ when icon.Length > 2 => "●", // an icon name we don't know (a user's own SVG)
-        _ => icon,
-    };
-
-    public static TagChip Chip(Tag t) => new(t.Name, Icon(t.Icon), Brush(t.Color), TextOn(t.Color));
+    public static TagChip Chip(Tag t) => new(t.Id, t.Name, t.Icon, Brush(t.Color), t.FullName, t.AttributeId);
 }
 
 /// <summary>A sidebar place: a well-known folder or a volume.</summary>
@@ -84,17 +98,22 @@ public sealed partial class ItemViewModel(FileEntry entry, IReadOnlyList<TagChip
     public string FullPath => Entry.FullPath;
     public bool IsDirectory => Entry.IsDirectory;
     public bool IsFile => !Entry.IsDirectory;
-    public DateTime Modified => Entry.Modified;
-    public string ModifiedText => Entry.Modified.ToString("g");
+    public DateTime Modified => Trashed?.Deleted ?? Entry.Modified;
+    public string ModifiedText => Modified == DateTime.MinValue ? "" : Modified.ToString("g");
     public long Size => Entry.IsDirectory ? -1 : Entry.Size;
     public string SizeText => Entry.IsDirectory ? "" : FormatSize(Entry.Size);
     public string Kind => Entry.IsDirectory ? "Folder" : Path.GetExtension(Entry.Name).TrimStart('.').ToUpperInvariant() is { Length: > 0 } e ? e + " file" : "File";
     /// <summary>The folder the item is in. Shown as a column in tag views, which mix folders.</summary>
-    public string Location => Path.GetDirectoryName(Entry.FullPath) ?? "";
+    public string Location => Trashed != null ? (Trashed.OriginalPath is { } o ? Path.GetDirectoryName(o) ?? "" : "Unknown") : Path.GetDirectoryName(Entry.FullPath) ?? "";
     public string Folder => showFolder ? Location : "";
-    /// <summary>Tag chips, in sidebar order.</summary>
+    /// <summary>Value chips, in sidebar order.</summary>
     [ObservableProperty] private IReadOnlyList<TagChip> _tags = tags;
     public string TagsSort => string.Join(",", Tags.Select(t => t.Name));
+    /// <summary>Sort key for one attribute's column.</summary>
+    public string SortKeyOf(long? attributeId) => string.Join(", ", Tags.Where(c => c.AttributeId == attributeId).Select(c => c.Name));
+    /// <summary>In the Trash: where the item came from (null if unknown), and when it was deleted.</summary>
+    public TrashedItem? Trashed { get; init; }
+    public bool IsMissingOrigin => Trashed is { OriginalPath: null };
     /// <summary>The group the item is in when the list is grouped.</summary>
     public string GroupName { get; set; } = "";
 

@@ -25,11 +25,13 @@ public partial class MainWindow : Window
         Vm = vm;
         DataContext = vm;
         InitializeComponent();
-        // Leave room for the window buttons that sit in our header: traffic lights on the left (macOS), caption buttons on the right (Windows).
-        HeaderGrid.Margin = OperatingSystem.IsMacOS() ? new Thickness(80, 0, 12, 0) : new Thickness(12, 0, 150, 0);
-        Header.PointerPressed += OnHeaderPressed;
-        SplitButton.Click += (_, _) => Vm.ToggleSplit();
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
+        NewAttributeButton.Click += async (_, _) => await TagDialog.CreateAttribute(this);
+        TagsList.AddHandler(PointerPressedEvent, OnTagRowPressed, RoutingStrategies.Bubble);
+        TagsList.AddHandler(PointerMovedEvent, OnTagRowMoved, RoutingStrategies.Bubble);
+        TagsList.AddHandler(PointerReleasedEvent, OnTagRowReleased, RoutingStrategies.Bubble);
+        TagsList.AddHandler(PointerCaptureLostEvent, (_, _) => EndTagDrag(), RoutingStrategies.Bubble);
+        TagsList.ContextRequested += OnTagRowContextRequested;
 
         vm.Panes.CollectionChanged += OnPanesChanged;
         vm.PropertyChanged += OnVmChanged;
@@ -79,12 +81,19 @@ public partial class MainWindow : Window
             v.FocusList();
     }
 
-    /// <summary>One pane fills the area; two sit side by side with a splitter between them.</summary>
+    /// <summary>Width of the sidebar and its divider: the first pane keeps its list clear of it.</summary>
+    private const double SidebarWidth = 231;
+
+    /// <summary>
+    /// Columns: [space under the sidebar] [pane] ([splitter] [pane]). The first pane also covers the sidebar's space, so its
+    /// tab row and path bar start at the window's left edge (after the traffic lights); its list starts right of the sidebar.
+    /// </summary>
     private void LayoutPanes()
     {
         foreach (var gone in _views.Keys.Where(k => !Vm.Panes.Contains(k)).ToList()) _views.Remove(gone);
         PanesHost.Children.Clear();
         PanesHost.ColumnDefinitions.Clear();
+        PanesHost.ColumnDefinitions.Add(new ColumnDefinition(SidebarWidth, GridUnitType.Pixel));
         for (var i = 0; i < Vm.Panes.Count; i++)
         {
             if (i > 0)
@@ -98,9 +107,23 @@ public partial class MainWindow : Window
             if (!_views.TryGetValue(pane, out var view))
                 _views[pane] = view = new PaneView { DataContext = pane, Window = this };
             PanesHost.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star) { MinWidth = 260 });
-            Grid.SetColumn(view, PanesHost.ColumnDefinitions.Count - 1);
+            var col = PanesHost.ColumnDefinitions.Count - 1;
+            var first = i == 0;
+            Grid.SetColumn(view, first ? 0 : col);
+            Grid.SetColumnSpan(view, first ? col + 1 : 1);
+            view.SetInset(first ? SidebarWidth : 0);
+            view.SetTitleBar(first: first, last: i == Vm.Panes.Count - 1);
             PanesHost.Children.Add(view);
         }
+    }
+
+    /// <summary>Title bar: empty space in a tab row drags the window; a double-click zooms it (maximizes on Windows).</summary>
+    public void TitleBarPressed(PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        if (e.ClickCount == 2) WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+        else BeginMoveDrag(e);
+        e.Handled = true;
     }
 
     // ---------- tab drag (from a pane's tab strip) ----------
@@ -128,18 +151,6 @@ public partial class MainWindow : Window
         _lastDragPoint = windowPoint;
         var outside = windowPoint.X < 0 || windowPoint.Y < 0 || windowPoint.X > ClientSize.Width || windowPoint.Y > ClientSize.Height;
         if (outside) Vm.MoveTabToNewWindow(tab);
-    }
-
-    // ---------- header ----------
-
-    private void OnHeaderPressed(object? sender, PointerPressedEventArgs e)
-    {
-        // Drag the window by the empty parts of the header.
-        if (e.Source is Visual v && v.FindAncestorOfType<Button>(true) == null && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
-        {
-            if (e.ClickCount == 2) WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
-            else BeginMoveDrag(e);
-        }
     }
 
     // ---------- keyboard ----------
@@ -187,20 +198,10 @@ public partial class MainWindow : Window
         p.SelectedTab = p.Tabs[(p.Tabs.IndexOf(t) + step + p.Tabs.Count) % p.Tabs.Count];
     }
 
-    // ---------- sidebar ----------
+    // ---------- sidebar: places ----------
 
     private void OnPlaceTapped(object? sender, TappedEventArgs e)
     {
-        if ((sender as Control)?.DataContext is PlaceViewModel p) Vm.NavigateActive(p.Path);
-    }
-
-    private void OnTagTapped(object? sender, TappedEventArgs e)
-    {
-        if ((sender as Control)?.DataContext is TagViewModel t) Vm.ClickTag(t, CommandKey(e.KeyModifiers));
-    }
-
-    private async void OnNewTagClick(object? sender, RoutedEventArgs e)
-    {
-        if (await PromptWindow.AskTag(this) is { } r && Vm.ActiveTab is { } tab) tab.CreateTagAndApply(r.Name, r.Color, []);
+        if ((sender as Control)?.DataContext is PlaceViewModel p) Vm.NavigatePlace(p);
     }
 }

@@ -1,5 +1,7 @@
 <Styles xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Orbit.Desktop.ViewModels"
+        xmlns:v="using:Orbit.Desktop.Views">
   <Styles.Resources>
     <ResourceDictionary>
     <ResourceDictionary.ThemeDictionaries>
@@ -37,6 +39,20 @@
     <StreamGeometry x:Key="DetailsIcon">M2,3.5 H14 M2,8 H14 M2,12.5 H14</StreamGeometry>
     <StreamGeometry x:Key="IconsIcon">M2,2 H7 V7 H2 Z M9,2 H14 V7 H9 Z M2,9 H7 V14 H2 Z M9,9 H14 V14 H9 Z</StreamGeometry>
     <StreamGeometry x:Key="SplitIcon">M1.5,2.5 H14.5 V13.5 H1.5 Z M8,2.5 V13.5</StreamGeometry>
+    <StreamGeometry x:Key="TrashIcon">M2.5,4 H13.5 M6,4 V2.5 H10 V4 M3.8,4 L4.6,14 H11.4 L12.2,4 M6.6,6.5 V11.5 M9.4,6.5 V11.5</StreamGeometry>
+    <StreamGeometry x:Key="AttributeIcon">M2,2.5 H7.5 L14,9 L9,14 L2.5,7.5 Z M5,5 H5.2</StreamGeometry>
+
+    <!-- A value chip: tinted pill with the attribute's icon in the value's color, the value's name; "Squad: Red" as tooltip. -->
+    <DataTemplate x:Key="ChipTemplate" x:DataType="vm:TagChip">
+      <Panel Height="20" Margin="0,0,4,0" ToolTip.Tip="{Binding FullName}">
+        <Border CornerRadius="10" Background="{Binding Tint}" Opacity="0.16" />
+        <Border CornerRadius="10" BorderBrush="{Binding Tint}" BorderThickness="1" Opacity="0.35" />
+        <StackPanel Orientation="Horizontal" Margin="6,0,8,0" Spacing="4" VerticalAlignment="Center">
+          <v:TagGlyph Icon="{Binding Icon}" Fill="{Binding Brush}" Width="13" Height="13" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding Name}" FontSize="11.5" VerticalAlignment="Center" />
+        </StackPanel>
+      </Panel>
+    </DataTemplate>
     </ResourceDictionary>
   </Styles.Resources>
 
@@ -92,7 +108,57 @@
     <Setter Property="Foreground" Value="{DynamicResource TextControlForeground}" />
   </Style>
 
-  <!-- Small flat buttons (toolbar, + New tag) -->
+  <!-- Attribute and value rows in the sidebar -->
+  <Style Selector="Border.row.dragged">
+    <Setter Property="Opacity" Value="0.35" />
+  </Style>
+  <Style Selector="ContentPresenter.droptarget > Border.row">
+    <Setter Property="Background" Value="{DynamicResource OrbitAccentSoftBrush}" />
+  </Style>
+  <Style Selector="Border.caret">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="CornerRadius" Value="3" />
+  </Style>
+  <Style Selector="Border.caret:pointerover">
+    <Setter Property="Background" Value="{DynamicResource OrbitHoverBrush}" />
+  </Style>
+  <Style Selector="Border.caret Path.caret">
+    <Setter Property="RenderTransform" Value="rotate(0deg)" />
+  </Style>
+  <Style Selector="Border.caret.open Path.caret">
+    <Setter Property="RenderTransform" Value="rotate(90deg)" />
+  </Style>
+
+  <!-- Icon picker in the attribute dialog -->
+  <Style Selector="ToggleButton.iconchoice">
+    <Setter Property="Width" Value="36" />
+    <Setter Property="Height" Value="32" />
+    <Setter Property="Margin" Value="0,0,5,5" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderBrush" Value="{DynamicResource OrbitDividerBrush}" />
+  </Style>
+  <Style Selector="ToggleButton.iconchoice:checked /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource OrbitAccentSoftBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource OrbitAccentBrush}" />
+    <Setter Property="BorderThickness" Value="2" />
+  </Style>
+
+  <!-- Destructive confirmation (Delete Immediately, Empty Trash) -->
+  <Style Selector="Button.danger">
+    <Setter Property="Background" Value="#E5484D" />
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+  <Style Selector="Button.danger:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#D13B40" />
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+
+  <!-- Small flat buttons (toolbar, + New attribute) -->
   <Style Selector="Button.flat">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
@@ -129,7 +195,7 @@
   <!-- Tabs -->
   <Style Selector="Border.tab">
     <Setter Property="Padding" Value="10,0,4,0" />
-    <Setter Property="Height" Value="29" />
+    <Setter Property="Height" Value="30" />
     <Setter Property="MinWidth" Value="90" />
     <Setter Property="CornerRadius" Value="6,6,0,0" />
     <Setter Property="Background" Value="Transparent" />

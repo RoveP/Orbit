@@ -1,7 +1,9 @@
 namespace Orbit.Desktop.ViewModels;
 
-public enum SortColumn { Name, Tags, Modified, Type, Size, Location }
-public enum GroupBy { None, Name, Type, Modified, Size, Tags, Location }
+/// <summary>Columns to sort by. Attribute is the column of one attribute (<see cref="TabViewModel.SortAttribute"/>).</summary>
+public enum SortColumn { Name, Tags, Modified, Type, Size, Location, Attribute }
+/// <summary>How a list is grouped. Attribute groups by the values of one attribute (<see cref="TabViewModel.GroupAttribute"/>).</summary>
+public enum GroupBy { None, Name, Type, Modified, Size, Tags, Location, Attribute }
 
 /// <summary>Group names and their order, as in the WPF app's "Group by".</summary>
 public static class Grouping
@@ -11,6 +13,7 @@ public static class Grouping
         GroupBy.None => "(None)",
         GroupBy.Modified => "Date modified",
         GroupBy.Type => "Kind",
+        GroupBy.Tags => "First attribute value",
         _ => g.ToString(),
     };
 
@@ -19,19 +22,30 @@ public static class Grouping
         SortColumn.Modified => "Date modified",
         SortColumn.Type => "Kind",
         SortColumn.Location => "Folder",
+        SortColumn.Tags => "Attributes",
         _ => c.ToString(),
     };
 
-    public static (int Order, string Name) KeyOf(ItemViewModel i, GroupBy g) => g switch
+    public static (int Order, string Name) KeyOf(ItemViewModel i, GroupBy g, long? attribute = null) => g switch
     {
+        GroupBy.Attribute => ByAttribute(i, attribute),
         GroupBy.Name => ByName(i.Name),
         GroupBy.Type => (i.IsDirectory ? 0 : 1, i.Kind),
         GroupBy.Modified => ByDate(i.Modified),
         GroupBy.Size => BySize(i),
-        GroupBy.Tags => i.Tags.Count == 0 ? (1, "No tags") : (0, i.Tags[0].Name), // chips are already in sidebar order
+        GroupBy.Tags => i.Tags.Count == 0 ? (1, "No attributes") : (0, i.Tags[0].FullName), // chips are already in sidebar order
         GroupBy.Location => (0, i.Location),
         _ => (0, ""),
     };
+
+    /// <summary>The item's values of the attribute ("Red", or "Red, Blue" when it has several), or "No Squad".</summary>
+    private static (int, string) ByAttribute(ItemViewModel i, long? attribute)
+    {
+        var attr = attribute is { } a ? App.Tags.GetAttribute(a) : null;
+        if (attr == null) return (1, "No attribute");
+        var values = i.Tags.Where(c => c.AttributeId == attr.Id).Select(c => c.Name).ToList(); // already in sidebar order
+        return values.Count == 0 ? (1, "No " + attr.Name) : (0, string.Join(", ", values));
+    }
 
     private static (int, string) ByName(string name)
     {

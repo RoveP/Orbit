@@ -48,18 +48,24 @@ public sealed partial class MacShell : IPlatformShell
         finally { Native.CFRelease(url); }
     }
 
-    public string? MoveToTrash(string path)
+    public string? MoveToTrash(string path, out string? trashedTo)
     {
+        trashedTo = null;
         var url = CreateUrl(path);
         if (url == 0) return "Could not read the path.";
         try
         {
             Native.EnsureFoundation();
             var fm = Native.objc_msgSend(Native.objc_getClass("NSFileManager"), Native.sel_registerName("defaultManager"));
-            nint error = 0;
+            nint error = 0, result = 0;
             // CFURLRef and NSURL are the same object ("toll-free bridged").
-            var ok = Native.objc_msgSend_bool(fm, Native.sel_registerName("trashItemAtURL:resultingItemURL:error:"), url, 0, ref error);
-            if (ok) return null;
+            var ok = Native.objc_msgSend_bool(fm, Native.sel_registerName("trashItemAtURL:resultingItemURL:error:"), url, ref result, ref error);
+            if (ok)
+            {
+                // Where it went (~/.Trash/name, renamed on a clash), so Orbit can put it back: this API leaves no Put Back record for Finder.
+                if (result != 0) trashedTo = UrlToPath(result)?.TrimEnd('/');
+                return null;
+            }
             if (error == 0) return "The item could not be moved to the Trash.";
             var desc = Native.objc_msgSend(error, Native.sel_registerName("localizedDescription"));
             var utf8 = desc == 0 ? 0 : Native.objc_msgSend(desc, Native.sel_registerName("UTF8String"));
@@ -153,6 +159,6 @@ public sealed partial class MacShell : IPlatformShell
 
         [LibraryImport(ObjC, EntryPoint = "objc_msgSend")]
         [return: MarshalAs(UnmanagedType.U1)]
-        public static partial bool objc_msgSend_bool(nint receiver, nint selector, nint a, nint b, ref nint error);
+        public static partial bool objc_msgSend_bool(nint receiver, nint selector, nint a, ref nint b, ref nint error);
     }
 }

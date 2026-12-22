@@ -13,6 +13,8 @@
 
   <ItemGroup>
     <AvaloniaResource Include="..\..\assets\app-256.png" Link="Assets\app-256.png" />
+    <!-- Tag icons: the WPF app's SVG files, shared (not copied in the repo), placed next to the app as in the WPF build. -->
+    <Content Include="..\Orbit\TagIcons\*.svg" Link="TagIcons\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

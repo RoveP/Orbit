@@ -29,8 +29,9 @@ public sealed class WindowsShell : IPlatformShell
         catch { Proc.Start("cmd.exe", "/K", "cd", "/d", folder); }
     }
 
-    public string? MoveToTrash(string path)
+    public string? MoveToTrash(string path, out string? trashedTo)
     {
+        trashedTo = null; // the Recycle Bin's own $I file records where it came from
         if (!OperatingSystem.IsWindows()) return "Moving to the trash is not supported on this system yet.";
         try
         {

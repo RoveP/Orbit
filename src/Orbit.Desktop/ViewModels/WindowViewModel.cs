@@ -17,7 +17,12 @@ public sealed partial class WindowViewModel : ObservableObject, IDisposable
 
     public ObservableCollection<PlaceViewModel> Places { get; } = [];
     public ObservableCollection<PlaceViewModel> Volumes { get; } = [];
-    public ObservableCollection<TagViewModel> Tags { get; } = [];
+    /// <summary>The sidebar's attribute rows (<see cref="AttributeViewModel"/>), each followed by its values (<see cref="TagViewModel"/>) while open.</summary>
+    public ObservableCollection<object> Tags { get; } = [];
+    public IEnumerable<TagViewModel> TagRows => Tags.OfType<TagViewModel>();
+    public IEnumerable<AttributeViewModel> AttributeRows => Tags.OfType<AttributeViewModel>();
+    /// <summary>No attributes at all (a hint shows instead).</summary>
+    [ObservableProperty] private bool _noAttributes;
     public ObservableCollection<PaneViewModel> Panes { get; } = [];
 
     [ObservableProperty] private PaneViewModel _activePane = null!;
@@ -43,6 +48,7 @@ public sealed partial class WindowViewModel : ObservableObject, IDisposable
         Places.Add(new PlaceViewModel("Desktop", Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "desktop"));
         Places.Add(new PlaceViewModel("Documents", Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "documents"));
         Places.Add(new PlaceViewModel("Downloads", Path.Combine(home, "Downloads"), "downloads"));
+        Places.Add(new PlaceViewModel(App.Shell.TrashName, "", "trash"));
         LoadVolumes();
         LoadTags();
 
@@ -50,7 +56,9 @@ public sealed partial class WindowViewModel : ObservableObject, IDisposable
             foreach (var ps in session.Panes.Take(2))
             {
                 var tabs = ps.Tabs.Select(Location.Parse).OfType<Location>()
-                    .Where(l => l.Folder == null ? l.TagIds.All(TagCatalog.Exists) : Directory.Exists(l.Folder)).ToList();
+                    .Where(l => l.IsTrash || (l.IsTagView
+                        ? l.TagIds.Concat(l.Exclude).All(TagCatalog.Exists) && l.AttributeIds.All(TagCatalog.AttributeExists)
+                        : Directory.Exists(l.Folder))).ToList();
                 if (tabs.Count == 0) continue;
                 var pane = NewPane();
                 foreach (var l in tabs) pane.AddTab(l, select: false);
@@ -91,43 +99,106 @@ public sealed partial class WindowViewModel : ObservableObject, IDisposable
         foreach (var v in App.Shell.GetVolumes()) Volumes.Add(new PlaceViewModel(v.Name, v.Path, v.Kind));
     }
 
+    private readonly Dictionary<long, TagViewModel> _tagRows = new();
+    private readonly Dictionary<long, AttributeViewModel> _attrRows = new();
+
+    /// <summary>Rebuilds the attribute rows (in sidebar order) with their values under the open ones, updating rows in place.</summary>
     public void LoadTags()
     {
-        var fresh = TagCatalog.Ordered;
-        var ids = fresh.Select(t => t.Id).ToHashSet();
-        // Update in place so selection and scroll position survive.
-        var byId = Tags.ToDictionary(t => t.Id);
-        for (var i = Tags.Count - 1; i >= 0; i--)
-            if (!ids.Contains(Tags[i].Id)) Tags.RemoveAt(i);
-        for (var i = 0; i < fresh.Count; i++)
+        var rows = new List<object>();
+        var liveTags = new HashSet<long>();
+        var liveAttrs = new HashSet<long>();
+        foreach (var a in TagCatalog.Attributes)
         {
-            if (byId.TryGetValue(fresh[i].Id, out var vm))
+            var values = TagCatalog.ValuesOf(a.Id).ToList();
+            if (!_attrRows.TryGetValue(a.Id, out var avm)) _attrRows[a.Id] = avm = new AttributeViewModel(a);
+            avm.Update(a, values.Select(v => v.Id).ToArray());
+            liveAttrs.Add(a.Id);
+            rows.Add(avm);
+            foreach (var v in values)
             {
-                vm.Update(fresh[i]);
-                var cur = Tags.IndexOf(vm);
-                if (cur != i) Tags.Move(cur, i);
+                if (!_tagRows.TryGetValue(v.Id, out var tvm)) _tagRows[v.Id] = tvm = new TagViewModel(v);
+                tvm.Update(v);
+                liveTags.Add(v.Id);
+                if (avm.IsExpanded) rows.Add(tvm);
             }
-            else Tags.Insert(i, new TagViewModel(fresh[i]));
         }
+        foreach (var id in _tagRows.Keys.Where(k => !liveTags.Contains(k)).ToList()) _tagRows.Remove(id);
+        foreach (var id in _attrRows.Keys.Where(k => !liveAttrs.Contains(k)).ToList()) _attrRows.Remove(id);
+        // Update in place so selection and scroll position survive.
+        for (var i = Tags.Count - 1; i >= 0; i--)
+            if (!rows.Contains(Tags[i])) Tags.RemoveAt(i);
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var cur = Tags.IndexOf(rows[i]);
+            if (cur < 0) Tags.Insert(i, rows[i]);
+            else if (cur != i) Tags.Move(cur, i);
+        }
+        NoAttributes = Tags.Count == 0;
         SyncTagSelection();
     }
 
-    /// <summary>A click on a sidebar tag. Plain click shows that tag; with Cmd (Ctrl on Windows) it adds or removes it.</summary>
-    public void ClickTag(TagViewModel tag, bool combine)
+    /// <summary>The view of one sidebar row: a value, or any value of an attribute.</summary>
+    public Location LocationOf(object row) => row switch
+    {
+        AttributeViewModel a => new Location(null, [], MatchAll ? TagMatch.All : TagMatch.Any, attributeIds: [a.Id]),
+        TagViewModel t => new Location(null, [t.Id], MatchAll ? TagMatch.All : TagMatch.Any),
+        _ => Location.Home,
+    };
+
+    /// <summary>
+    /// A click on a sidebar value or attribute. Plain click shows it; with Cmd (Ctrl on Windows) it is added to or taken out of
+    /// the current view, which then shows items with all of them (Match All) or any of them (Match Any).
+    /// </summary>
+    public void ClickTag(object row, bool combine)
     {
         if (ActiveTab is not { } tab) return;
         var cur = tab.Current;
-        long[] ids;
-        if (combine && cur.IsTagView)
+        if (!combine || !cur.IsTagView) { tab.Navigate(LocationOf(row)); return; }
+        var tags = cur.TagIds;
+        var attrs = cur.AttributeIds;
+        var exclude = cur.Exclude;
+        switch (row)
         {
-            ids = cur.TagIds.Contains(tag.Id) ? cur.TagIds.Where(i => i != tag.Id).ToArray() : [.. cur.TagIds, tag.Id];
-            if (ids.Length == 0) { tab.GoBack(); return; }
+            case TagViewModel t:
+                tags = tags.Contains(t.Id) ? tags.Where(i => i != t.Id).ToArray() : [.. tags, t.Id];
+                exclude = exclude.Where(i => i != t.Id).ToArray();
+                break;
+            case AttributeViewModel a:
+                attrs = attrs.Contains(a.Id) ? attrs.Where(i => i != a.Id).ToArray() : [.. attrs, a.Id];
+                break;
+            default: return;
         }
-        else ids = [tag.Id];
-        tab.Navigate(new Location(null, ids, MatchAll ? TagMatch.All : TagMatch.Any));
+        var next = cur.WithFilter(tags, attrs, exclude);
+        if (next.IsEmptyTagView) tab.GoBack();
+        else tab.Navigate(next);
+    }
+
+    /// <summary>Option+click (Alt+click on Windows): hide items with this value in the current view.</summary>
+    public void ExcludeTag(TagViewModel t)
+    {
+        if (ActiveTab is not { } tab) return;
+        var cur = tab.Current.IsTagView ? tab.Current : new Location(null, [], MatchAll ? TagMatch.All : TagMatch.Any);
+        tab.Navigate(cur.WithFilter(cur.TagIds.Where(x => x != t.Id).ToArray(), cur.AttributeIds, cur.Exclude.Append(t.Id).Distinct().ToArray()));
+    }
+
+    /// <summary>Folds an attribute's values open or shut (in every window; remembered).</summary>
+    public static void ToggleAttribute(AttributeViewModel a)
+    {
+        var list = App.Settings.CollapsedAttributes.Where(id => id != a.Id).ToList();
+        if (a.IsExpanded) list.Add(a.Id);
+        App.Settings.CollapsedAttributes = list;
+        App.Settings.Save();
+        TagCatalog.RaiseChanged();
     }
 
     public void NavigateActive(string folder) => ActiveTab?.NavigateFolder(folder);
+
+    public void NavigatePlace(PlaceViewModel p)
+    {
+        if (p.Kind == "trash") ActiveTab?.Navigate(Location.Trash);
+        else ActiveTab?.NavigateFolder(p.Path);
+    }
 
     partial void OnMatchAllChanged(bool value)
     {
@@ -139,7 +210,8 @@ public sealed partial class WindowViewModel : ObservableObject, IDisposable
     private void SyncTagSelection()
     {
         var loc = ActiveTab?.Current;
-        foreach (var t in Tags) t.IsSelected = loc is { IsTagView: true } && loc.TagIds.Contains(t.Id);
+        foreach (var t in TagRows) t.IsSelected = loc is { IsTagView: true } && loc.TagIds.Contains(t.Id);
+        foreach (var a in AttributeRows) a.IsSelected = loc is { IsTagView: true } && loc.AttributeIds.Contains(a.Id);
     }
 
     partial void OnPlacesExpandedChanged(bool value) => App.Settings.PlacesExpanded = value;

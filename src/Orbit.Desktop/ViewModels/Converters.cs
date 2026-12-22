@@ -12,7 +12,7 @@ public static class Converters
         var key = kind switch
         {
             "home" => "HomeIcon", "desktop" => "DesktopIcon", "documents" => "DocumentsIcon",
-            "downloads" => "DownloadsIcon", "disk" or "drive" => "DiskIcon", _ => "FolderIcon",
+            "downloads" => "DownloadsIcon", "disk" or "drive" => "DiskIcon", "trash" => "TrashIcon", _ => "FolderIcon",
         };
         return Application.Current!.Styles.TryGetResource(key, null, out var g) ? g as Geometry : null;
     });

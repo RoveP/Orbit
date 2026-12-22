@@ -24,8 +24,8 @@ public interface IPlatformShell
     void Reveal(string path);
     void QuickLook(IReadOnlyList<string> paths);
     void OpenTerminal(string folder);
-    /// <summary>Moves to the trash. Returns an error message, or null on success.</summary>
-    string? MoveToTrash(string path);
+    /// <summary>Moves to the trash. Returns an error message, or null on success; <paramref name="trashedTo"/> is where it went, when known.</summary>
+    string? MoveToTrash(string path, out string? trashedTo);
     IReadOnlyList<Place> GetVolumes();
 }
 

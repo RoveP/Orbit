@@ -4,6 +4,8 @@ using Avalonia;
 using Avalonia.Collections;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
+using Avalonia.Data.Converters;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
@@ -42,6 +44,13 @@ public partial class PaneView : UserControl
         TabStrip.AddHandler(Button.ClickEvent, OnTabCloseClick);
         TabStrip.ContextRequested += OnTabContextRequested;
         NewTabButton.Click += (_, _) => { if (Window?.Vm is { } w) { w.ActivePane = _pane!; w.NewTab(); FocusList(); } };
+        SplitButton.Click += (_, _) => Window?.Vm.ToggleSplit();
+        // The tab row is the title bar: what isn't a tab or a button drags the window.
+        TabRow.AddHandler(PointerPressedEvent, (_, e) => { if (!e.Handled) Window?.TitleBarPressed(e); }, RoutingStrategies.Bubble);
+        TabRow.SizeChanged += (_, _) => FitTabStrip();
+        TagCatalog.Changed += OnTagsChanged;
+        DetachedFromVisualTree += (_, _) => TagCatalog.Changed -= OnTagsChanged;
+        AttachedToVisualTree += (_, _) => { TagCatalog.Changed -= OnTagsChanged; TagCatalog.Changed += OnTagsChanged; };
 
         // Path bar and view menu
         PathBox.KeyDown += OnPathKeyDown;
@@ -74,6 +83,38 @@ public partial class PaneView : UserControl
     public MainWindow? Window { get; set; }
     public PaneViewModel? Pane => _pane;
     public TabViewModel? Tab => _tab;
+
+    // ---------- title bar ----------
+
+    /// <summary>Room for the window buttons: traffic lights at the left of the first pane (macOS), caption buttons at the right of the last (Windows).</summary>
+    private static double TrafficLights => OperatingSystem.IsMacOS() ? 78 : 0;
+    private static double CaptionButtons => OperatingSystem.IsWindows() ? 140 : 0;
+    /// <summary>Empty space kept free at the end of the tab row, to drag the window by.</summary>
+    private const double DragGap = 40;
+
+    /// <summary>This pane's part in the title bar: the first shows the Orbit icon after the traffic lights.</summary>
+    public void SetTitleBar(bool first, bool last)
+    {
+        AppIcon.IsVisible = first;
+        TabRowGrid.Margin = new Thickness(first ? TrafficLights + 4 : 6, 0, last ? CaptionButtons : 0, 0);
+        FitTabStrip();
+    }
+
+    /// <summary>Keeps the list (and error bar) clear of the sidebar: the first pane spans it, under its header.</summary>
+    public void SetInset(double left)
+    {
+        ListHost.Margin = new Thickness(left, 0, 0, 0);
+        ErrorBar.Margin = new Thickness(left, 0, 0, 0);
+    }
+
+    /// <summary>The tabs scroll within what's left after the icon, the + button and the drag gap.</summary>
+    private void FitTabStrip()
+    {
+        var icon = AppIcon.IsVisible ? AppIcon.Width + AppIcon.Margin.Left + AppIcon.Margin.Right : 0;
+        var plus = NewTabButton.Bounds.Width + NewTabButton.Margin.Left + NewTabButton.Margin.Right;
+        var width = TabRow.Bounds.Width - TabRowGrid.Margin.Left - TabRowGrid.Margin.Right;
+        TabScroller.MaxWidth = Math.Max(0, width - icon - plus - DragGap);
+    }
 
     private void Activate()
     {
@@ -114,6 +155,7 @@ public partial class PaneView : UserControl
         }
         ApplyViewMode();
         ShowItems();
+        UpdateTagColumns();
         UpdateColumns();
         if (tab != null) Dispatcher.UIThread.Post(() => TabStrip.ContainerFromItem(tab)?.BringIntoView());
     }
@@ -124,12 +166,16 @@ public partial class PaneView : UserControl
         {
             case nameof(TabViewModel.Items):
                 ShowItems();
+                UpdateTagColumns();
+                UpdateColumns();
                 break;
             case nameof(TabViewModel.IconSize):
                 ApplyViewMode();
                 ShowItems();
                 break;
             case nameof(TabViewModel.IsTagView):
+            case nameof(TabViewModel.ShowLocation):
+            case nameof(TabViewModel.SortAttribute):
             case nameof(TabViewModel.SortColumn):
             case nameof(TabViewModel.SortDescending):
             case nameof(TabViewModel.ThenBy):
@@ -162,6 +208,9 @@ public partial class PaneView : UserControl
     private void ShowItems()
     {
         var items = _tab?.Items;
+        EmptyText.IsVisible = items is { Count: 0 } && _tab?.Error == null && _tab is { IsTrash: true } or { IsTagView: true };
+        EmptyText.Text = _tab?.IsTrash == true ? $"The {App.Shell.TrashName} is empty."
+            : "Nothing has this yet.\nRight-click files or folders and choose Attributes to set them.";
         var grouped = _tab is { GroupBy: not GroupBy.None };
         if (IsIconView)
         {
@@ -211,17 +260,97 @@ public partial class PaneView : UserControl
         }
     }
 
-    /// <summary>Sort arrows in the column headers, and the Folder column in tag views.</summary>
+    // ---------- columns ----------
+
+    /// <summary>A column per attribute (by id), kept so it keeps the width it was dragged to while hidden.</summary>
+    private readonly Dictionary<long, DataGridTemplateColumn> _attributeColumns = new();
+
+    private void OnTagsChanged()
+    {
+        UpdateTagColumns();
+        UpdateColumns();
+    }
+
+    /// <summary>
+    /// The details list's attribute columns, as in the WPF app: one per attribute that an item in the list has a value of; or,
+    /// with "All attributes in one column", one Attributes column (when any item has a value).
+    /// </summary>
+    private void UpdateTagColumns()
+    {
+        var cols = Grid.Columns;
+        var oneColumn = App.Settings.TagsInOneColumn;
+        var used = (_tab?.Items ?? []).SelectMany(i => i.Tags).Select(c => c.AttributeId ?? 0).ToHashSet();
+        var all = TagCatalog.Attributes;
+        foreach (var (id, c) in _attributeColumns.ToList())
+            if (!all.Any(a => a.Id == id)) { cols.Remove(c); _attributeColumns.Remove(id); }
+        var attrs = oneColumn ? [] : all.Where(a => used.Contains(a.Id)).ToList();
+        foreach (var (id, c) in _attributeColumns)
+            if (!attrs.Any(a => a.Id == id)) cols.Remove(c);
+        for (var i = 0; i < attrs.Count; i++)
+        {
+            var a = attrs[i];
+            if (!_attributeColumns.TryGetValue(a.Id, out var col))
+                _attributeColumns[a.Id] = col = new DataGridTemplateColumn
+                {
+                    Width = new DataGridLength(130), MinWidth = 50, Tag = "attr:" + a.Id, CellTemplate = ChipsTemplate(a.Id), CanUserSort = true,
+                };
+            if (!cols.Contains(col)) cols.Insert(1, col);
+            var at = cols.IndexOf(col);
+            if (at != 1 + i) { cols.RemoveAt(at); cols.Insert(1 + i, col); }
+            // The grid keeps its own display order: put the column right after Name and the earlier attributes.
+            col.DisplayIndex = 1 + i;
+        }
+        var tagsColumn = cols.First(c => c.Tag is "Tags");
+        tagsColumn.IsVisible = oneColumn && used.Count > 0;
+    }
+
+    /// <summary>A cell with the chips of one attribute's values.</summary>
+    private IDataTemplate ChipsTemplate(long attributeId) => new FuncDataTemplate<ItemViewModel>((_, _) =>
+    {
+        var list = new ItemsControl
+        {
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center, Margin = new Thickness(4, 0), ClipToBounds = true,
+            ItemTemplate = (IDataTemplate)this.FindResource("ChipTemplate")!,
+            ItemsPanel = new FuncTemplate<Panel?>(() => new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal }),
+        };
+        list.Bind(ItemsControl.ItemsSourceProperty, new Avalonia.Data.Binding(nameof(ItemViewModel.Tags))
+        {
+            Converter = new FuncValueConverter<IReadOnlyList<TagChip>?, List<TagChip>>(chips => chips?.Where(c => c.AttributeId == attributeId).ToList() ?? []),
+        });
+        return list;
+    });
+
+    /// <summary>Header texts with sort arrows, the attribute columns' icons, and the Folder column in tag views and the Trash.</summary>
     private void UpdateColumns()
     {
+        var trash = _tab?.IsTrash == true;
         foreach (var col in Grid.Columns)
         {
+            if (col.Tag is string attrKey && attrKey.StartsWith("attr:") && long.TryParse(attrKey[5..], out var attrId))
+            {
+                var a = App.Tags.GetAttribute(attrId);
+                var arrow = _tab is { SortColumn: SortColumn.Attribute } t && t.SortAttribute == attrId ? (t.SortDescending ? "  ▼" : "  ▲") : "";
+                var header = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 5 };
+                var glyph = MainWindow.AttributeGlyph(a?.Icon ?? TagIcons.Default);
+                glyph.Width = glyph.Height = 13;
+                header.Children.Add(glyph);
+                header.Children.Add(new TextBlock { Text = (a?.Name ?? "?") + arrow, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
+                ToolTip.SetTip(header, $"{a?.Name}: its values. Click to sort.");
+                col.Header = header;
+                continue;
+            }
             if (col.Tag is not string key || !Enum.TryParse<SortColumn>(key, out var sc)) continue;
-            var label = Grouping.Label(sc);
+            var label = sc switch
+            {
+                SortColumn.Modified when trash => "Date Deleted",
+                SortColumn.Location when trash => "Original Location",
+                SortColumn.Modified => "Date Modified",
+                _ => Grouping.Label(sc),
+            };
             if (_tab?.SortColumn == sc) label += _tab.SortDescending ? "  ▼" : "  ▲";
             else if (_tab?.ThenBy == sc) label += _tab.ThenDescending ? "  ▽" : "  △";
             col.Header = label;
-            if (sc == SortColumn.Location) col.IsVisible = _tab?.IsTagView == true;
+            if (sc == SortColumn.Location) col.IsVisible = _tab?.ShowLocation == true;
         }
     }
 
@@ -229,9 +358,19 @@ public partial class PaneView : UserControl
     {
         // We sort ourselves (folders first, natural order, groups, a second key), so the grid only reports the click.
         e.Handled = true;
-        if (_tab == null || e.Column.Tag is not string key || !Enum.TryParse<SortColumn>(key, out var col)) return;
+        if (_tab == null || e.Column.Tag is not string key) return;
+        if (key.StartsWith("attr:") && long.TryParse(key[5..], out var attr)) { _tab.SortByAttribute(attr); return; }
+        if (!Enum.TryParse<SortColumn>(key, out var col)) return;
         if (_headerModifiers.HasFlag(KeyModifiers.Shift)) _tab.SetThenBy(col);
         else _tab.SortBy(col);
+    }
+
+    /// <summary>Switches between a column per attribute and one Attributes column (in every window).</summary>
+    public static void ToggleTagColumns()
+    {
+        App.Settings.TagsInOneColumn = !App.Settings.TagsInOneColumn;
+        App.Settings.Save();
+        TagCatalog.RaiseChanged();
     }
 
     // ---------- selection ----------
@@ -252,6 +391,19 @@ public partial class PaneView : UserControl
         var list = SelectedList;
         list.Clear();
         foreach (var r in _tab?.Items.Where(i => paths.Contains(i.FullPath)) ?? []) list.Add(r);
+    }
+
+    /// <summary>Selects these paths once the list has them (after a reload).</summary>
+    public void SelectPaths(IReadOnlyCollection<string> paths)
+    {
+        if (paths.Count == 0 || _tab == null) return;
+        var set = paths.ToHashSet(Orbit.Core.FileIdentity.PathComparer);
+        var rows = _tab.Items.Where(i => set.Contains(i.FullPath)).ToList();
+        if (rows.Count == 0) return;
+        SelectedList.Clear();
+        foreach (var r in rows) SelectedList.Add(r);
+        if (IsIconView) IconList.ScrollIntoView(rows[0]);
+        else Grid.ScrollIntoView(rows[0], null);
     }
 
     public void SelectPath(string path)
@@ -295,6 +447,14 @@ public partial class PaneView : UserControl
     {
         if (_tab == null) return;
         var sel = SelectedItems();
+        var cmd = CommandKey(e.KeyModifiers);
+        if (_tab.IsTrash)
+        {
+            // Finder's keys in the Trash: Cmd+Delete puts back, Option+Cmd+Delete (or Delete) deletes immediately.
+            if (e.Key == Key.Back && cmd && e.KeyModifiers.HasFlag(KeyModifiers.Alt) || e.Key == Key.Delete) { DeleteSelectionForever(); e.Handled = true; return; }
+            if (e.Key == Key.Back && cmd || e.Key == Key.R && e.KeyModifiers == KeyModifiers.Control && OperatingSystem.IsWindows()) { PutBackSelection(); e.Handled = true; return; }
+        }
+        if (e.Key == Key.D && cmd && !_tab.IsTrash) { DuplicateSelection(); e.Handled = true; return; }
         if (e.Key == Key.Enter && sel.Count == 1) { _tab.Open(sel[0]); e.Handled = true; }
         else if (e.Key == Key.Space && sel.Count > 0 && App.Shell.SupportsQuickLook) { App.Shell.QuickLook(sel.Select(s => s.FullPath).ToList()); e.Handled = true; }
         else if ((e.Key == Key.Back && CommandKey(e.KeyModifiers) || e.Key == Key.Delete) && sel.Count > 0) { _tab.MoveToTrash(sel); e.Handled = true; }
@@ -336,6 +496,9 @@ public partial class PaneView : UserControl
         menu.Items.Add(SortMenu(tab));
         menu.Items.Add(ThenByMenu(tab));
         menu.Items.Add(GroupMenu(tab));
+        var oneCol = Check("All attributes in one column", App.Settings.TagsInOneColumn, ToggleTagColumns);
+        ToolTip.SetTip(oneCol, "Off: each attribute gets its own column in the details view.");
+        menu.Items.Add(oneCol);
         menu.Items.Add(new Separator());
         var all = Item("Use this view for all folders", () => tab.UseViewEverywhere());
         ToolTip.SetTip(all, "Every folder without its own view gets this view, sort and grouping. Folder-specific views are forgotten.");
@@ -345,13 +508,25 @@ public partial class PaneView : UserControl
     }
 
     private static IEnumerable<SortColumn> Columns(TabViewModel tab) =>
-        Enum.GetValues<SortColumn>().Where(c => c != SortColumn.Location || tab.IsTagView);
+        Enum.GetValues<SortColumn>().Where(c => c != SortColumn.Attribute && (c != SortColumn.Location || tab.ShowLocation));
 
     private static MenuItem SortMenu(TabViewModel tab)
     {
         var m = new MenuItem { Header = "Sort by" };
         foreach (var c in Columns(tab))
             m.Items.Add(Check(Grouping.Label(c) + (tab.SortColumn == c ? (tab.SortDescending ? "  ▼" : "  ▲") : ""), tab.SortColumn == c, () => tab.SortBy(c)));
+        if (!App.Settings.TagsInOneColumn && TagCatalog.Attributes.Count > 0)
+        {
+            m.Items.Add(new Separator());
+            foreach (var a in TagCatalog.Attributes)
+            {
+                var id = a.Id;
+                var on = tab.SortColumn == SortColumn.Attribute && tab.SortAttribute == id;
+                var mi = Check(a.Name + (on ? (tab.SortDescending ? "  ▼" : "  ▲") : ""), on, () => tab.SortByAttribute(id));
+                mi.Icon = MainWindow.AttributeGlyph(a.Icon);
+                m.Items.Add(mi);
+            }
+        }
         return m;
     }
 
@@ -368,8 +543,17 @@ public partial class PaneView : UserControl
     private static MenuItem GroupMenu(TabViewModel tab)
     {
         var m = new MenuItem { Header = "Group by" };
-        foreach (var g in Enum.GetValues<GroupBy>().Where(g => g != GroupBy.Location || tab.IsTagView))
+        foreach (var g in Enum.GetValues<GroupBy>().Where(g => g != GroupBy.Attribute && (g != GroupBy.Location || tab.ShowLocation)))
             m.Items.Add(Check(Grouping.Label(g), tab.GroupBy == g, () => tab.SetGroupBy(g)));
+        // One entry per attribute: groups by its values ("Red", "Blue", "Blue, Red", "No Squad").
+        if (TagCatalog.Attributes.Count > 0) m.Items.Add(new Separator());
+        foreach (var a in TagCatalog.Attributes)
+        {
+            var id = a.Id;
+            var mi = Check(a.Name, tab.GroupBy == GroupBy.Attribute && tab.GroupAttribute == id, () => tab.SetGroupBy(GroupBy.Attribute, id));
+            mi.Icon = MainWindow.AttributeGlyph(a.Icon);
+            m.Items.Add(mi);
+        }
         return m;
     }
 
@@ -507,12 +691,12 @@ public partial class PaneView : UserControl
         {
             // Right-click on an unselected item selects just that item, as Finder and Explorer do.
             if (!SelectedList.Contains(item)) { SelectedList.Clear(); SelectedList.Add(item); }
-            menu = BuildItemMenu(SelectedItems());
+            menu = _tab.IsTrash ? BuildTrashItemMenu(SelectedItems()) : BuildItemMenu(SelectedItems());
         }
         else
         {
             SelectedList.Clear();
-            menu = BuildBackgroundMenu();
+            menu = _tab.IsTrash ? BuildTrashBackgroundMenu() : BuildBackgroundMenu();
         }
         menu.Placement = PlacementMode.Pointer;
         menu.Open(IsIconView ? IconList : Grid);
@@ -553,29 +737,7 @@ public partial class PaneView : UserControl
         }
         list.Add(new Separator());
 
-        // Tags: a check for tags every selected item has, "(some)" for tags only some have.
-        var tagsMenu = new MenuItem { Header = "Tags" };
-        var itemTags = items.Select(i => App.Tags.GetTagIds(i.Entry)).ToList();
-        foreach (var t in Window?.Vm.Tags ?? [])
-        {
-            var have = itemTags.Count(ids => ids.Contains(t.Id));
-            var mi = new MenuItem
-            {
-                Header = have > 0 && have < items.Count ? $"{t.Name}  (some)" : t.Name,
-                ToggleType = MenuItemToggleType.CheckBox,
-                IsChecked = have == items.Count,
-                Icon = new TextBlock { Text = t.Icon, Foreground = t.Brush, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center },
-            };
-            var id = t.Id;
-            mi.Click += (_, _) => tab.ToggleTag(items, id);
-            tagsMenu.Items.Add(mi);
-        }
-        if (tagsMenu.Items.Count > 0) tagsMenu.Items.Add(new Separator());
-        tagsMenu.Items.Add(Item("New tag…", async () =>
-        {
-            if (await PromptWindow.AskTag(owner) is { } r) tab.CreateTagAndApply(r.Name, r.Color, items);
-        }));
-        list.Add(tagsMenu);
+        list.Add(AttributesMenu(owner, tab, items));
         list.Add(new Separator());
 
         list.Add(Item("Rename…", async () =>
@@ -587,12 +749,154 @@ public partial class PaneView : UserControl
         {
             if (owner.Clipboard is { } cb) await cb.SetTextAsync(string.Join(Environment.NewLine, paths));
         }));
+        list.Add(Item("Duplicate", () => DuplicateSelection(), gesture: CmdLabel + "D"));
         list.Add(Item($"Show in {shell.FileManagerName}", () => shell.Reveal(first.FullPath)));
         if (shell.SupportsQuickLook) list.Add(Item("Quick Look", () => shell.QuickLook(paths)));
         list.Add(Item("Open in Terminal", () => shell.OpenTerminal(first.IsDirectory ? first.FullPath : Path.GetDirectoryName(first.FullPath)!)));
         list.Add(new Separator());
         list.Add(Item($"Move to {shell.TrashName}", () => tab.MoveToTrash(items)));
         return menu;
+    }
+
+    private static string CmdLabel => OperatingSystem.IsMacOS() ? "⌘" : "Ctrl+";
+
+    /// <summary>
+    /// The Attributes submenu for a selection, as the WPF app's TagMenu: each attribute a submenu of its values, checked when
+    /// every item has the value ("(some)" when only some do), then New value…. Clicking toggles the value on the whole
+    /// selection and the menu stays open for more.
+    /// </summary>
+    private static MenuItem AttributesMenu(MainWindow owner, TabViewModel tab, List<ItemViewModel> items)
+    {
+        var root = new MenuItem { Header = "Attributes" };
+        var itemTags = items.Select(i => App.Tags.GetTagIds(i.Entry).ToHashSet()).ToList();
+        int Have(long id) => itemTags.Count(ids => ids.Contains(id));
+
+        foreach (var attr in TagCatalog.Attributes)
+        {
+            var values = TagCatalog.ValuesOf(attr.Id).ToList();
+            var sub = new MenuItem { Header = attr.Name, Icon = MainWindow.AttributeGlyph(attr.Icon) };
+            void RefreshHeader()
+            {
+                var have = itemTags.Count(ids => values.Any(v => ids.Contains(v.Id)));
+                sub.Header = have == 0 ? attr.Name : have == items.Count ? $"{attr.Name}  ✓" : $"{attr.Name}  –";
+            }
+            foreach (var v in values)
+            {
+                var tagId = v.Id;
+                var mi = new MenuItem
+                {
+                    ToggleType = MenuItemToggleType.CheckBox, StaysOpenOnClick = true,
+                    Icon = new TagGlyph { Icon = v.Icon, Fill = TagLook.Brush(v.Color), Width = 14, Height = 14 },
+                };
+                void Refresh()
+                {
+                    var have = Have(tagId);
+                    mi.Header = have > 0 && have < items.Count ? $"{v.Name}  (some)" : v.Name;
+                    mi.IsChecked = have == items.Count;
+                }
+                Refresh();
+                mi.Click += (_, _) =>
+                {
+                    var all = Have(tagId) == items.Count;
+                    tab.ToggleTag(items, tagId);
+                    foreach (var ids in itemTags) { if (all) ids.Remove(tagId); else ids.Add(tagId); }
+                    Refresh();
+                    RefreshHeader();
+                };
+                sub.Items.Add(mi);
+            }
+            if (values.Count > 0) sub.Items.Add(new Separator());
+            var attrId = attr.Id;
+            sub.Items.Add(Item($"New {attr.Name} value…", async () =>
+            {
+                if (await TagDialog.CreateValue(owner, attrId) is { } t) tab.AddTag(items, t.Id);
+            }));
+            RefreshHeader();
+            root.Items.Add(sub);
+        }
+        if (root.Items.Count > 0) root.Items.Add(new Separator());
+        root.Items.Add(Item("New value…", async () =>
+        {
+            if (await TagDialog.CreateValue(owner) is { } t) tab.AddTag(items, t.Id);
+        }));
+        if (itemTags.Any(ids => ids.Count > 0)) root.Items.Add(Item("Remove all values", () => tab.RemoveAllTags(items)));
+        return root;
+    }
+
+    /// <summary>Duplicate (Cmd+D): copies next to the originals with the same values; the copies are selected.</summary>
+    public async void DuplicateSelection()
+    {
+        if (_tab is not { IsTrash: false } tab) return;
+        var sel = SelectedItems();
+        if (sel.Count == 0) return;
+        var copies = await tab.DuplicateAsync(sel);
+        SelectPaths(copies);
+    }
+
+    // ---------- Trash ----------
+
+    private string PutBackLabel => OperatingSystem.IsMacOS() ? "Put Back" : "Restore";
+
+    private ContextMenu BuildTrashItemMenu(List<ItemViewModel> items)
+    {
+        var menu = new ContextMenu();
+        var known = items.Where(i => i.Trashed?.OriginalPath != null).ToList();
+        var put = Item(PutBackLabel, PutBackSelection, enabled: known.Count > 0, gesture: OperatingSystem.IsMacOS() ? "⌘⌫" : "Ctrl+R");
+        if (known.Count < items.Count)
+            ToolTip.SetTip(put, $"Orbit can only put back what Orbit or {App.Shell.FileManagerName} moved to the {App.Shell.TrashName}.");
+        menu.Items.Add(put);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item("Delete Immediately…", DeleteSelectionForever, gesture: OperatingSystem.IsMacOS() ? "⌥⌘⌫" : "Del"));
+        if (items.Count == 1)
+            menu.Items.Add(Item($"Show in {App.Shell.FileManagerName}", () => App.Shell.Reveal(items[0].FullPath)));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item($"Empty {App.Shell.TrashName}…", EmptyTrash, enabled: _tab?.Items.Count > 0));
+        return menu;
+    }
+
+    private ContextMenu BuildTrashBackgroundMenu()
+    {
+        var menu = new ContextMenu();
+        menu.Items.Add(Item($"Empty {App.Shell.TrashName}…", EmptyTrash, enabled: _tab?.Items.Count > 0));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item("Refresh", () => _tab?.Refresh()));
+        return menu;
+    }
+
+    /// <summary>Puts the selected items back where they came from, and selects them there in a new tab... no: just reloads.</summary>
+    public void PutBackSelection()
+    {
+        if (_tab is not { IsTrash: true } tab) return;
+        var sel = SelectedItems().Where(i => i.Trashed?.OriginalPath != null).ToList();
+        if (sel.Count > 0) tab.RestoreFromTrash(sel);
+    }
+
+    public async void DeleteSelectionForever()
+    {
+        if (_tab is not { IsTrash: true } tab || Window is not { } owner) return;
+        var sel = SelectedItems();
+        if (sel.Count == 0) return;
+        var what = sel.Count == 1 ? $"\"{sel[0].Name}\"" : $"these {sel.Count} items";
+        if (!await MessageWindow.Confirm(owner, "Delete Immediately", $"Delete {what} immediately?", "You can't undo this action.", "Delete", destructive: true)) return;
+        tab.DeleteForever(sel);
+    }
+
+    public async void EmptyTrash()
+    {
+        if (_tab is not { IsTrash: true } tab || Window is not { } owner) return;
+        if (OperatingSystem.IsWindows())
+        {
+            // Windows asks itself (and empties every drive's Recycle Bin).
+            TrashItems.EmptyRecycleBin(owner.TryGetPlatformHandle()?.Handle ?? 0);
+            tab.Refresh();
+            return;
+        }
+        var n = tab.Items.Count;
+        if (n == 0) return;
+        if (!await MessageWindow.Confirm(owner, $"Empty {App.Shell.TrashName}",
+                $"Are you sure you want to permanently erase the {n} item{(n == 1 ? "" : "s")} in the {App.Shell.TrashName}?",
+                "You can't undo this action.", $"Empty {App.Shell.TrashName}", destructive: true)) return;
+        tab.DeleteForever(tab.Items.ToList());
     }
 
     private ContextMenu BuildBackgroundMenu()
