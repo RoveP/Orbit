@@ -3,7 +3,7 @@
   <!-- Orbit for Windows and macOS (Avalonia). Will replace the WPF app in src/Orbit once it does what that one does. -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
@@ -25,6 +25,11 @@
     <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
+    <!-- Preview pane: code and text with highlighting, Markdown, PDF pages -->
+    <PackageReference Include="Avalonia.AvaloniaEdit" Version="12.0.0" />
+    <PackageReference Include="AvaloniaEdit.TextMate" Version="12.0.0" />
+    <PackageReference Include="Markdig" Version="1.8.0" />
+    <PackageReference Include="PDFtoImage" Version="6.1.0" />
     <!-- Renders the window off screen for the screenshot option: checks without a display, and on CI -->
     <PackageReference Include="Avalonia.Headless" Version="12.2.2" />
   </ItemGroup>

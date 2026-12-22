@@ -3,6 +3,7 @@ using Avalonia.Headless;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Orbit.Core;
+using Orbit.Desktop.Services;
 using Orbit.Desktop.ViewModels;
 using Orbit.Desktop.Views;
 
@@ -27,8 +28,9 @@ internal static class Screenshot
             .SetupWithoutStarting();
         Application.Current!.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
 
-        using var store = new TagStore();
-        var vm = new MainViewModel(store);
+        using var services = AppServices.Current = new AppServices(new TagStore(), AppSettings.Load());
+        var store = services.Store;
+        var vm = new MainViewModel(services);
         var location = where == null ? vm.StartLocation() : NavLocation.Parse(where, store);
         if (location == null)
         {

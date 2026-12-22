@@ -5,4 +5,7 @@
     <Project Path="src/Orbit/Orbit.csproj" />
     <Project Path="src/orbitx/orbitx.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Orbit.Desktop.Tests/Orbit.Desktop.Tests.csproj" />
+  </Folder>
 </Solution>

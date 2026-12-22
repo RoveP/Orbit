@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Orbit.Core;
+using Orbit.Desktop.Services;
 using Orbit.Desktop.ViewModels;
 using Orbit.Desktop.Views;
 
@@ -15,10 +16,11 @@ public partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            var store = new TagStore();
-            var vm = new MainViewModel(store);
+            var services = AppServices.Current = new AppServices(new TagStore(), AppSettings.Load());
+            services.StartWatching();
+            var vm = new MainViewModel(services);
             desktop.MainWindow = new MainWindow { DataContext = vm };
-            desktop.Exit += (_, _) => store.Dispose();
+            desktop.Exit += (_, _) => services.Dispose();
             vm.Navigate(vm.StartLocation());
         }
         base.OnFrameworkInitializationCompleted();

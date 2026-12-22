@@ -9,15 +9,18 @@ namespace Orbit.Desktop.ViewModels;
 /// <summary>The window: the sidebar (Orbits, attributes and their values, locations) and the list of what's selected in it.</summary>
 public sealed class MainViewModel : ObservableObject
 {
+    private readonly AppServices _app;
     private readonly TagStore _store;
-    private readonly TagOrder _order = TagOrder.Load();
+    private readonly TagOrder _order;
     private readonly Stack<NavLocation> _back = new(), _forward = new();
     private List<ItemRow> _all = [];
     private int _loadVersion;
 
-    public MainViewModel(TagStore store)
+    public MainViewModel(AppServices app)
     {
-        _store = store;
+        _app = app;
+        _store = app.Store;
+        _order = app.Order;
         BackCommand = new RelayCommand(GoBack, () => _back.Count > 0);
         ForwardCommand = new RelayCommand(GoForward, () => _forward.Count > 0);
         UpCommand = new RelayCommand(GoUp, () => Current is FolderNav f && Directory.GetParent(f.Path) != null);

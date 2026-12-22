@@ -1,45 +1,56 @@
-using System.Text.Json;
 using Orbit.Core;
 
 namespace Orbit.Desktop.Services;
 
 /// <summary>
-/// The order attributes and values appear in: the order they were dragged into in the sidebar (TagOrder and AttributeOrder
-/// in Orbit's settings.json, shared with the WPF app), then by name. Read once at start.
+/// The order attributes and values appear in everywhere (sidebar, chips, menus, Home): the order they were dragged into
+/// in the sidebar (TagOrder and AttributeOrder in the settings), then by name.
 /// </summary>
-public sealed class TagOrder
+public sealed class TagOrder(AppSettings settings)
 {
-    private readonly Dictionary<long, int> _tags = [], _attributes = [];
+    private sealed record Ranks(List<long> Order, Dictionary<long, int> ById);
+    private Ranks? _tags, _attributes;
 
-    public static TagOrder Load()
+    private static int Rank(ref Ranks? cache, List<long> order, long id)
     {
-        var order = new TagOrder();
-        try
+        var r = cache;
+        if (r == null || !ReferenceEquals(r.Order, order) || r.ById.Count != order.Count)
         {
-            var file = Environment.GetEnvironmentVariable("ORBIT_SETTINGS") is { Length: > 0 } test ? test : Path.Combine(AppPaths.DataFolder, "settings.json");
-            if (!File.Exists(file)) return order;
-            using var doc = JsonDocument.Parse(File.ReadAllText(file));
-            Read(doc.RootElement, "TagOrder", order._tags);
-            Read(doc.RootElement, "AttributeOrder", order._attributes);
+            var byId = new Dictionary<long, int>(order.Count);
+            for (var i = 0; i < order.Count; i++) byId.TryAdd(order[i], i);
+            cache = r = new Ranks(order, byId);
         }
-        catch { /* unreadable settings: names only */ }
-        return order;
+        return r.ById.TryGetValue(id, out var v) ? v : int.MaxValue;
     }
 
-    private static void Read(JsonElement root, string name, Dictionary<long, int> into)
-    {
-        if (!root.TryGetProperty(name, out var arr) || arr.ValueKind != JsonValueKind.Array) return;
-        var i = 0;
-        foreach (var e in arr.EnumerateArray())
-            if (e.TryGetInt64(out var id)) into.TryAdd(id, i++);
-    }
+    public int AttributeRank(long id) => Rank(ref _attributes, settings.AttributeOrder, id);
+    public int ValueRank(long id) => Rank(ref _tags, settings.TagOrder, id);
 
     public IEnumerable<TagAttribute> Sort(IEnumerable<TagAttribute> attributes) =>
-        attributes.OrderBy(a => _attributes.GetValueOrDefault(a.Id, int.MaxValue)).ThenBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase);
+        attributes.OrderBy(a => AttributeRank(a.Id)).ThenBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase);
 
     public IEnumerable<Tag> Sort(IEnumerable<Tag> values) =>
-        values.OrderBy(t => t.AttributeId is { } a ? _attributes.GetValueOrDefault(a, int.MaxValue) : int.MaxValue)
+        values.OrderBy(t => t.AttributeId is { } a ? AttributeRank(a) : int.MaxValue)
             .ThenBy(t => t.AttributeName ?? "", StringComparer.CurrentCultureIgnoreCase)
-            .ThenBy(t => _tags.GetValueOrDefault(t.Id, int.MaxValue))
+            .ThenBy(t => ValueRank(t.Id))
             .ThenBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase);
+
+    /// <summary>Moves an attribute to a place in the order (drag in the sidebar). <paramref name="all"/>: every attribute, in the order shown now.</summary>
+    public void MoveAttribute(IReadOnlyList<long> all, long id, int index)
+    {
+        var list = all.Where(x => x != id).ToList();
+        list.Insert(Math.Clamp(index, 0, list.Count), id);
+        settings.AttributeOrder = list;
+        settings.Save();
+    }
+
+    /// <summary>Moves a value within its attribute. <paramref name="siblings"/>: its attribute's values, in the order shown now.</summary>
+    public void MoveValue(IReadOnlyList<long> siblings, long id, int index)
+    {
+        var list = siblings.Where(x => x != id).ToList();
+        list.Insert(Math.Clamp(index, 0, list.Count), id);
+        var rest = settings.TagOrder.Where(x => !list.Contains(x)).ToList();
+        settings.TagOrder = [.. rest, .. list];
+        settings.Save();
+    }
 }
