@@ -16,7 +16,13 @@ public sealed class ItemRow(FileEntry entry, IReadOnlyList<TagChip> chips, bool 
     public string Path => Entry.FullPath;
     public bool IsDirectory => Entry.IsDirectory;
     /// <summary>The folder it's in, for views that gather items from everywhere.</summary>
-    public string Location => System.IO.Path.GetDirectoryName(Path) ?? "";
+    public string Location => ShownLocation ?? System.IO.Path.GetDirectoryName(Path) ?? "";
+    /// <summary>Where it shows it is, when that isn't the folder of <see cref="Path"/> (in the trash: where it came from).</summary>
+    public string? ShownLocation { get; init; }
+    /// <summary>The item in the Recycle Bin or Trash this row is (in that view only).</summary>
+    public Services.Files.TrashItem? Trashed { get; init; }
+    /// <summary>The archive this row is inside (in an archive view only).</summary>
+    public string? InArchive { get; init; }
 
     private IReadOnlyList<TagChip> _chips = chips;
     /// <summary>Its values, in the sidebar's order. Replaced when they change.</summary>

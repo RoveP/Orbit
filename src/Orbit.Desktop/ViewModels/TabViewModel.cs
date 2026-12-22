@@ -56,6 +56,9 @@ public sealed class TabViewModel : ObservableObject, IDisposable
     /// <summary>The rows shown, in order, each once (a row can be under several group headings).</summary>
     public IReadOnlyList<ItemRow> Rows { get; private set; } = [];
 
+    /// <summary>Raised before and after <see cref="Items"/> is replaced, so the view can keep the selection.</summary>
+    public event Action? Rebuilding, Rebuilt;
+
     /// <summary>Raised after the tab moved somewhere else.</summary>
     public event Action? Navigated;
 
@@ -247,6 +250,17 @@ public sealed class TabViewModel : ObservableObject, IDisposable
     /// <summary>Opens a row: folders and archives show their contents; files open in their app.</summary>
     public void Open(ItemRow row, bool newTab = false)
     {
+        if (row.Trashed != null) return; // restore it first
+        if (!row.IsDirectory && row.InArchive == null && Services.Archives.ArchiveService.OpensOnDoubleClick(row.Path))
+        {
+            Navigate(new ArchiveNav(row.Path, ""));
+            return;
+        }
+        if (row.InArchive != null && !row.IsDirectory)
+        {
+            _ = OpenFromArchiveAsync(row);
+            return;
+        }
         if (row.IsDirectory)
         {
             if (Current is ArchiveNav a) Navigate(a with { Inner = InnerOf(a, row.Path) });
@@ -259,6 +273,19 @@ public sealed class TabViewModel : ObservableObject, IDisposable
         recent.Insert(0, row.Path);
         if (recent.Count > 50) recent.RemoveRange(50, recent.Count - 50);
         _app.Settings.Save();
+    }
+
+    /// <summary>A file inside an archive opens from a temporary copy.</summary>
+    private async Task OpenFromArchiveAsync(ItemRow row)
+    {
+        try
+        {
+            var a = row.InArchive!;
+            var inner = Services.Archives.ArchiveService.InnerOf(a, row.Path);
+            var folder = await _app.ArchiveOps.ExtractToTempAsync(a, [inner], CancellationToken.None);
+            Places.Open(Path.Combine(folder, row.Name));
+        }
+        catch (Services.Archives.ArchiveException ex) { Error = ex.Message; }
     }
 
     private static string InnerOf(ArchiveNav a, string itemPath) =>
@@ -321,7 +348,8 @@ public sealed class TabViewModel : ObservableObject, IDisposable
             Rebuild();
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or PlatformNotSupportedException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException
+                                       or PlatformNotSupportedException or Services.Archives.ArchiveException)
         {
             if (cts.IsCancellationRequested) return;
             Error = ex switch
@@ -372,6 +400,18 @@ public sealed class TabViewModel : ObservableObject, IDisposable
             }
             case SearchNav s:
                 return Search(SearchFilter.Parse(s.Query, store), null, ct);
+            case ArchiveNav a:
+            {
+                var all = Services.Archives.ArchiveService.ListAsync(a.Archive, ct).GetAwaiter().GetResult();
+                return (Services.Archives.ArchiveService.Children(all, a.Inner).Select(e => new ItemRow(
+                    new FileEntry(Services.Archives.ArchiveService.ItemPath(a.Archive, e.Path), e.Name, e.IsFolder, e.IsFolder ? -1 : e.Size,
+                        e.Modified, e.Modified, e.IsFolder ? FileAttributes.Directory : FileAttributes.Normal, default), [], e.IsFolder) { InArchive = a.Archive }).ToList(), null);
+            }
+            case TrashNav:
+                return (Services.Files.Trash.List().Select(t => new ItemRow(
+                    new FileEntry(t.Path, t.Name, t.IsDirectory, t.IsDirectory ? -1 : t.Size, t.Deleted ?? default, t.Deleted ?? default,
+                        t.IsDirectory ? FileAttributes.Directory : FileAttributes.Normal, default), [], t.IsDirectory)
+                    { Trashed = t, ShownLocation = t.OriginalPath is { } o ? Path.GetDirectoryName(o) ?? "" : "" }).ToList(), null);
             case ComputerNav:
                 return (Places.Drives().Select(d => FileIdentity.GetEntry(d.Path) is { } e ? Row(e with { Name = d.Name }, []) : null).OfType<ItemRow>().ToList(), null);
             default:
@@ -489,8 +529,13 @@ public sealed class TabViewModel : ObservableObject, IDisposable
                 if (!collapsed) items.AddRange(g.Rows);
             }
         }
-        Items.Clear();
-        foreach (var i in items) Items.Add(i);
+        if (!items.SequenceEqual(Items))
+        {
+            Rebuilding?.Invoke();
+            Items.Clear();
+            foreach (var i in items) Items.Add(i);
+            Rebuilt?.Invoke();
+        }
         _filterNote = filterNote;
         UpdateStatus();
     }

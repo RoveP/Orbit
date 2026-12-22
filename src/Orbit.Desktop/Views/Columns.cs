@@ -44,12 +44,16 @@ public sealed class ColumnLayout : ObservableObject
     /// <summary>Each column's left edge and width for a row this wide.</summary>
     public IEnumerable<(Column Column, double X, double Width)> Arrange(double total)
     {
-        var fixedWidth = Enum.GetValues<Column>().Where(c => c != Column.Name).Sum(c => this[c]);
-        var name = Math.Max(MinName, total - fixedWidth);
+        var others = Enum.GetValues<Column>().Where(c => c != Column.Name).ToList();
+        var fixedWidth = others.Sum(c => this[c]);
+        // Too narrow (a small window, the preview open): the other columns give up width in proportion, so every
+        // column stays on screen, rather than the last ones being cut off.
+        var scale = fixedWidth > 0 && total - fixedWidth < MinName ? Math.Max(0.4, (total - MinName) / fixedWidth) : 1;
         var x = 0.0;
+        var name = Math.Max(MinName, total - fixedWidth * scale);
         foreach (var c in Enum.GetValues<Column>())
         {
-            var w = c == Column.Name ? name : this[c];
+            var w = c == Column.Name ? name : this[c] * scale;
             yield return (c, x, w);
             x += w;
         }

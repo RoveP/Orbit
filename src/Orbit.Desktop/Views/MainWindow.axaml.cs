@@ -45,7 +45,7 @@ public partial class MainWindow : Window
         {
             list.DoubleTapped += OnListDoubleTapped;
             list.KeyDown += OnListKeyDown;
-            list.SelectionChanged += (_, _) => _tab?.SetSelection(SelectedRows);
+            list.SelectionChanged += (_, _) => { _tab?.SetSelection(SelectedRows); UpdatePreview(); };
             list.AddHandler(PointerWheelChangedEvent, OnListWheel, RoutingStrategies.Tunnel);
             list.ContainerPrepared += (_, e) => e.Container.Classes.Set("group", e.Container.DataContext is GroupHeader);
         }
@@ -54,9 +54,19 @@ public partial class MainWindow : Window
     protected override void OnDataContextChanged(EventArgs e)
     {
         base.OnDataContextChanged(e);
-        if (_vm != null) _vm.PropertyChanged -= OnVmChanged;
+        if (_vm != null)
+        {
+            _vm.PropertyChanged -= OnVmChanged;
+            _vm.TagsChanged -= OnValuesChanged;
+        }
         _vm = DataContext as MainViewModel;
-        if (_vm != null) _vm.PropertyChanged += OnVmChanged;
+        if (_vm != null)
+        {
+            _vm.PropertyChanged += OnVmChanged;
+            _vm.TagsChanged += OnValuesChanged;
+            Services.FileOps.ResolveConflict ??= ResolveConflictAsync;
+            if (_preview == null) SetUpPreview();
+        }
         OnTabChanged();
     }
 
@@ -67,13 +77,36 @@ public partial class MainWindow : Window
 
     private void OnTabChanged()
     {
-        if (_tab != null) _tab.PropertyChanged -= OnTabPropertyChanged;
+        if (_tab != null)
+        {
+            _tab.PropertyChanged -= OnTabPropertyChanged;
+            _tab.Rebuilding -= OnRebuilding;
+            _tab.Rebuilt -= OnRebuilt;
+        }
         _tab = _vm?.Tab;
-        if (_tab != null) _tab.PropertyChanged += OnTabPropertyChanged;
+        if (_tab != null)
+        {
+            _tab.PropertyChanged += OnTabPropertyChanged;
+            _tab.Rebuilding += OnRebuilding;
+            _tab.Rebuilt += OnRebuilt;
+        }
         Header.Tab = _tab;
         _columns.ShowLocation = _tab?.ShowLocationColumn ?? false;
         UpdatePage();
         _tab?.SetSelection(SelectedRows);
+    }
+
+    private HashSet<string>? _keepSelected;
+
+    /// <summary>A reload or re-sort replaces the list's items: remember what was selected, by path, and select it again.</summary>
+    private void OnRebuilding() => _keepSelected = SelectedRows.Select(r => r.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    private void OnRebuilt()
+    {
+        if (_keepSelected is not { Count: > 0 } keep || _tab == null) { _keepSelected = null; return; }
+        _keepSelected = null;
+        var list = ActiveList;
+        foreach (var r in _tab.Rows.Where(r => keep.Contains(r.Path))) list.SelectedItems?.Add(r);
     }
 
     private void OnTabPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -82,21 +115,16 @@ public partial class MainWindow : Window
         {
             case nameof(TabViewModel.ShowLocationColumn): _columns.ShowLocation = _tab?.ShowLocationColumn ?? false; break;
             case nameof(TabViewModel.Current): UpdatePage(); break;
+            case nameof(TabViewModel.IconSize): UpdatePreview(); break;
         }
     }
 
-    /// <summary>Makes the page a tab shows (Home, Welcome). Pages are built by <see cref="PageFactory"/>.</summary>
+    /// <summary>Shows the page a tab is on (Home, Welcome) in place of the list.</summary>
     private void UpdatePage()
     {
-        if (_vm == null || _tab is not { IsPage: true } tab) { PageHost.Content = null; return; }
-        PageHost.Content = PageFactory?.Invoke(this, _vm, tab.Current) ?? new TextBlock
-        {
-            Text = tab.Title, FontSize = 22, Margin = new Thickness(32), Classes = { "subtle" },
-        };
+        PageHost.Content = _vm != null && _tab is { IsPage: true } tab ? CreatePage(tab.Current) : null;
+        ApplyPreview();
     }
-
-    /// <summary>Builds the control for a page location; set by the app (the pages live in their own module).</summary>
-    public static Func<MainWindow, MainViewModel, NavLocation, Control?>? PageFactory { get; set; }
 
     /// <summary>The list showing the tab's items (details or icons).</summary>
     public ListBox ActiveList => _tab?.IsIcons == true ? IconList : List;
@@ -179,20 +207,24 @@ public partial class MainWindow : Window
         if (_vm is not { } vm || e.Source is not Control source) return;
         List<Control>? items = null;
         if (source == AttributesHeader) items = TagMenus.ForAttributesSection(this, vm);
-        else if (source.DataContext is SidebarEntry entry) items = TagMenus.ForSidebar(this, vm, entry);
+        else if (source.DataContext is SidebarEntry entry)
+        {
+            items = TagMenus.ForSidebar(this, vm, entry) ?? [];
+            var extra = SidebarExtras(vm, entry);
+            if (items.Count > 0 && extra.Count > 0) items.Add(new Separator());
+            items.AddRange(extra);
+        }
         else if (source.FindAncestorOfType<ListBox>(includeSelf: true) is { } lb && (lb == List || lb == IconList))
         {
-            // Right-clicking an unselected row selects it first, like every file manager.
-            if (source.DataContext is ItemRow row && lb.SelectedItems?.Contains(row) != true) Select([row]);
-            items = ItemMenuFactory?.Invoke(this, vm, SelectedRows) ?? TagMenus.ForItems(this, vm, SelectedRows);
+            // Right-clicking an unselected row selects it first, like every file manager; empty space clears the selection.
+            if (source.DataContext is ItemRow row) { if (lb.SelectedItems?.Contains(row) != true) Select([row]); }
+            else lb.SelectedItems?.Clear();
+            items = ItemMenu(vm, SelectedRows);
         }
         if (items == null || items.Count == 0) return;
         ShowMenu(items, source, PlacementMode.Pointer);
         e.Handled = true;
     }
-
-    /// <summary>Builds the full right-click menu for items (file operations and more); null: just the Attributes menu.</summary>
-    public static Func<MainWindow, MainViewModel, IReadOnlyList<ItemRow>, List<Control>>? ItemMenuFactory { get; set; }
 
     public void ShowMenu(List<Control> items, Control target, PlacementMode placement)
     {
@@ -266,6 +298,7 @@ public partial class MainWindow : Window
     {
         base.OnKeyDown(e);
         if (_vm is not { } vm || e.Handled) return;
+        if (HandleCommandKey(e)) { e.Handled = true; return; }
         var tab = vm.Tab;
         var alt = e.KeyModifiers.HasFlag(KeyModifiers.Alt);
         var cmd = e.KeyModifiers.HasFlag(PlatformKeys.Command);

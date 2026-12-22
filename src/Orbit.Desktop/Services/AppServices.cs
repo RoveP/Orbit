@@ -41,6 +41,20 @@ public sealed class AppServices : IDisposable
     public event Action? RulesChanged;
 
     private DispatcherTimer? _poll;
+    private Files.FileOperations? _fileOps;
+    private Archives.ArchiveService? _archiveOps;
+
+    /// <summary>Undo and redo, shared by every window, like Explorer's.</summary>
+    public Files.UndoStack Undo { get; } = new();
+
+    /// <summary>Copy, move, rename, delete and new items, each with an undo step.</summary>
+    public Files.FileOperations FileOps => _fileOps ??= new Files.FileOperations(this, Undo);
+
+    /// <summary>Browsing, extracting and making archives.</summary>
+    public Archives.ArchiveService ArchiveOps => _archiveOps ??= new Archives.ArchiveService(this);
+
+    /// <summary>The folder rules engine (null until the app starts it; tests may leave it off).</summary>
+    public Rules.RulesEngine? Rules { get; set; }
     private IFileSearch? _search;
     private readonly object _searchLock = new();
 
@@ -91,6 +105,7 @@ public sealed class AppServices : IDisposable
 
     public void Dispose()
     {
+        Rules?.Dispose();
         _search?.Dispose();
         _poll?.Stop();
         Store.Dispose();

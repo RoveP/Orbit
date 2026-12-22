@@ -18,6 +18,8 @@ public partial class App : Application
         {
             var services = AppServices.Current = new AppServices(new TagStore(), AppSettings.Load());
             services.StartWatching();
+            services.Rules = new Services.Rules.RulesEngine(services);
+            services.Rules.Start();
             var vm = new MainViewModel(services);
             desktop.MainWindow = new MainWindow { DataContext = vm };
             desktop.Exit += (_, _) => services.Dispose();
