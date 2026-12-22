@@ -1,0 +1,67 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Shared by the Welcome and Home pages: headings, cards, flat rows and the search box. -->
+
+  <Style Selector="TextBlock.pageHeader">
+    <Setter Property="FontSize" Value="15" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Margin" Value="2,26,0,10" />
+    <Setter Property="Foreground" Value="{DynamicResource OrbitTextBrush}" />
+  </Style>
+
+  <Style Selector="TextBlock.body">
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="LineHeight" Value="19" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="Foreground" Value="{DynamicResource OrbitSubtleTextBrush}" />
+  </Style>
+
+  <!-- A card that can be clicked: a folder, an Orbit, a drive -->
+  <Style Selector="Button.card">
+    <Setter Property="Background" Value="{DynamicResource OrbitSidebarBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource OrbitDividerBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource OrbitTextBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="12,10" />
+    <Setter Property="Margin" Value="0,0,8,8" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.card:pointerover /template/ ContentPresenter, Button.card:pressed /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource OrbitDividerBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource OrbitDividerBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource OrbitTextBrush}" />
+  </Style>
+
+  <!-- A flat row inside a card or list: a value, a recent file -->
+  <Style Selector="Button.row">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Foreground" Value="{DynamicResource OrbitTextBrush}" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="8,5" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.row:pointerover /template/ ContentPresenter, Button.row:pressed /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource OrbitHoverBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource OrbitTextBrush}" />
+  </Style>
+
+  <Style Selector="TextBox.pageSearch">
+    <Setter Property="Background" Value="{DynamicResource OrbitFieldBrush}" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="Padding" Value="8,9" />
+    <Setter Property="MaxWidth" Value="560" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="BorderBrush" Value="{DynamicResource OrbitDividerBrush}" />
+  </Style>
+  <!-- Fluent turns a hovered or focused box white (light) or black (dark): keep the field color, so it matches the theme -->
+  <Style Selector="TextBox.pageSearch:pointerover /template/ Border#PART_BorderElement, TextBox.pageSearch:focus-within /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="{DynamicResource OrbitFieldBrush}" />
+  </Style>
+</Styles>
