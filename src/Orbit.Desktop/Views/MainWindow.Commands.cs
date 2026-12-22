@@ -1,3 +1,4 @@
+using Orbit.Desktop.Services.Platform;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
@@ -36,7 +37,7 @@ public partial class MainWindow : IPageHost
     IReadOnlyList<(string Name, string Path)> IPageHost.QuickAccess =>
         Services.Settings.Pinned.Select(p => (Path.GetFileName(p.TrimEnd('\\', '/')) is { Length: > 0 } n ? n : p, p)).ToList();
     IReadOnlyList<(string Name, string Path)> IPageHost.CloudFolders => Cloud.Roots();
-    IReadOnlyList<string> IPageHost.RecentFiles => Services.Settings.RecentFiles;
+    IReadOnlyList<string> IPageHost.RecentFiles => RecentFiles.Get(12);
     IReadOnlyList<(string Name, string Path)> IPageHost.Drives => Places.Drives().Select(d => (d.Name, d.Path)).ToList();
 
     private Control? CreatePage(NavLocation location) => location switch
@@ -146,24 +147,35 @@ public partial class MainWindow : IPageHost
     {
         var rows = SelectedRows.Where(r => r.Trashed == null).ToList();
         if (rows.Count == 0) return;
-        s_clipboard = (Paths(rows), cut && rows[0].InArchive == null, rows[0].InArchive);
-        _ = ClipboardText.SetAsync(this, string.Join(Environment.NewLine, Paths(rows)));
+        if (rows[0].InArchive is { } archive)
+        {
+            // Files in an archive aren't files yet: Orbit keeps them itself and extracts them on paste.
+            s_clipboard = (Paths(rows), false, archive);
+            _ = ClipboardText.SetAsync(this, string.Join(Environment.NewLine, Paths(rows)));
+            return;
+        }
+        s_clipboard = null;
+        _ = ClipboardFiles.SetAsync(this, Paths(rows), cut); // the system clipboard: other apps can paste them too
     }
 
     public async Task PasteAsync()
     {
-        if (s_clipboard is not { } clip || PasteTarget(SelectedRows) is not { } target) return;
+        if (PasteTarget(SelectedRows) is not { } target) return;
+        var clip = s_clipboard;
+        if (clip == null && await ClipboardFiles.GetAsync(this) is { } files) clip = (files.Paths, files.Cut, null);
+        if (clip is not { } c) return;
+        clip = c;
         await TryAsync(async () =>
         {
             IReadOnlyList<string> made;
-            if (clip.Archive is { } archive)
-                made = await Services.ArchiveOps.ExtractIntoAsync(archive, clip.Paths.Select(p => ArchiveService.InnerOf(archive, p)).ToList(), target, CancellationToken.None);
-            else if (clip.Cut)
+            if (clip.Value.Archive is { } archive)
+                made = await Services.ArchiveOps.ExtractIntoAsync(archive, clip.Value.Paths.Select(p => ArchiveService.InnerOf(archive, p)).ToList(), target, CancellationToken.None);
+            else if (clip.Value.Cut)
             {
-                made = await Services.FileOps.MoveAsync(clip.Paths, target);
-                s_clipboard = null; // a cut pastes once
+                made = await Services.FileOps.MoveAsync(clip.Value.Paths, target);
+                ClipboardFiles.ForgetCut(); // a cut pastes once
             }
-            else made = await Services.FileOps.CopyAsync(clip.Paths, target);
+            else made = await Services.FileOps.CopyAsync(clip.Value.Paths, target);
             Services.RaiseFoldersChanged([target]);
             if (string.Equals(target, CurrentFolder, StringComparison.OrdinalIgnoreCase)) await ShowAndSelectAsync(made);
         });
@@ -342,10 +354,12 @@ public partial class MainWindow : IPageHost
             if (CurrentFolder is { } here)
             {
                 items.Add(Item("New folder", () => _ = NewFolderAsync(), "Mod+Shift+N"));
-                items.Add(Item("Paste", () => _ = PasteAsync(), "Mod+V", s_clipboard != null));
+                items.Add(Item("Paste", () => _ = PasteAsync(), "Mod+V"));
                 items.Add(new Separator());
                 items.Add(Item("New rule for this folder…", () => _ = NewRuleAsync(here)));
                 items.Add(Item(vm.IsPinned(here) ? "Unpin from Quick access" : "Pin to Quick access", () => { if (vm.IsPinned(here)) vm.Unpin(here); else vm.Pin(here); }));
+                items.Add(new Separator());
+                items.AddRange(FolderPlatformItems(here));
                 items.Add(new Separator());
             }
             if (tab.Current is TagNav t) items.Add(Item(t.OrbitId == null ? "Save as Orbit…" : "Edit Orbit…", () => _ = SaveTabAsOrbitAsync(t)));
@@ -382,7 +396,7 @@ public partial class MainWindow : IPageHost
         items.Add(new Separator());
         if (!inArchive) items.Add(Item("Cut", () => Copy(cut: true), "Mod+X"));
         items.Add(Item("Copy", () => Copy(cut: false), "Mod+C"));
-        if (one is { IsDirectory: true } && !inArchive) items.Add(Item("Paste into folder", () => _ = PasteAsync(), "Mod+V", s_clipboard != null));
+        if (one is { IsDirectory: true } && !inArchive) items.Add(Item("Paste into folder", () => _ = PasteAsync(), "Mod+V"));
         items.Add(Item("Copy path", () => _ = ClipboardText.SetAsync(this, string.Join(Environment.NewLine, Paths(rows)))));
         if (!inArchive)
         {
@@ -397,6 +411,11 @@ public partial class MainWindow : IPageHost
                     () => { if (vm.IsPinned(one.Path)) vm.Unpin(one.Path); else vm.Pin(one.Path); }));
                 items.Add(Item("New rule for this folder…", () => _ = NewRuleAsync(one.Path)));
             }
+        }
+        if (PlatformItems(rows) is { Count: > 0 } platform)
+        {
+            items.Add(new Separator());
+            items.AddRange(platform);
         }
         if (ItemMenuExtras?.Invoke(this, rows) is { Count: > 0 } extra)
         {
@@ -495,6 +514,7 @@ public partial class MainWindow : IPageHost
             Cmd("Details view", "Mod+Shift+1", UiIcons.Details, () => vm.Tab.SetIconSize(0)),
             Cmd("Icons view", "Mod+Shift+2", UiIcons.Grid, () => vm.Tab.SetIconSize(96)),
         };
+        foreach (var (title, run) in PlatformSettings()) commands.Add(Cmd(title, null, null, run, "settings", "login", "startup", "default"));
         if (Services.Undo.UndoLabel is { } u) commands.Add(Cmd(u, "Mod+Z", null, () => _ = UndoAsync(false), "undo"));
         if (Services.Undo.RedoLabel is { } r) commands.Add(Cmd(r, "Mod+Y", null, () => _ = UndoAsync(true), "redo"));
         if (CurrentFolder is { } here)
@@ -522,6 +542,7 @@ public partial class MainWindow : IPageHost
     private bool HandleCommandKey(KeyEventArgs e)
     {
         if (e.Source is TextBox) return false;
+        if (HandlePlatformKey(e)) return true;
         var cmd = e.KeyModifiers.HasFlag(PlatformKeys.Command);
         var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         var alt = e.KeyModifiers.HasFlag(KeyModifiers.Alt);

@@ -136,9 +136,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private bool _restoring;
 
+    /// <summary>Whether this window's tabs are the ones Orbit reopens next time (the first window's; later ones are extra).</summary>
+    public bool KeepsSession { get; set; } = true;
+
     private void SaveSession()
     {
-        if (_restoring || Tabs.Count == 0) return;
+        if (_restoring || !KeepsSession || Tabs.Count == 0) return;
         var s = _app.Settings;
         var tabs = Tabs.Select(t => t.Current.Serialize()).ToList();
         if (s.PaneTabs.Count == 0) s.PaneTabs.Add(tabs); else s.PaneTabs[0] = tabs;

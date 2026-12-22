@@ -43,6 +43,7 @@ public partial class MainWindow : Window
         AddHandler(ContextRequestedEvent, OnContextRequested);
         SetUpDragDrop();
         SetUpMacMenu();
+        SetUpPlatform();
         foreach (var list in new[] { List, IconList })
         {
             list.DoubleTapped += OnListDoubleTapped;

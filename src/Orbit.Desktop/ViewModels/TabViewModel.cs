@@ -267,12 +267,8 @@ public sealed class TabViewModel : ObservableObject, IDisposable
             else Navigate(new FolderNav(row.Path));
             return;
         }
-        Places.Open(row.Path);
-        var recent = _app.Settings.RecentFiles;
-        recent.RemoveAll(p => string.Equals(p, row.Path, StringComparison.OrdinalIgnoreCase));
-        recent.Insert(0, row.Path);
-        if (recent.Count > 50) recent.RemoveRange(50, recent.Count - 50);
-        _app.Settings.Save();
+        Services.Platform.SystemShell.Open(row.Path);
+        Services.Platform.RecentFiles.Add(row.Path);
     }
 
     /// <summary>A file inside an archive opens from a temporary copy.</summary>
@@ -283,7 +279,7 @@ public sealed class TabViewModel : ObservableObject, IDisposable
             var a = row.InArchive!;
             var inner = Services.Archives.ArchiveService.InnerOf(a, row.Path);
             var folder = await _app.ArchiveOps.ExtractToTempAsync(a, [inner], CancellationToken.None);
-            Places.Open(Path.Combine(folder, row.Name));
+            Services.Platform.SystemShell.Open(Path.Combine(folder, row.Name));
         }
         catch (Services.Archives.ArchiveException ex) { Error = ex.Message; }
     }
