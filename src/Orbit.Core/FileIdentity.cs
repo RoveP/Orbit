@@ -4,7 +4,10 @@ using System.Text;
 
 namespace Orbit.Core;
 
-/// <summary>Stable identity of a file or folder: NTFS volume serial + file id. Survives rename and move within a volume.</summary>
+/// <summary>
+/// Stable identity of a file or folder, which survives rename and move within a volume. Windows: NTFS volume serial + file id.
+/// macOS: device number (st_dev) + inode number.
+/// </summary>
 public readonly record struct FileKey(uint Volume, long FileId)
 {
     public bool IsValid => FileId != 0;
@@ -28,6 +31,8 @@ public static class FileIdentity
     /// <summary>Reads the volume serial and file id of a path. Returns default when it cannot (missing, network drive without ids, no access).</summary>
     public static FileKey GetKey(string path)
     {
+        if (OperatingSystem.IsMacOS()) return MacFileIdentity.GetKey(path);
+        if (!OperatingSystem.IsWindows()) return default;
         using var h = Native.CreateFileW(LongPath(path), Native.FILE_READ_ATTRIBUTES, Native.FILE_SHARE_ALL, IntPtr.Zero,
             Native.OPEN_EXISTING, Native.FILE_FLAG_BACKUP_SEMANTICS, IntPtr.Zero);
         if (h.IsInvalid) return default;
@@ -40,6 +45,8 @@ public static class FileIdentity
     public static string? ResolvePath(FileKey key)
     {
         if (!key.IsValid) return null;
+        if (OperatingSystem.IsMacOS()) return MacFileIdentity.ResolvePath(key);
+        if (!OperatingSystem.IsWindows()) return null;
         var root = GetVolumeRoot(key.Volume);
         if (root == null) return null;
         using var volHandle = Native.CreateFileW(root, Native.FILE_READ_ATTRIBUTES, Native.FILE_SHARE_ALL, IntPtr.Zero,
@@ -61,8 +68,10 @@ public static class FileIdentity
         return StripPrefix(sb.ToString());
     }
 
+    /// <summary>The root (like D:\) of the mounted Windows volume with this serial, or null. Always null on other systems.</summary>
     public static string? GetVolumeRoot(uint serial)
     {
+        if (!OperatingSystem.IsWindows()) return null;
         if (VolumeRoots.TryGetValue(serial, out var r) && Directory.Exists(r)) return r;
         foreach (var d in DriveInfo.GetDrives())
         {
@@ -98,18 +107,20 @@ public static class FileIdentity
     public static List<FileEntry> ListDirectory(string dir)
     {
         var list = new List<FileEntry>();
-        if (TryListWithIds(dir, list)) return list;
+        if (OperatingSystem.IsWindows() && TryListWithIds(dir, list)) return list;
         list.Clear();
         var di = new DirectoryInfo(dir);
         foreach (var fsi in di.EnumerateFileSystemInfos("*", new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = 0 }))
         {
             var isDir = (fsi.Attributes & FileAttributes.Directory) != 0;
             list.Add(new FileEntry(fsi.FullName, fsi.Name, isDir, isDir ? -1 : ((FileInfo)fsi).Length,
-                fsi.LastWriteTime, fsi.CreationTime, fsi.Attributes, default));
+                fsi.LastWriteTime, fsi.CreationTime, fsi.Attributes,
+                OperatingSystem.IsWindows() ? default : GetKey(fsi.FullName))); // no batch id listing outside Windows: one stat per entry
         }
         return list;
     }
 
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private static unsafe bool TryListWithIds(string dir, List<FileEntry> list)
     {
         using var h = Native.CreateFileW(LongPath(dir), Native.FILE_LIST_DIRECTORY, Native.FILE_SHARE_ALL, IntPtr.Zero,

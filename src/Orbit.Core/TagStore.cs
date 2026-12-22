@@ -232,7 +232,7 @@ public sealed class TagStore : IDisposable
     {
         if (!_dirty) return;
         var tags = new Dictionary<long, Tag>();
-        using (var cmd = Cmd("SELECT t.id, t.name, t.color, t.icon, (SELECT COUNT(*) FROM item_tags it JOIN items i ON i.id = it.item_id WHERE it.tag_id = t.id AND i.path NOT LIKE '%\\$Recycle.Bin\\%'), t.attribute_id, a.name FROM tags t LEFT JOIN attributes a ON a.id = t.attribute_id"))
+        using (var cmd = Cmd($"SELECT t.id, t.name, t.color, t.icon, (SELECT COUNT(*) FROM item_tags it JOIN items i ON i.id = it.item_id WHERE it.tag_id = t.id AND {NotInRecycleBinSql}), t.attribute_id, a.name FROM tags t LEFT JOIN attributes a ON a.id = t.attribute_id"))
         using (var r = cmd.ExecuteReader())
             while (r.Read())
                 tags[r.GetInt64(0)] = new Tag(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetInt32(4),
@@ -602,7 +602,7 @@ public sealed class TagStore : IDisposable
         root = Normalize(root);
         var list = new List<(string, long[])>();
         if (GetTagIds(root) is { Length: > 0 } own) list.Add(("", own));
-        var prefix = root.EndsWith('\\') ? root : root + "\\";
+        var prefix = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
         lock (_lock)
         {
             EnsureCache();
@@ -652,7 +652,7 @@ public sealed class TagStore : IDisposable
             while (r.Read())
             {
                 var p = r.GetString(3);
-                if (roots.Any(root => p.Equals(root, StringComparison.OrdinalIgnoreCase) || p.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase)))
+                if (roots.Any(root => p.Equals(root, StringComparison.OrdinalIgnoreCase) || p.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)))
                     candidates.Add((r.GetInt64(0), new FileKey((uint)r.GetInt64(1), r.GetInt64(2)), p));
             }
         }
@@ -827,8 +827,18 @@ public sealed class TagStore : IDisposable
     /// <summary>A query found items moved, renamed or recycled and stored their new paths. Raised on the querying thread.</summary>
     public event Action? PathsUpdated;
 
-    /// <summary>True for paths inside a drive's Recycle Bin (X:\$Recycle.Bin\...).</summary>
-    public static bool IsInRecycleBin(string path) => path.Contains(@"\$Recycle.Bin\", StringComparison.OrdinalIgnoreCase);
+    /// <summary>
+    /// True for paths in the Recycle Bin or Trash: a drive's X:\$Recycle.Bin\... on Windows; ~/.Trash/... and a volume's
+    /// /.Trashes/... on macOS.
+    /// </summary>
+    public static bool IsInRecycleBin(string path) => OperatingSystem.IsWindows()
+        ? path.Contains(@"\$Recycle.Bin\", StringComparison.OrdinalIgnoreCase)
+        : path.Contains("/.Trash/", StringComparison.OrdinalIgnoreCase) || path.Contains("/.Trashes/", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The SQL condition on items.path that matches <see cref="IsInRecycleBin"/> being false.</summary>
+    private static readonly string NotInRecycleBinSql = OperatingSystem.IsWindows()
+        ? @"i.path NOT LIKE '%\$Recycle.Bin\%'"
+        : "i.path NOT LIKE '%/.Trash/%' AND i.path NOT LIKE '%/.Trashes/%'";
 
     /// <summary>Forgets these items (by id) and their tags. Returns how many there were.</summary>
     public int ForgetItems(IEnumerable<long> ids)

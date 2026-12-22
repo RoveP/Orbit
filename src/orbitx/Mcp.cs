@@ -61,9 +61,9 @@ static class Mcp
                 ("tags", StrArr("Values to remove.")),
             ], "paths", "tags"),
             a => ["untag", ..Paths(a), ..Many("--tag", a, "tags")], Destructive: true),
-        new("search_pc", "Search the PC", "Searches every file and folder on the PC by name with Everything. Use it to find what to tag.",
+        new("search_pc", "Search the computer", "Searches every file and folder on the computer by name (Everything on Windows, Spotlight on macOS). Use it to find what to tag.",
             Schema([
-                ("query", Str("An Everything query, like \"ext:pdf invoice\", \"path:Projects ext:md\" or \"dm:thisweek\".")),
+                ("query", Str("An Everything-style query, like \"ext:pdf invoice\", \"path:Projects ext:md\" or \"dm:thisweek\". On macOS only words, !word, ext:, file:, folder:, path:, parent: and dm:/dc: (today, yesterday, thisweek, thismonth, thisyear) work.")),
                 ("limit", Int("Most results to return (default 200).")),
             ], "query"),
             a => ["search", Text(a, "query"), "--json", ..One("--limit", a, "limit")], ReadOnly: true),

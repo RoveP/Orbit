@@ -4,6 +4,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Orbit.Core;
 
+[System.Runtime.Versioning.SupportedOSPlatform("windows")]
 internal static class Native
 {
     public const uint FILE_READ_ATTRIBUTES = 0x80;

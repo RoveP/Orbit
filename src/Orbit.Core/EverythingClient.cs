@@ -3,17 +3,12 @@ using System.Runtime.InteropServices;
 
 namespace Orbit.Core;
 
-public sealed record EverythingResult(int TotalCount, List<FileEntry> Items)
-{
-    /// <summary>Sizes as Everything reported them, folders included (-1 when not indexed).</summary>
-    public List<long> RawSizes { get; init; } = [];
-}
-
 /// <summary>
 /// Talks to a running Everything (voidtools) instance over its WM_COPYDATA protocol (QUERY2).
 /// Owns a hidden message-only window on its own thread to receive replies, so it works from WPF and console apps alike.
 /// </summary>
-public sealed class EverythingClient : IDisposable
+[System.Runtime.Versioning.SupportedOSPlatform("windows")]
+public sealed class EverythingClient : IFileSearch
 {
     private const string IpcClass = "EVERYTHING_TASKBAR_NOTIFICATION";
     private const int WM_COPYDATA = 0x004A;
@@ -24,7 +19,7 @@ public sealed class EverythingClient : IDisposable
         REQ_DATE_MODIFIED = 0x40, REQ_ATTRIBUTES = 0x100;
     private const uint Requested = REQ_NAME | REQ_PATH | REQ_SIZE | REQ_DATE_CREATED | REQ_DATE_MODIFIED | REQ_ATTRIBUTES;
 
-    private readonly ConcurrentDictionary<int, TaskCompletionSource<EverythingResult>> _pending = new();
+    private readonly ConcurrentDictionary<int, TaskCompletionSource<FileSearchResult>> _pending = new();
     private readonly Thread _thread;
     private readonly ManualResetEventSlim _ready = new();
     private IntPtr _hwnd;
@@ -84,6 +79,8 @@ public sealed class EverythingClient : IDisposable
         }
     }
 
+    public string Name => "Everything";
+
     public EverythingClient()
     {
         _thread = new Thread(MessageLoop) { IsBackground = true, Name = "Everything IPC" };
@@ -103,13 +100,13 @@ public sealed class EverythingClient : IDisposable
     }
 
     /// <summary>Runs an Everything search (full Everything syntax). Throws if Everything is not running.</summary>
-    public Task<EverythingResult> SearchAsync(string query, int maxResults = 5000, CancellationToken ct = default)
+    public Task<FileSearchResult> SearchAsync(string query, int maxResults = 5000, CancellationToken ct = default)
     {
         var target = FindWindowW(IpcClass, null);
         if (target == IntPtr.Zero) throw new InvalidOperationException("Everything is not running.");
 
         var id = Interlocked.Increment(ref _nextId);
-        var tcs = new TaskCompletionSource<EverythingResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tcs = new TaskCompletionSource<FileSearchResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         _pending[id] = tcs;
 
         // EVERYTHING_IPC_QUERY2: 7 DWORDs followed by the null-terminated UTF-16 search string.
@@ -166,7 +163,7 @@ public sealed class EverythingClient : IDisposable
         return DefWindowProcW(hwnd, msg, wParam, lParam);
     }
 
-    private static unsafe EverythingResult ParseList2(IntPtr data)
+    private static unsafe FileSearchResult ParseList2(IntPtr data)
     {
         var b = (byte*)data;
         var total = *(int*)b;
@@ -196,7 +193,7 @@ public sealed class EverythingClient : IDisposable
             items.Add(new FileEntry(full, name, isDir, isDir ? -1 : size,
                 ToDate(modified), ToDate(created), (FileAttributes)attrs | (isDir ? FileAttributes.Directory : 0), default));
         }
-        return new EverythingResult(total, items) { RawSizes = raw };
+        return new FileSearchResult(total, items) { RawSizes = raw };
 
         static string ReadStr(ref byte* p)
         {

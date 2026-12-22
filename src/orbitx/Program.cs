@@ -40,7 +40,7 @@ orbitx - tag files and folders, and find them by tag (shares its database with O
   orbitx orbit remove <name>                    Delete an Orbit (its files and their tags stay)
   orbitx convert [--dry-run]                    Turn tags named "Key: Value" (like "Tags: Client: Acme") into values of Key
   orbitx search <everything query> [--limit N] [--json]
-                                                Search the whole PC with Everything
+                                                Search the whole computer (Everything on Windows, Spotlight on Mac)
   orbitx prune                                  Forget items whose files were deleted
   orbitx mcp                                    Run as an MCP server (stdio) so AI apps can use Orbit
   orbitx colors                                 List color names
@@ -149,7 +149,7 @@ int Run(string[] argv)
             var items = store.QueryGroups(include, a.Any ? TagMatch.Any : TagMatch.All, exclude).Where(i => !i.Missing).ToList();
             if (a.Under != null)
             {
-                var root = TagStore.Normalize(a.Under).TrimEnd('\\') + "\\";
+                var root = TagStore.Normalize(a.Under).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
                 items = items.Where(i => i.LastKnownPath.StartsWith(root, StringComparison.OrdinalIgnoreCase)).ToList();
             }
             if (a.FilesOnly) items = items.Where(i => !i.Entry!.IsDirectory).ToList();
@@ -165,7 +165,7 @@ int Run(string[] argv)
                     Tags = i.TagIds.Select(store.GetTag).Where(t => t != null).Select(t => t!.FullName).OrderBy(n => n).ToArray(),
                 }));
             else if (items.Count == 0) Console.WriteLine("(nothing found)");
-            else foreach (var i in items) Console.WriteLine(i.LastKnownPath + (i.Entry!.IsDirectory ? "\\" : ""));
+            else foreach (var i in items) Console.WriteLine(i.LastKnownPath + (i.Entry!.IsDirectory ? Path.DirectorySeparatorChar.ToString() : ""));
             return 0;
         }
         case "rename":
@@ -383,9 +383,7 @@ async Task<int> Search(Args a)
 {
     var q = string.Join(" ", a.Positional);
     if (q.Length == 0) throw new ArgumentException("Give a search query.");
-    if (!EverythingClient.EnsureRunning(TimeSpan.FromSeconds(5)))
-        throw new InvalidOperationException(EverythingClient.FindExe() == null ? "Everything (voidtools.com) is not installed." : "Everything is not running and didn't start.");
-    using var ev = new EverythingClient();
+    using var ev = FileSearch.Open(TimeSpan.FromSeconds(5));
     var r = await ev.SearchAsync(q, a.Limit);
     if (a.Json) Print(new { Total = r.TotalCount, Items = r.Items.Select(i => new { Path = i.FullPath, Type = i.IsDirectory ? "folder" : "file", Size = i.IsDirectory ? (long?)null : i.Size, i.Modified }) });
     else

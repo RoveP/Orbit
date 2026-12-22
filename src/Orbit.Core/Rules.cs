@@ -18,28 +18,29 @@ public sealed record RuleDef(string Id, string Folder, bool Subfolders, long[] V
     internal string ToJson() => JsonSerializer.Serialize(this);
     internal static RuleDef? FromJson(string json) { try { return JsonSerializer.Deserialize<RuleDef>(json); } catch { return null; } }
 
-    /// <summary>A folder as rules keep it: full path, no trailing backslash (but "C:\" for a drive).</summary>
+    /// <summary>A folder as rules keep it: full path, no trailing separator (but "C:\" for a drive and "/" for the root).</summary>
     public static string CleanFolder(string folder)
     {
-        var full = Path.GetFullPath(folder.Trim().Trim('"')).TrimEnd('\\');
-        return full.Length == 2 && full[1] == ':' ? full + "\\" : full;
+        var full = Path.GetFullPath(folder.Trim().Trim('"'));
+        var root = Path.GetPathRoot(full) ?? "";
+        return full.Length > root.Length ? full.TrimEnd('\\', '/') : full;
     }
 
     /// <summary>Whether the rule covers items directly in this folder (its own folder, or under it with subfolders).</summary>
     public bool Covers(string folder)
     {
-        var root = Folder.TrimEnd('\\');
-        var f = folder.TrimEnd('\\');
+        var root = Folder.TrimEnd('\\', '/');
+        var f = folder.TrimEnd('\\', '/');
         if (f.Equals(root, StringComparison.OrdinalIgnoreCase)) return true;
-        return Subfolders && f.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase);
+        return Subfolders && f.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Whether the rule takes this item (its folder, kind, extension and name).</summary>
     public bool Matches(string path, bool isDirectory)
     {
-        if (Path.GetDirectoryName(path.TrimEnd('\\')) is not { } dir || !Covers(dir)) return false;
+        if (Path.GetDirectoryName(path.TrimEnd('\\', '/')) is not { } dir || !Covers(dir)) return false;
         if (Target == RuleTarget.Files && isDirectory || Target == RuleTarget.Folders && !isDirectory) return false;
-        var name = Path.GetFileName(path.TrimEnd('\\'));
+        var name = Path.GetFileName(path.TrimEnd('\\', '/'));
         if (Extensions is { Length: > 0 } exts)
         {
             if (isDirectory) return false;
@@ -85,7 +86,7 @@ public sealed record RuleDef(string Id, string Folder, bool Subfolders, long[] V
     {
         var files = Target == RuleTarget.Files || Target == RuleTarget.Both && Extensions is { Length: > 0 };
         var what = Target == RuleTarget.Folders ? "Folders" : files ? "Files" : "Everything";
-        var folderName = Path.GetFileName(Folder.TrimEnd('\\')) is { Length: > 0 } n ? n : Folder;
+        var folderName = Path.GetFileName(Folder.TrimEnd('\\', '/')) is { Length: > 0 } n ? n : Folder;
         var parts = new List<string> { $"{what} placed in {folderName}{(Subfolders ? " or its subfolders" : "")}" };
         if (Extensions is { Length: > 0 } exts) parts.Add("ending " + string.Join(" or ", exts.Select(e => "." + e.TrimStart('.'))));
         if (NamePattern is { Length: > 0 } p) parts.Add($"named {p}");
