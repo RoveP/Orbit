@@ -4,9 +4,9 @@
 # isn't built here.
 name: Cross-platform
 
+# Not on every push: macOS minutes are expensive. Run it by hand (Actions → Cross-platform → Run workflow) after big
+# changes to Orbit.Core, and it runs on pull requests before they merge.
 on:
-  push:
-    branches: [main, cross-platform]
   pull_request:
   workflow_dispatch:
 
