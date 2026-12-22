@@ -185,17 +185,24 @@ public static class MarkdownView
     }
 
     /// <summary>
-    /// A code block: its own rounded box, lines kept as they are (scrolls sideways instead of wrapping), colored by the
-    /// language a fenced block names (```powershell), as the preview colors code files.
+    /// A code block: a shaded, bordered paragraph of the document itself, so it can be selected and copied along with
+    /// the text around it. Colored by the language a fenced block names (```powershell), as the preview colors code files.
+    /// Long lines wrap.
     /// </summary>
     private static WpfBlock CodeOf(CodeBlock code)
     {
         var lines = Enumerable.Range(0, code.Lines.Count).Select(i => code.Lines.Lines[i].Slice.ToString()).ToList();
         while (lines.Count > 0 && lines[^1].Trim().Length == 0) lines.RemoveAt(lines.Count - 1);
-        // Bottom margin: room for the sideways scrollbar, which Fluent draws over the content. Ligatures off: code as typed.
-        var text = new TextBlock { FontFamily = Mono, FontSize = 12, LineHeight = 17, TextWrapping = TextWrapping.NoWrap, Margin = new Thickness(0, 0, 0, 9) };
-        Typography.SetStandardLigatures(text, false);
-        Theme(text, TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+        var p = new Paragraph
+        {
+            FontFamily = Mono, FontSize = 12, LineHeight = 17, Tag = "code",
+            BorderThickness = new Thickness(1), Padding = new Thickness(12, 8, 12, 8), Margin = new Thickness(0, 0, 0, 12),
+            TextAlignment = TextAlignment.Left,
+        };
+        Typography.SetStandardLigatures(p, false); // code as typed: no => arrows
+        Theme(p, TextElement.ForegroundProperty, "TextFillColorPrimaryBrush");
+        Theme(p, TextElement.BackgroundProperty, "SolidBackgroundFillColorBaseBrush");
+        Theme(p, WpfBlock.BorderBrushProperty, "CardStrokeColorDefaultBrush");
         var lang = (code as FencedCodeBlock)?.Info?.Trim().ToLowerInvariant();
         var def = lang is { Length: > 0 } ? PreviewPane.HighlightingFor(ExtensionOf(lang)) : null;
         var dark = Application.Current.TryFindResource("TextFillColorPrimaryBrush") is SolidColorBrush { Color: var fc } && fc.R + fc.G + fc.B > 384;
@@ -205,7 +212,7 @@ public static class MarkdownView
             var highlighter = new ICSharpCode.AvalonEdit.Highlighting.DocumentHighlighter(doc, def);
             for (var n = 1; n <= doc.LineCount; n++)
             {
-                if (n > 1) text.Inlines.Add(new LineBreak());
+                if (n > 1) p.Inlines.Add(new LineBreak());
                 var line = doc.GetLineByNumber(n);
                 var hl = highlighter.HighlightLine(n);
                 foreach (var run in hl.ToRichText().GetHighlightedSections(0, line.Length))
@@ -214,19 +221,17 @@ public static class MarkdownView
                     if (run.Color.Foreground?.GetColor(null) is { } c) r.Foreground = new SolidColorBrush(dark ? PreviewPane.ThemedColorizer.Brighten(c) : c);
                     if (run.Color.FontWeight is { } w) r.FontWeight = w;
                     if (run.Color.FontStyle is { } s) r.FontStyle = s;
-                    text.Inlines.Add(r);
+                    p.Inlines.Add(r);
                 }
             }
         }
-        else text.Text = string.Join("\n", lines);
-        var box = new Border
-        {
-            CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(1), Padding = new Thickness(12, 9, 12, 2),
-            Child = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = text, Focusable = false },
-        };
-        Theme(box, Border.BackgroundProperty, "SolidBackgroundFillColorBaseBrush");
-        Theme(box, Border.BorderBrushProperty, "CardStrokeColorDefaultBrush");
-        return new BlockUIContainer(box) { Margin = new Thickness(0, 0, 0, 12) };
+        else
+            for (var n = 0; n < lines.Count; n++)
+            {
+                if (n > 0) p.Inlines.Add(new LineBreak());
+                p.Inlines.Add(new Run(lines[n]));
+            }
+        return p;
     }
 
     /// <summary>A fenced block's language as a file extension the highlighter knows.</summary>

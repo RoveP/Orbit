@@ -15,8 +15,11 @@
             <DockPanel Margin="12,8,6,4">
                 <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE711;" FontSize="11" Width="28" Height="28"
                         ToolTip="Close preview (Alt+P)" Click="Close_Click" />
-                <ToggleButton x:Name="SourceToggle" DockPanel.Dock="Right" Style="{StaticResource CommandToggle}" Content="&#xE943;" FontFamily="{StaticResource IconFont}" FontSize="13" Padding="0"
-                              Width="28" Height="28" ToolTip="Show the Markdown source" Click="SourceToggle_Click" Visibility="Collapsed" />
+                <ToggleButton x:Name="SourceToggle" DockPanel.Dock="Right" Style="{StaticResource CommandToggle}" Padding="0"
+                              Width="28" Height="28" ToolTip="Show the Markdown source" Click="SourceToggle_Click" Visibility="Collapsed">
+                        <!-- The icon font on the glyph only: set on the button, the tooltip would use it too and show boxes -->
+                        <TextBlock Text="&#xE943;" FontFamily="{StaticResource IconFont}" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </ToggleButton>
                 <Button x:Name="OpenButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE8A7;" FontSize="13"
                         Width="28" Height="28" ToolTip="Open" Click="Open_Click" Visibility="Collapsed" />
                 <TextBlock Text="Preview" FontWeight="SemiBold" VerticalAlignment="Center" FontSize="13" />
@@ -89,7 +92,7 @@
 
                 <!-- Markdown, formatted -->
                 <FlowDocumentScrollViewer x:Name="MarkdownPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"
-                                          HorizontalScrollBarVisibility="Disabled" IsToolBarVisible="False" Focusable="False" />
+                                          HorizontalScrollBarVisibility="Disabled" IsToolBarVisible="False" IsSelectionEnabled="True" />
 
                 <ProgressBar x:Name="Busy" IsIndeterminate="True" Height="2" VerticalAlignment="Top" Visibility="Collapsed" />
             </Grid>

@@ -798,7 +798,13 @@ internal static class TestHooks
                     var listCode = Views.MarkdownView.Render("1. **One**\n\n    ```\nhttp://localhost:49704\n    ```\n\n2. **Two**\n", null);
                     var listItems = listCode.Blocks.OfType<System.Windows.Documents.List>().FirstOrDefault()?.ListItems;
                     Check($"a code block in a list item stays there ({listCode.Blocks.Count} blocks)", listCode.Blocks.Count == 1 && listItems?.Count == 2
-                        && listItems.First().Blocks.OfType<System.Windows.Documents.BlockUIContainer>().Any());
+                        && listItems.First().Blocks.OfType<System.Windows.Documents.Paragraph>().Any(b => (string?)b.Tag == "code"));
+                    // Text and code can be selected and copied: the viewer takes focus, and code is part of the document's text.
+                    var mdPanel = (FlowDocumentScrollViewer)a.Preview.FindName("MarkdownPanel");
+                    var allText = new System.Windows.Documents.TextRange(listCode.ContentStart, listCode.ContentEnd).Text;
+                    Check("Markdown preview text and code can be selected", mdPanel.IsSelectionEnabled && mdPanel.Focusable && allText.Contains("One") && allText.Contains("http://localhost:49704"));
+                    var srcToggle = (System.Windows.Controls.Primitives.ToggleButton)a.Preview.FindName("SourceToggle");
+                    Check("the source button's tooltip uses the text font", !srcToggle.FontFamily.Source.Contains("Icons"));
                     var anyCount = paneA.Tab.Items.Count;
                     paneA.Tab.SortByAttribute(urgent.AttributeId!.Value);
                     await Task.Delay(300);
