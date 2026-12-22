@@ -5,9 +5,12 @@ using Orbit.Desktop.ViewModels;
 
 namespace Orbit.Desktop.Services;
 
-/// <summary>A folder's view. <paramref name="GroupAttribute"/> / <paramref name="SortAttribute"/>: the attribute for Group by / Sort by an attribute.</summary>
+/// <summary>
+/// A folder's view. <paramref name="SortAttribute"/>: the attribute for Sort by an attribute. <paramref name="GroupAttributes"/>: the
+/// attributes grouped by, outermost first (<paramref name="GroupAttribute"/> is the first of them, as earlier versions stored it).
+/// </summary>
 public sealed record FolderView(int IconSize, SortColumn Sort, bool Descending, SortColumn? ThenBy, bool ThenDescending, GroupBy Group,
-    long? GroupAttribute = null, long? SortAttribute = null)
+    long? GroupAttribute = null, long? SortAttribute = null, long[]? GroupAttributes = null)
 {
     public static readonly FolderView Default = new(0, SortColumn.Name, false, null, false, GroupBy.None);
 }
@@ -23,8 +26,8 @@ public sealed class WindowSession
     /// <summary>Top-left corner in screen pixels; null lets the OS place the window.</summary>
     public int? X { get; set; }
     public int? Y { get; set; }
-    public double Width { get; set; } = 1180;
-    public double Height { get; set; } = 740;
+    public double Width { get; set; } = 1280;
+    public double Height { get; set; } = 780;
     public bool Maximized { get; set; }
     public int ActivePane { get; set; }
     public List<PaneSession> Panes { get; set; } = [];
@@ -43,9 +46,20 @@ public sealed class DesktopSettings
     /// <summary>The view of folders that have none of their own ("Use this view for all folders").</summary>
     public FolderView? DefaultView { get; set; }
     /// <summary>The icon size Cmd+1 switches to: the last one used.</summary>
-    public int LastIconSize { get; set; } = 112;
+    public int LastIconSize { get; set; } = 128;
     public bool PlacesExpanded { get; set; } = true;
     public bool TagsExpanded { get; set; } = true;
+    public bool QuickAccessExpanded { get; set; } = true;
+    public bool CloudExpanded { get; set; } = true;
+    public bool DrivesExpanded { get; set; } = true;
+    /// <summary>The sidebar's width (its right edge drags).</summary>
+    public double SidebarWidth { get; set; } = 250;
+    /// <summary>List files whose name starts with a dot, and other hidden ones.</summary>
+    public bool ShowHidden { get; set; }
+    /// <summary>Folders pinned to Quick access (the sidebar's places and the Home page), in order.</summary>
+    public List<string> Pinned { get; set; } = [];
+    /// <summary>When the folder rules last looked at what arrived (UTC); the next start catches up from here.</summary>
+    public DateTime? RulesCheckedAt { get; set; }
     /// <summary>Order of values in the sidebar (drag to reorder), within their attribute; ones not listed come after, by name.</summary>
     public List<long> TagOrder { get; set; } = [];
     /// <summary>Order of attributes in the sidebar (drag to reorder); ones not listed come after, by name.</summary>

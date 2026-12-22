@@ -1,9 +1,23 @@
+using Avalonia.Media;
+using Orbit.Desktop.Services;
+
 namespace Orbit.Desktop.ViewModels;
 
 /// <summary>Columns to sort by. Attribute is the column of one attribute (<see cref="TabViewModel.SortAttribute"/>).</summary>
 public enum SortColumn { Name, Tags, Modified, Type, Size, Location, Attribute }
-/// <summary>How a list is grouped. Attribute groups by the values of one attribute (<see cref="TabViewModel.GroupAttribute"/>).</summary>
+/// <summary>How a list is grouped. Attribute groups by the values of one or more attributes, one inside the other (<see cref="TabViewModel.GroupAttributes"/>).</summary>
 public enum GroupBy { None, Name, Type, Modified, Size, Tags, Location, Attribute }
+
+/// <summary>One group on one level: its place, name, and for an attribute's value its icon and color. <paramref name="IsBottom"/>: the items are directly in it.</summary>
+public sealed record GroupKey(int Order, string Name, string? Icon = null, IBrush? Brush = null, bool IsBottom = true)
+{
+    public bool HasIcon => Icon != null;
+    public bool IsOuter => !IsBottom;
+
+    // The same group wherever its icon and brush come from.
+    public bool Equals(GroupKey? o) => o is not null && o.Order == Order && o.Name == Name;
+    public override int GetHashCode() => HashCode.Combine(Order, Name);
+}
 
 /// <summary>Group names and their order, as in the WPF app's "Group by".</summary>
 public static class Grouping
@@ -12,39 +26,41 @@ public static class Grouping
     {
         GroupBy.None => "(None)",
         GroupBy.Modified => "Date modified",
-        GroupBy.Type => "Kind",
-        GroupBy.Tags => "First attribute value",
+        GroupBy.Type => "Type",
+        GroupBy.Tags => "Attribute values",
         _ => g.ToString(),
     };
 
     public static string Label(SortColumn c) => c switch
     {
         SortColumn.Modified => "Date modified",
-        SortColumn.Type => "Kind",
-        SortColumn.Location => "Folder",
+        SortColumn.Type => "Type",
+        SortColumn.Location => "Location",
         SortColumn.Tags => "Attributes",
         _ => c.ToString(),
     };
 
-    public static (int Order, string Name) KeyOf(ItemViewModel i, GroupBy g, long? attribute = null) => g switch
+    /// <summary>
+    /// The groups an item is in on one level: usually one, but an item with several values of an attribute is in the group of each.
+    /// </summary>
+    public static IReadOnlyList<GroupKey> KeysOf(ItemViewModel i, GroupBy g, long? attribute = null)
     {
-        GroupBy.Attribute => ByAttribute(i, attribute),
-        GroupBy.Name => ByName(i.Name),
-        GroupBy.Type => (i.IsDirectory ? 0 : 1, i.Kind),
-        GroupBy.Modified => ByDate(i.Modified),
-        GroupBy.Size => BySize(i),
-        GroupBy.Tags => i.Tags.Count == 0 ? (1, "No attributes") : (0, i.Tags[0].FullName), // chips are already in sidebar order
-        GroupBy.Location => (0, i.Location),
-        _ => (0, ""),
-    };
-
-    /// <summary>The item's values of the attribute ("Red", or "Red, Blue" when it has several), or "No Squad".</summary>
-    private static (int, string) ByAttribute(ItemViewModel i, long? attribute)
-    {
-        var attr = attribute is { } a ? App.Tags.GetAttribute(a) : null;
-        if (attr == null) return (1, "No attribute");
-        var values = i.Tags.Where(c => c.AttributeId == attr.Id).Select(c => c.Name).ToList(); // already in sidebar order
-        return values.Count == 0 ? (1, "No " + attr.Name) : (0, string.Join(", ", values));
+        static GroupKey Plain((int Order, string Name) k) => new(k.Order, k.Name);
+        switch (g)
+        {
+            case GroupBy.Attribute:
+                if (attribute is not { } a || App.Tags.GetAttribute(a) is not { } attr) return [new(int.MaxValue, "No attribute")];
+                var values = i.Tags.Where(c => c.AttributeId == a).Select(c => new GroupKey(TagCatalog.RankOf(c.Id), c.Name, c.Icon, c.Brush)).ToList();
+                return values.Count > 0 ? values : [new(int.MaxValue, "No " + attr.Name)];
+            case GroupBy.Tags:
+                return i.Tags.Count == 0 ? [new(int.MaxValue, "No attributes")] : i.Tags.Select(c => new GroupKey(TagCatalog.RankOf(c.Id), c.FullName, c.Icon, c.Brush)).ToList();
+            case GroupBy.Name: return [Plain(ByName(i.Name))];
+            case GroupBy.Type: return [new(i.IsDirectory ? 0 : 1, i.Kind)];
+            case GroupBy.Modified: return [Plain(ByDate(i.Modified))];
+            case GroupBy.Size: return [Plain(BySize(i))];
+            case GroupBy.Location: return [new(0, i.Location)];
+            default: return [new(0, "")];
+        }
     }
 
     private static (int, string) ByName(string name)

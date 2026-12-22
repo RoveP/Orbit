@@ -12,7 +12,14 @@ using Location = Orbit.Desktop.ViewModels.Location;
 
 namespace Orbit.Desktop.Views;
 
-/// <summary>A value's card on the Home page: "Squad  Red  12".</summary>
+/// <summary>An attribute's column on the Home page: its values under its name.</summary>
+public sealed record StartAttribute(TagAttribute Attribute, IReadOnlyList<StartTag> Values)
+{
+    public int Count => Values.Sum(v => v.Tag.Count);
+    public bool IsEmpty => Values.Count == 0;
+}
+
+/// <summary>A value's row in its attribute's column: "Red  12".</summary>
 public sealed record StartTag(Tag Tag)
 {
     public IBrush Brush => TagLook.Brush(Tag.Color);
@@ -28,7 +35,7 @@ public sealed record StartDrive(PlaceViewModel Place, long Total, long Free)
 }
 
 /// <summary>
-/// The Home page, where new tabs open: quick access and cloud folders, values, recent files and drives. A click opens in this tab;
+/// The Home page: quick access (pinned, usual and cloud folders), a column per attribute, recent files and drives. A click opens in this tab;
 /// Cmd/Ctrl+click or a middle-click in a new tab behind it. The search box above it searches the whole computer.
 /// </summary>
 public partial class StartPage : UserControl
@@ -54,8 +61,8 @@ public partial class StartPage : UserControl
             Go((e.Source as Control)?.DataContext, background);
         });
         Recent.ContextRequested += OnRecentContextRequested;
-        AttachedToVisualTree += (_, _) => TagCatalog.Changed += LoadTags;
-        DetachedFromVisualTree += (_, _) => TagCatalog.Changed -= LoadTags;
+        AttachedToVisualTree += (_, _) => { TagCatalog.Changed += LoadTags; QuickAccess.Changed += Reload; };
+        DetachedFromVisualTree += (_, _) => { TagCatalog.Changed -= LoadTags; QuickAccess.Changed -= Reload; };
         PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty && IsVisible) Reload(); };
     }
 
@@ -71,6 +78,7 @@ public partial class StartPage : UserControl
         {
             case PlaceViewModel p: NavigateRequested?.Invoke(WindowViewModel.LocationOf(p), background); break;
             case StartTag t: NavigateRequested?.Invoke(new Location([t.Tag.Id], TagMatch.All), background); break;
+            case StartAttribute a: NavigateRequested?.Invoke(new Location([], TagMatch.All, null, [a.Attribute.Id]), background); break;
             case StartDrive d: NavigateRequested?.Invoke(Location.ForFolder(d.Place.Path), background); break;
             case StartRecent r: App.Shell.Open(r.Path); RecentFiles.Note(r.Path); break;
         }
@@ -78,11 +86,12 @@ public partial class StartPage : UserControl
 
     public async void Reload()
     {
+        if (!IsVisible) return;
         var id = ++_loadId;
         LoadTags();
         try
         {
-            QuickAccess.ItemsSource = await Task.Run(QuickAccessPlaces);
+            QuickCards.ItemsSource = await Task.Run(QuickAccessPlaces);
             // Asking a network drive for its free space can take a while.
             var drives = await Task.Run(() => App.Shell.GetVolumes().Select(Drive).ToList());
             if (id != _loadId) return;
@@ -102,16 +111,16 @@ public partial class StartPage : UserControl
     private static List<PlaceViewModel> QuickAccessPlaces()
     {
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        return new[]
-            {
+        return QuickAccess.Pinned().Concat(
+            [
                 new PlaceViewModel("Desktop", Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "desktop"),
                 new PlaceViewModel("Documents", Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "documents"),
                 new PlaceViewModel("Downloads", Path.Combine(home, "Downloads"), "downloads"),
                 new PlaceViewModel("Pictures", Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "pictures"),
-            }
+            ])
             .Concat(Cloud.Folders().Select(c => new PlaceViewModel(c.Name, c.Path, c.Kind)))
             .Append(new PlaceViewModel(Path.GetFileName(home), home, "home"))
-            .Where(p => Directory.Exists(p.Path)).ToList();
+            .Where(p => Directory.Exists(p.Path)).DistinctBy(p => p.Path, FileIdentity.PathComparer).ToList();
     }
 
     private static StartDrive Drive(Place v)
@@ -124,9 +133,9 @@ public partial class StartPage : UserControl
     private void LoadTags()
     {
         if (!IsVisible) return;
-        var tags = TagCatalog.Ordered.Select(t => new StartTag(t)).ToList();
-        TagCards.ItemsSource = tags;
-        TagsHeader.IsVisible = TagCards.IsVisible = tags.Count > 0;
+        var columns = TagCatalog.Attributes.Select(a => new StartAttribute(a, TagCatalog.ValuesOf(a.Id).Select(t => new StartTag(t)).ToList())).ToList();
+        TagCards.ItemsSource = columns;
+        TagsHeader.IsVisible = TagCards.IsVisible = columns.Count > 0;
     }
 
     private static string Ago(DateTime t)

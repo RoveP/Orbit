@@ -4,142 +4,162 @@
         xmlns:v="using:Orbit.Desktop.Views"
         x:Class="Orbit.Desktop.Views.MainWindow"
         x:DataType="vm:WindowViewModel"
-        Title="{Binding Title}" Width="1180" Height="740" MinWidth="640" MinHeight="400"
+        Title="{Binding Title}" Width="1280" Height="780" MinWidth="640" MinHeight="400"
         Icon="avares://Orbit/Assets/app-256.png"
         ExtendClientAreaToDecorationsHint="True"
-        ExtendClientAreaTitleBarHeightHint="38"
-        Background="{DynamicResource OrbitContentBrush}">
+        ExtendClientAreaTitleBarHeightHint="46">
+  <Window.Resources>
+    <!-- A place in the sidebar: its system icon (or an outline one) and name -->
+    <DataTemplate x:Key="PlaceRow" x:DataType="vm:PlaceViewModel">
+      <Border Classes="row" Tapped="OnPlaceTapped" ToolTip.Tip="{Binding Path}">
+        <Grid ColumnDefinitions="Auto,*" Margin="10,0">
+          <Panel Width="20" Height="20" VerticalAlignment="Center">
+            <v:FolderPicture Width="18" Height="18" IsVisible="{Binding IsPlainFolder}" />
+            <Image Source="{Binding Icon}" Width="18" Height="18" IsVisible="{Binding HasIcon}" RenderOptions.BitmapInterpolationMode="HighQuality" />
+            <v:Symbol Key="{Binding IconKey}" Classes="accent" Size="15" IsVisible="{Binding ShowGlyph}" />
+          </Panel>
+          <TextBlock Grid.Column="1" Text="{Binding Name}" Margin="8,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+        </Grid>
+      </Border>
+    </DataTemplate>
+  </Window.Resources>
   <!-- No title bar: the tab row is the title bar, as in the WPF app. On macOS it sits next to the traffic-light buttons;
        empty space in it drags the window and a double-click zooms it (see PaneView.SetTitleBar). -->
-  <Grid RowDefinitions="*,Auto">
-    <Grid Name="Body" ColumnDefinitions="230,1,*">
+  <Panel Name="Body">
 
-      <!-- One or two panes, built in code. They span the whole width so their tab row and path bar run edge to edge;
-           the first pane keeps its file list clear of the sidebar (PaneView.SetInset). -->
-      <Grid Name="PanesHost" Grid.ColumnSpan="3" />
+    <!-- One or two panes, built in code. They span the whole width so their header runs edge to edge; the first keeps its
+         list clear of the sidebar, the last of the preview (PaneView.SetInset). -->
+    <Grid Name="PanesHost" />
 
-      <!-- Preview, below the panes' header at the right edge; its left edge drags to resize it. The last pane keeps its list clear of it. -->
-      <Grid Name="PreviewHost" Grid.ColumnSpan="3" HorizontalAlignment="Right" Margin="0,78,0,0" ColumnDefinitions="1,*" IsVisible="False">
-        <Border Background="{DynamicResource OrbitDividerBrush}" />
-        <Border Name="PreviewSlot" Grid.Column="1" />
-        <Border Name="PreviewGrip" Grid.ColumnSpan="2" Width="7" HorizontalAlignment="Left" Margin="-3,0,0,0" Background="Transparent" Cursor="SizeWestEast" />
-      </Grid>
+    <!-- Preview, below the panes' header at the right edge; the gap at its left drags to resize it. -->
+    <Grid Name="PreviewHost" HorizontalAlignment="Right" ColumnDefinitions="8,*" IsVisible="False">
+      <Border Name="PreviewGrip" Background="Transparent" Cursor="SizeWestEast" />
+      <Border Name="PreviewSlot" Grid.Column="1" Margin="0,6,8,8" />
+    </Grid>
 
-      <!-- Sidebar, below the panes' header -->
-      <ScrollViewer Name="Sidebar" Grid.Column="0" Margin="0,78,0,0" Background="{DynamicResource OrbitChromeBrush}" DragDrop.AllowDrop="True">
-        <StackPanel Margin="0,0,0,12">
-          <ToggleButton Classes="section" IsChecked="{Binding PlacesExpanded}">
-            <StackPanel Orientation="Horizontal" Spacing="4">
-              <Path Classes="icon caret" Data="{StaticResource CaretRight}" Width="12" Height="16" RenderTransformOrigin="50%,50%" Margin="-2,0,0,0" />
-              <TextBlock Text="Places" FontWeight="SemiBold" FontSize="12" Opacity="0.75" VerticalAlignment="Center" />
-            </StackPanel>
+    <!-- Sidebar, below the panes' header -->
+    <ScrollViewer Name="Sidebar" HorizontalAlignment="Left" Padding="0,4,0,12" HorizontalScrollBarVisibility="Disabled" DragDrop.AllowDrop="True">
+      <StackPanel>
+        <!-- Orbits: saved attribute views. Right-click anywhere in the section for a new one. -->
+        <StackPanel Name="OrbitsSection" Background="Transparent">
+          <TextBlock Classes="sectionheader" Text="Orbits" Margin="14,8,8,4" />
+          <ItemsControl Name="OrbitsList" ItemsSource="{Binding OrbitRows}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:OrbitViewModel">
+                <Border Classes="row" Classes.selected="{Binding IsSelected}" Classes.dragged="{Binding IsDragged}" ToolTip.Tip="{Binding Name}">
+                  <Panel>
+                    <Border Classes="pill" IsVisible="{Binding IsSelected}" />
+                    <Grid ColumnDefinitions="Auto,*" Margin="10,0">
+                      <v:TagGlyph Icon="orbit" Fill="{Binding Brush}" Width="14" Height="14" Margin="2,0,0,0" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1" Text="{Binding Name}" Margin="13,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    </Grid>
+                  </Panel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Classes="tertiary" Margin="14,6,14,8" TextWrapping="Wrap" TextAlignment="Center" FontSize="12" ToolTip.Tip="Right-click here to make a new Orbit"
+                     Text="Pin attribute selections as Orbits for quick access." />
+        </StackPanel>
+
+        <Rectangle Classes="sidebardivider" />
+
+        <!-- Attributes and their values -->
+        <StackPanel Name="TagsSection" Background="Transparent">
+          <ToggleButton Name="TagsToggle" Classes="section" IsChecked="{Binding TagsExpanded}" Margin="0,10,0,0">
+            <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,0,8,0" Height="26">
+              <!-- Clicking the title opens the filter in its place; the chevron folds the section -->
+              <TextBlock Name="TagsHeader" Classes="sectionheader" Text="Attributes" Margin="0" VerticalAlignment="Center"
+                         Background="Transparent" Cursor="IBeam" ToolTip.Tip="Filter attributes and values" />
+              <Button Name="ExpandAllButton" Grid.Column="1" Classes="tabclose" Margin="4,0,0,0" HorizontalAlignment="Left" ToolTip.Tip="Collapse all attributes">
+                <v:Symbol Name="ExpandAllGlyph" Key="ChevronsUp" Classes="secondary" Size="11" />
+              </Button>
+              <Border Name="TagSearchField" Grid.ColumnSpan="2" Classes="field" Height="26" IsVisible="False" Margin="0,0,4,0">
+                <TextBox Name="TagSearchBox" Classes="plain" Text="{Binding TagFilter}" Padding="7,0" FontSize="12" ToolTip.Tip="Filter attributes and values (Esc to close)" />
+              </Border>
+              <Button Name="MatchButton" Grid.Column="2" Classes="cmd" Height="26" Padding="7,0"
+                      ToolTip.Tip="With several selected (Cmd/Ctrl+click): show items that have ALL of them, or ANY of them. An attribute counts as any one of its values.">
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock Classes="secondary" Text="Match " FontSize="11.5" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding MatchLabel}" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+            </Grid>
           </ToggleButton>
-          <StackPanel IsVisible="{Binding PlacesExpanded}">
-            <ItemsControl Name="PlacesList" ItemsSource="{Binding Places}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:PlaceViewModel">
-                  <Border Classes="row" Tapped="OnPlaceTapped" ToolTip.Tip="{Binding Path}">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                      <Path Classes="icon accent" Data="{Binding Kind, Converter={x:Static vm:Converters.PlaceIcon}}" />
-                      <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
-                    </StackPanel>
-                  </Border>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            <ItemsControl ItemsSource="{Binding Volumes}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:PlaceViewModel">
-                  <Border Classes="row" Tapped="OnPlaceTapped" ToolTip.Tip="{Binding Path}">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                      <Path Classes="icon accent" Data="{StaticResource DiskIcon}" />
-                      <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
-                    </StackPanel>
-                  </Border>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </StackPanel>
-
-          <!-- Attributes and their values -->
-          <Grid ColumnDefinitions="Auto,*,Auto">
-            <ToggleButton Classes="section" IsChecked="{Binding TagsExpanded}">
-              <StackPanel Orientation="Horizontal" Spacing="4">
-                <Path Classes="icon caret" Data="{StaticResource CaretRight}" Width="12" Height="16" RenderTransformOrigin="50%,50%" Margin="-2,0,0,0" />
-                <!-- Clicking the title opens the filter in its place; the caret folds the section -->
-                <TextBlock Name="TagsHeader" Text="Attributes" FontWeight="SemiBold" FontSize="12" Opacity="0.75" VerticalAlignment="Center"
-                           Background="Transparent" Cursor="IBeam" ToolTip.Tip="Filter attributes and values" />
-              </StackPanel>
-            </ToggleButton>
-            <TextBox Name="TagSearchBox" Grid.Column="1" IsVisible="False" Text="{Binding TagFilter}" Margin="0,8,6,0" VerticalAlignment="Center"
-                     MinWidth="0" MinHeight="24" Height="24" Padding="7,0" FontSize="12" VerticalContentAlignment="Center" ToolTip.Tip="Filter attributes and values (Esc to close)" />
-            <Border Grid.Column="2" Margin="0,10,12,2" VerticalAlignment="Center" CornerRadius="5" Padding="1"
-                    BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1"
-                    ToolTip.Tip="With several selected (Cmd/Ctrl+click): show items that have ALL of them, or ANY of them. An attribute counts as any one of its values.">
-              <StackPanel Orientation="Horizontal">
-                <RadioButton Classes="seg" GroupName="match" Content="All" IsChecked="{Binding MatchAll}" />
-                <RadioButton Classes="seg" GroupName="match" Content="Any" IsChecked="{Binding !MatchAll}" />
-              </StackPanel>
-            </Border>
-          </Grid>
           <StackPanel IsVisible="{Binding TagsExpanded}">
             <ItemsControl Name="TagsList" ItemsSource="{Binding Tags}">
               <ItemsControl.DataTemplates>
-                <!-- An attribute: the caret folds its values; clicking it shows items with any of them -->
+                <!-- An attribute: the chevron folds its values; clicking it shows items with any of them -->
                 <DataTemplate DataType="vm:AttributeViewModel">
-                  <Border Classes="row" Classes.selected="{Binding IsSelected}" Classes.dragged="{Binding IsDragged}" Padding="2,4,8,4"
+                  <Border Classes="row" Classes.selected="{Binding IsSelected}" Classes.dragged="{Binding IsDragged}"
                           ToolTip.Tip="Click to show items with any of its values; Cmd/Ctrl+click to combine; drag to reorder">
-                    <Grid ColumnDefinitions="20,22,*,Auto">
-                      <Border Name="Caret" Classes="caret" Classes.open="{Binding IsExpanded}" Width="18" Height="20" ToolTip.Tip="Show or hide its values">
-                        <Path Classes="icon caret" Data="{StaticResource CaretRight}" Width="12" Height="16" RenderTransformOrigin="50%,50%"
-                              HorizontalAlignment="Center" Opacity="0.7" />
-                      </Border>
-                      <v:TagGlyph Grid.Column="1" Icon="{Binding Icon}" Fill="{DynamicResource TextControlForeground}" Width="16" Height="16"
-                                  Opacity="0.7" VerticalAlignment="Center" HorizontalAlignment="Center" />
-                      <TextBlock Grid.Column="2" Text="{Binding Name}" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                    </Grid>
+                    <Panel>
+                      <Border Classes="pill" IsVisible="{Binding IsSelected}" />
+                      <DockPanel Margin="10,0" LastChildFill="False">
+                        <v:TagGlyph Icon="{Binding Icon}" Fill="{DynamicResource TextFillColorSecondaryBrush}" Width="14" Height="14" Margin="2,0,0,0" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Margin="13,0,4,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        <Border Name="Caret" Background="Transparent" Padding="4" VerticalAlignment="Center" ToolTip.Tip="Show or hide its values">
+                          <Panel>
+                            <v:Symbol Key="ChevronDown" Classes="secondary" Size="9" IsVisible="{Binding IsExpanded}" />
+                            <v:Symbol Key="ChevronRight" Classes="secondary" Size="9" IsVisible="{Binding !IsExpanded}" />
+                          </Panel>
+                        </Border>
+                      </DockPanel>
+                    </Panel>
                   </Border>
                 </DataTemplate>
                 <!-- A value, indented under its attribute -->
                 <DataTemplate DataType="vm:TagViewModel">
-                  <Border Classes="row" Classes.selected="{Binding IsSelected}" Classes.dragged="{Binding IsDragged}" Padding="22,4,8,4"
-                          ToolTip.Tip="{Binding FullName}">
-                    <Grid ColumnDefinitions="22,*,Auto">
-                      <v:TagGlyph Icon="{Binding Icon}" Fill="{Binding Brush}" Width="16" Height="16" VerticalAlignment="Center" HorizontalAlignment="Center" />
-                      <TextBlock Grid.Column="1" Text="{Binding Name}" Margin="6,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                      <TextBlock Grid.Column="2" Text="{Binding Count}" Opacity="0.6" FontSize="12" VerticalAlignment="Center" />
-                    </Grid>
+                  <Border Classes="row" Classes.selected="{Binding IsSelected}" Classes.dragged="{Binding IsDragged}" ToolTip.Tip="{Binding FullName}">
+                    <Panel>
+                      <Border Classes="pill" IsVisible="{Binding IsSelected}" />
+                      <Grid ColumnDefinitions="Auto,*,Auto" Margin="28,0,10,0">
+                        <v:TagGlyph Icon="{Binding Icon}" Fill="{Binding Brush}" Width="14" Height="14" Margin="2,0,0,0" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1" Text="{Binding Name}" Margin="13,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Grid.Column="2" Classes="tertiary" Text="{Binding Count}" FontSize="11.5" Margin="6,0,2,0" VerticalAlignment="Center" />
+                      </Grid>
+                    </Panel>
                   </Border>
                 </DataTemplate>
               </ItemsControl.DataTemplates>
             </ItemsControl>
-            <TextBlock Margin="16,4,14,4" TextWrapping="Wrap" FontSize="12" Opacity="0.55" IsVisible="{Binding NoAttributes}"
-                       Text="Nothing here yet. Right-click any file or folder, choose Attributes, then a value or New value. You can also drop files onto a value here." />
-            <Button Name="NewAttributeButton" Classes="flat" Margin="8,2,0,0"
-                    ToolTip.Tip="New attribute: a group of values, like Squad for Red, Blue and Green">
-              <StackPanel Orientation="Horizontal" Spacing="6">
-                <Path Classes="icon" Data="{StaticResource PlusIcon}" Width="12" Opacity="0.75" />
-                <TextBlock Text="New attribute" Opacity="0.75" VerticalAlignment="Center" />
-              </StackPanel>
-            </Button>
-            <TextBlock Margin="16,8,14,0" TextWrapping="Wrap" FontSize="11.5" Opacity="0.55" IsVisible="{Binding ShowTagHint}" Text="{Binding TagHint}" />
+            <TextBlock Classes="tertiary" Margin="16,4,14,0" TextWrapping="Wrap" FontSize="12" IsVisible="{Binding NoAttributes}"
+                       Text="Nothing here yet. Right-click here to make an attribute (like Team), then right-click it to add values (Red, Blue)." />
+            <TextBlock Classes="tertiary" Margin="16,8,14,0" TextWrapping="Wrap" FontSize="11.5" IsVisible="{Binding ShowTagHint}" Text="{Binding TagHint}" />
           </StackPanel>
         </StackPanel>
-      </ScrollViewer>
 
-      <Border Name="SidebarDivider" Grid.Column="1" Margin="0,78,0,0" Background="{DynamicResource OrbitDividerBrush}" />
+        <Rectangle Classes="sidebardivider" />
 
-      <!-- While a sidebar row is dragged: a copy of it under the pointer, and a line where it will land. -->
-      <Canvas Name="DragLayer" Grid.ColumnSpan="3" IsHitTestVisible="False" />
-    </Grid>
+        <ToggleButton Classes="section" IsChecked="{Binding PlacesExpanded}" Margin="0,10,0,0"><TextBlock Classes="sectionheader" Text="Locations" /></ToggleButton>
+        <StackPanel IsVisible="{Binding PlacesExpanded}" Margin="10,0,0,0">
+          <ToggleButton Classes="section" IsChecked="{Binding QuickAccessExpanded}"><TextBlock Classes="sectionheader" Text="Quick access" /></ToggleButton>
+          <ItemsControl Name="PlacesList" ItemsSource="{Binding Places}" ItemTemplate="{StaticResource PlaceRow}" IsVisible="{Binding QuickAccessExpanded}" />
+          <StackPanel IsVisible="{Binding HasCloud}">
+            <ToggleButton Classes="section" IsChecked="{Binding CloudExpanded}" Margin="0,10,0,0"><TextBlock Classes="sectionheader" Text="Cloud" /></ToggleButton>
+            <ItemsControl Name="CloudList" ItemsSource="{Binding CloudFolders}" ItemTemplate="{StaticResource PlaceRow}" IsVisible="{Binding CloudExpanded}" />
+          </StackPanel>
+          <ToggleButton Classes="section" IsChecked="{Binding DrivesExpanded}" Margin="0,10,0,0"><TextBlock Classes="sectionheader" Text="Drives" /></ToggleButton>
+          <ItemsControl Name="DrivesList" ItemsSource="{Binding Volumes}" ItemTemplate="{StaticResource PlaceRow}" IsVisible="{Binding DrivesExpanded}" />
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
 
-    <Border Grid.Row="1" Padding="12,3" BorderBrush="{DynamicResource OrbitDividerBrush}" BorderThickness="0,1,0,0">
-      <StackPanel Orientation="Horizontal" Spacing="14">
-        <TextBlock Text="{Binding ActiveTab.Busy, FallbackValue=''}" FontSize="11" FontWeight="SemiBold" IsVisible="{Binding ActiveTab.Busy, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}" />
-        <TextBlock Text="{Binding ActiveTab.Status, FallbackValue=''}" FontSize="11" Opacity="0.7" />
+    <Border Name="SidebarGrip" Width="5" HorizontalAlignment="Left" Background="Transparent" Cursor="SizeWestEast" />
+
+    <!-- While a sidebar row is dragged: a copy of it under the pointer, and a line where it will land. -->
+    <Canvas Name="DragLayer" IsHitTestVisible="False" />
+
+    <!-- What's being done with files right now -->
+    <Border HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,40" CornerRadius="8" Padding="16,10" MinWidth="220" BorderThickness="1"
+            Background="{DynamicResource SolidBackgroundFillColorTertiaryBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BoxShadow="0 2 18 0 #59000000"
+            IsVisible="{Binding ActiveTab.Busy, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}">
+      <StackPanel>
+        <TextBlock Text="{Binding ActiveTab.Busy, FallbackValue=''}" FontSize="13" />
+        <ProgressBar IsIndeterminate="True" Height="3" Margin="0,8,0,0" />
       </StackPanel>
     </Border>
 
-    <v:CommandPalette x:Name="Palette" Grid.RowSpan="2" IsVisible="False" />
-  </Grid>
+    <v:CommandPalette x:Name="Palette" IsVisible="False" />
+  </Panel>
 </Window>

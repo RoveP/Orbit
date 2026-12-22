@@ -111,6 +111,7 @@ public partial class MainWindow
     {
         if (_pressedRow is TagViewModel t) t.IsDragged = false;
         if (_pressedRow is AttributeViewModel a) a.IsDragged = false;
+        if (_pressedRow is OrbitViewModel o) o.IsDragged = false;
         _pressedRow = null;
         _pressedContainer = null;
         _draggingRow = false;
@@ -139,10 +140,11 @@ public partial class MainWindow
         _ghost[!Border.BackgroundProperty] = _ghost.GetResourceObservable("OrbitChromeBrush").ToBinding();
         DragLayer.Children.Add(_ghost);
         _insertLine = new Rectangle { Height = 2, IsVisible = false, RadiusX = 1, RadiusY = 1 };
-        _insertLine[!Shape.FillProperty] = _insertLine.GetResourceObservable("OrbitAccentBrush").ToBinding();
+        _insertLine[!Shape.FillProperty] = _insertLine.GetResourceObservable("AccentFillColorDefaultBrush").ToBinding();
         DragLayer.Children.Add(_insertLine);
         if (_pressedRow is TagViewModel t) t.IsDragged = true;
         if (_pressedRow is AttributeViewModel a) a.IsDragged = true;
+        if (_pressedRow is OrbitViewModel o) o.IsDragged = true;
     }
 
     private void MoveGhost(Point p)
@@ -279,8 +281,8 @@ public partial class MainWindow
     {
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         Vm.TagsExpanded = true; // filtering a folded list would show nothing
-        TagsHeader.IsVisible = false;
-        TagSearchBox.IsVisible = true;
+        TagsHeader.IsVisible = ExpandAllButton.IsVisible = false;
+        TagSearchField.IsVisible = true;
         e.Handled = true;
         // After the click is done and the box is laid out.
         Dispatcher.UIThread.Post(() => TagSearchBox.Focus(), DispatcherPriority.Input);
@@ -290,8 +292,8 @@ public partial class MainWindow
     {
         if (e.Key != Key.Escape) return;
         Vm.TagFilter = "";
-        TagSearchBox.IsVisible = false;
-        TagsHeader.IsVisible = true;
+        TagSearchField.IsVisible = false;
+        TagsHeader.IsVisible = ExpandAllButton.IsVisible = true;
         ActivePaneView?.FocusList();
         e.Handled = true;
     }
@@ -315,16 +317,27 @@ public partial class MainWindow
 
     private static MenuItem Item(string header, Action action, bool enabled = true, string? tip = null)
     {
-        var mi = new MenuItem { Header = header, IsEnabled = enabled };
-        if (tip != null) ToolTip.SetTip(mi, tip);
-        mi.Click += (_, _) => action();
-        return mi;
+        return Menus.Item(header, action, enabled, icon: IconOf(header), tip: tip);
     }
+
+    /// <summary>The icon the sidebar's menu entries have, by what they do.</summary>
+    private static string? IconOf(string header) => header switch
+    {
+        "Open in new tab" => "PlusIcon", "Open in new window" => "WindowIcon", "Refresh" => "RefreshIcon",
+        "Move up" => "UpIcon", "Move down" => "DownIcon", "Unpin from Quick access" => "PinIcon",
+        "Show values" or "Expand all" => "ChevronsDown", "Hide values" or "Collapse all" => "ChevronsUp",
+        _ when header.StartsWith("New ") || header.StartsWith("Save as") => "PlusIcon",
+        _ when header.StartsWith("Delete") => "TrashIcon",
+        _ when header.StartsWith("Edit") || header.StartsWith("Rename") => "EditIcon",
+        _ when header.StartsWith("Hide items") => "EyeIcon",
+        _ when header.Contains("ule") => "RuleIcon",
+        _ => null,
+    };
 
     public static TagGlyph AttributeGlyph(string icon)
     {
-        var g = new TagGlyph { Icon = icon, Width = 16, Height = 16, Opacity = 0.75 };
-        g[!TagGlyph.FillProperty] = g.GetResourceObservable("TextControlForeground").ToBinding();
+        var g = new TagGlyph { Icon = icon, Width = 16, Height = 16 };
+        g[!TagGlyph.FillProperty] = g.GetResourceObservable("TextFillColorSecondaryBrush").ToBinding();
         return g;
     }
 
@@ -333,23 +346,11 @@ public partial class MainWindow
         var m = new ContextMenu();
         m.Items.Add(Item("Open in new tab", () => Vm.NewTab(new ViewModels.Location([t.Id], TagMatch.All))));
         m.Items.Add(Item("Open in new window", () => App.OpenWindow(new WindowViewModel(start: new ViewModels.Location([t.Id], TagMatch.All)))));
+        m.Items.Add(SaveAsOrbitItem(t, t.IsSelected));
         m.Items.Add(Item("Hide items with this value", () => Vm.ExcludeTag(t), tip: OperatingSystem.IsMacOS() ? "Option+click" : "Alt+click"));
         m.Items.Add(new Separator());
         m.Items.Add(Item("Edit name and color…", async () => await TagDialog.EditValue(this, t.Tag)));
-        var colors = new MenuItem { Header = "Color" };
-        foreach (var (name, hex) in TagPalette.Colors)
-        {
-            var h = hex;
-            var ci = new MenuItem
-            {
-                Header = name, ToggleType = MenuItemToggleType.CheckBox,
-                IsChecked = hex.Equals(t.Color, StringComparison.OrdinalIgnoreCase),
-                Icon = new Ellipse { Width = 12, Height = 12, Fill = TagLook.Brush(hex), Stroke = new SolidColorBrush(Color.FromArgb(0x66, 0x80, 0x80, 0x80)), StrokeThickness = 1 },
-            };
-            ci.Click += (_, _) => { App.Tags.SetTagColor(t.Id, h); TagCatalog.AfterOwnWrite(); };
-            colors.Items.Add(ci);
-        }
-        m.Items.Add(colors);
+        m.Items.Add(ColorMenu(t.Color, hex => { App.Tags.SetTagColor(t.Id, hex); TagCatalog.AfterOwnWrite(); }));
 
         // Attribute: move the value to another one.
         var move = new MenuItem { Header = "Attribute" };
@@ -383,6 +384,7 @@ public partial class MainWindow
     {
         var m = new ContextMenu();
         m.Items.Add(Item("Open in new tab", () => Vm.NewTab(Vm.LocationOf(a))));
+        m.Items.Add(SaveAsOrbitItem(a, a.IsSelected));
         m.Items.Add(Item(a.IsExpanded ? "Hide values" : "Show values", () => WindowViewModel.ToggleAttribute(a)));
         m.Items.Add(new Separator());
         m.Items.Add(Item("New value…", async () => await TagDialog.CreateValue(this, a.Id)));

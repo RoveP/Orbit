@@ -179,14 +179,17 @@ public partial class PaneView
         yield return new("Extract all", "ExtractIcon", () => ExtractHere(), ShiftCmd + "E", F, tab.IsArchive);
         yield return new("Calculate folder sizes", "SizeIcon", () => _ = tab.CalculateFolderSizes(), null, F, CanCalculateSizes);
 
-        if (!tab.IsStartPage)
+        if (!tab.IsPage)
         {
             yield return new("View: Details", "DetailsIcon", () => tab.SetIconSize(0), CmdLabel + "2", V);
-            foreach (var s in IconSizes) yield return new($"View: Icons, {s} px", "IconsIcon", () => tab.SetIconSize(s), s == App.Settings.LastIconSize ? CmdLabel + "1" : null, V);
+            foreach (var (size, name, icon) in Views.Skip(1)) yield return new("View: " + name, icon, () => tab.SetIconSize(size), size == App.Settings.LastIconSize ? CmdLabel + "1" : null, V);
             foreach (var g in Enum.GetValues<GroupBy>().Where(g => g != GroupBy.Attribute && (g != GroupBy.Location || tab.ShowLocation)))
                 yield return new("Group by: " + Grouping.Label(g), "GroupIcon", () => tab.SetGroupBy(g), null, V);
             foreach (var a in TagCatalog.Attributes)
                 yield return new("Group by: " + a.Name, "GroupIcon", () => tab.SetGroupBy(GroupBy.Attribute, a.Id), null, V);
+            if (tab.GroupBy == GroupBy.Attribute)
+                foreach (var a in TagCatalog.Attributes)
+                    yield return new((tab.GroupAttributes.Contains(a.Id) ? "Stop grouping by: " : "Also group by: ") + a.Name, "GroupIcon", () => tab.ToggleGroupLevel(a.Id), null, V);
             foreach (var c in Columns(tab)) yield return new("Sort by: " + Grouping.Label(c), "SortIcon", () => tab.SortBy(c), null, V);
             if (!App.Settings.TagsInOneColumn)
                 foreach (var a in TagCatalog.Attributes) yield return new("Sort by: " + a.Name, "SortIcon", () => tab.SortByAttribute(a.Id), null, V);

@@ -25,11 +25,15 @@
     <!-- Preview pane: the read-only code view and its coloring (VS Code's grammars). -->
     <PackageReference Include="Avalonia.AvaloniaEdit" Version="12.0.0" />
     <PackageReference Include="AvaloniaEdit.TextMate" Version="12.0.0" />
+    <!-- Formatted Markdown preview, as in the WPF app. -->
+    <PackageReference Include="Markdig" Version="1.8.0" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Orbit.Core\Orbit.Core.csproj" />
+    <!-- Not used in code: puts orbitx next to the app, where the Welcome page's setup prompt points AI assistants. -->
+    <ProjectReference Include="..\orbitx\orbitx.csproj" />
   </ItemGroup>
 
 </Project>

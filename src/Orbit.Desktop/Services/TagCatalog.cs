@@ -46,6 +46,8 @@ public static class TagCatalog
         _rank = Ordered.Select((t, i) => (t.Id, i)).ToDictionary(x => x.Id, x => x.i);
     }
 
+    /// <summary>A value's place in the sidebar order.</summary>
+    public static int RankOf(long id) => _rank.GetValueOrDefault(id, 1_000_000);
     public static bool Exists(long id) => _rank.ContainsKey(id);
     public static bool AttributeExists(long id) => Attributes.Any(a => a.Id == id);
 

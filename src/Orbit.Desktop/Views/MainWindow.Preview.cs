@@ -9,7 +9,7 @@ namespace Orbit.Desktop.Views;
 /// <summary>The preview pane at the window's right edge: showing, hiding, resizing, and following the active pane's selection.</summary>
 public partial class MainWindow
 {
-    private const double MinPreviewWidth = 220, MinListWidth = 260;
+    private const double MinPreviewWidth = 220, MinListWidth = 300;
     private PreviewPane? _preview; // made on first use
     private DispatcherTimer _previewDebounce = null!;
     private double _dragFrom;
@@ -54,8 +54,19 @@ public partial class MainWindow
         var changed = show != PreviewHost.IsVisible;
         PreviewHost.IsVisible = show;
         if (PanesHost.ColumnDefinitions.Count > 0) PanesHost.ColumnDefinitions[^1].Width = new GridLength(show ? width : 0);
+        if (PanesHost.ColumnDefinitions.Count > 0) PanesHost.ColumnDefinitions[0].Width = new GridLength(SidebarWidth);
         for (var i = 0; i < Vm.Panes.Count; i++)
-            _views.GetValueOrDefault(Vm.Panes[i])?.SetInset(i == 0 ? SidebarWidth : 0, show && i == Vm.Panes.Count - 1 ? width : 0);
+        {
+            if (_views.GetValueOrDefault(Vm.Panes[i]) is not { } view) continue;
+            view.SetInset(i == 0 ? SidebarWidth : 0, i < Vm.Panes.Count - 1 ? 0 : show ? width : 8);
+            view.ShowPreviewState(App.Settings.ShowPreview);
+        }
+        // The sidebar and the preview start below the panes' header.
+        var top = _views.GetValueOrDefault(Vm.Panes[0])?.HeaderHeight ?? 121;
+        Sidebar.Width = App.Settings.SidebarWidth;
+        Sidebar.Margin = new Thickness(0, top, 0, 0);
+        SidebarGrip.Margin = new Thickness(App.Settings.SidebarWidth, top, 0, 0);
+        PreviewHost.Margin = new Thickness(0, top, 0, 0);
         if (!changed) return;
         if (show) ShowPreviewNow();
         else _preview?.Clear();
@@ -80,7 +91,7 @@ public partial class MainWindow
 
     private void ShowPreviewNow()
     {
-        if (IsPreviewVisible && _preview is { } p) _ = p.Show(Vm.ActiveTab, ActivePaneView?.Tab?.IsStartPage == true ? [] : ActivePaneView?.SelectedItems() ?? []);
+        if (IsPreviewVisible && _preview is { } p) _ = p.Show(Vm.ActiveTab, ActivePaneView?.Tab?.IsPage == true ? [] : ActivePaneView?.SelectedItems() ?? []);
     }
 
     private void PreviewTagsChanged()

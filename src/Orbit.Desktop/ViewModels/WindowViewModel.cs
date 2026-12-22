@@ -15,8 +15,12 @@ public sealed partial class WindowViewModel : ObservableObject, IDisposable
     private readonly Stack<(Location Loc, int Pane)> _closed = new();
     private bool _syncingMatch;
 
+    /// <summary>The sidebar's Quick access: Home, the usual folders, the pinned ones and the Trash.</summary>
     public ObservableCollection<PlaceViewModel> Places { get; } = [];
+    public ObservableCollection<PlaceViewModel> CloudFolders { get; } = [];
+    [ObservableProperty] private bool _hasCloud;
     public ObservableCollection<PlaceViewModel> Volumes { get; } = [];
+    public ObservableCollection<OrbitViewModel> OrbitRows { get; } = [];
     /// <summary>The sidebar's attribute rows (<see cref="AttributeViewModel"/>), each followed by its values (<see cref="TagViewModel"/>) while open.</summary>
     public ObservableCollection<object> Tags { get; } = [];
     public IEnumerable<TagViewModel> TagRows => Tags.OfType<TagViewModel>();
@@ -31,9 +35,15 @@ public sealed partial class WindowViewModel : ObservableObject, IDisposable
     public ObservableCollection<PaneViewModel> Panes { get; } = [];
 
     [ObservableProperty] private PaneViewModel _activePane = null!;
-    [ObservableProperty] private bool _matchAll = true;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(MatchLabel))] private bool _matchAll = true;
+    public string MatchLabel => MatchAll ? "All" : "Any";
     [ObservableProperty] private bool _placesExpanded = App.Settings.PlacesExpanded;
     [ObservableProperty] private bool _tagsExpanded = App.Settings.TagsExpanded;
+    [ObservableProperty] private bool _quickAccessExpanded = App.Settings.QuickAccessExpanded;
+    [ObservableProperty] private bool _cloudExpanded = App.Settings.CloudExpanded;
+    [ObservableProperty] private bool _drivesExpanded = App.Settings.DrivesExpanded;
+    /// <summary>Some attribute shows its values (the button beside the heading then folds them all, else it opens them).</summary>
+    [ObservableProperty] private bool _anyExpanded;
     [ObservableProperty] private string _title = "Orbit";
 
     public TabViewModel? ActiveTab => ActivePane is { } p ? p.SelectedTab : null; // null only while the window is being built
@@ -45,18 +55,12 @@ public sealed partial class WindowViewModel : ObservableObject, IDisposable
     /// <summary>Open a new window holding this tab.</summary>
     public event Action<TabViewModel>? TearOffRequested;
 
-    /// <summary>A new window. With no session, one pane with one tab at <paramref name="start"/> (the Home page if null).</summary>
+    /// <summary>A new window. With no session, one pane with one tab at <paramref name="start"/> (the Welcome page if null).</summary>
     public WindowViewModel(WindowSession? session = null, Location? start = null, TabViewModel? tab = null)
     {
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        Places.Add(new PlaceViewModel("Home", "", "start"));
-        Places.Add(new PlaceViewModel(Path.GetFileName(home) is { Length: > 0 } user ? user : "User folder", home, "home"));
-        Places.Add(new PlaceViewModel("Desktop", Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "desktop"));
-        Places.Add(new PlaceViewModel("Documents", Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "documents"));
-        Places.Add(new PlaceViewModel("Downloads", Path.Combine(home, "Downloads"), "downloads"));
-        foreach (var c in Cloud.Folders()) Places.Add(new PlaceViewModel(c.Name, c.Path, c.Kind));
-        Places.Add(new PlaceViewModel(App.Shell.TrashName, "", "trash"));
+        LoadPlaces();
         LoadVolumes();
+        LoadOrbits();
         LoadTags();
 
         if (session != null)
@@ -72,12 +76,14 @@ public sealed partial class WindowViewModel : ObservableObject, IDisposable
         {
             var pane = NewPane();
             if (tab != null) pane.Insert(tab);
-            else pane.AddTab(start ?? Location.Start);
+            else pane.AddTab(start ?? Location.Welcome);
         }
         _activePane = Panes[Math.Clamp(session?.ActivePane ?? 0, 0, Panes.Count - 1)];
         _activePane.IsActive = true;
         Watch(_activePane);
         TagCatalog.Changed += OnTagsChanged;
+        Orbits.Changed += LoadOrbits;
+        QuickAccess.Changed += LoadPlaces;
         SyncFromActiveTab();
     }
 
@@ -97,10 +103,52 @@ public sealed partial class WindowViewModel : ObservableObject, IDisposable
 
     // ---------- sidebar ----------
 
+    private void LoadPlaces()
+    {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var places = new List<PlaceViewModel>
+        {
+            new("Home", "", "start"),
+            new(Path.GetFileName(home) is { Length: > 0 } user ? user : "User folder", home, "home"),
+            new("Desktop", Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "desktop"),
+            new("Documents", Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "documents"),
+            new("Downloads", Path.Combine(home, "Downloads"), "downloads"),
+        };
+        places.AddRange(QuickAccess.Pinned());
+        places.Add(new(App.Shell.TrashName, "", "trash"));
+        Places.Clear();
+        foreach (var p in places) { Places.Add(p); p.LoadIcon(); }
+        CloudFolders.Clear();
+        foreach (var c in Cloud.Folders()) { var p = new PlaceViewModel(c.Name, c.Path, c.Kind); CloudFolders.Add(p); p.LoadIcon(); }
+        HasCloud = CloudFolders.Count > 0;
+    }
+
+    /// <summary>The Orbits section, updated in place so rows keep their selection.</summary>
+    public void LoadOrbits()
+    {
+        var all = Orbits.All;
+        for (var i = OrbitRows.Count - 1; i >= 0; i--)
+            if (!all.Any(o => o.Id == OrbitRows[i].Id)) OrbitRows.RemoveAt(i);
+        for (var i = 0; i < all.Count; i++)
+        {
+            var cur = OrbitRows.ToList().FindIndex(r => r.Id == all[i].Id);
+            if (cur < 0) OrbitRows.Insert(i, new OrbitViewModel(all[i]));
+            else
+            {
+                if (cur != i) OrbitRows.Move(cur, i);
+                OrbitRows[i].Update(all[i]);
+            }
+        }
+        SyncTagSelection();
+    }
+
+    /// <summary>A view made from what is selected under Attributes: the attribute view in the active tab, or null.</summary>
+    public Location? SelectedView => ActiveTab?.Current is { IsTagView: true, IsEmptyTagView: false } t ? t.AsOrbit(null) : null;
+
     public void LoadVolumes()
     {
         Volumes.Clear();
-        foreach (var v in App.Shell.GetVolumes()) Volumes.Add(new PlaceViewModel(v.Name, v.Path, v.Kind));
+        foreach (var v in App.Shell.GetVolumes()) { var p = new PlaceViewModel(v.Name, v.Path, v.Kind); Volumes.Add(p); p.LoadIcon(); }
     }
 
     private readonly Dictionary<long, TagViewModel> _tagRows = new();
@@ -131,7 +179,7 @@ public sealed partial class WindowViewModel : ObservableObject, IDisposable
                 if (!_tagRows.TryGetValue(v.Id, out var tvm)) _tagRows[v.Id] = tvm = new TagViewModel(v);
                 tvm.Update(v);
                 liveTags.Add(v.Id);
-                if (avm.IsExpanded && Has(v.FullName)) rows.Add(tvm);
+                if ((avm.IsExpanded || filter.Length > 0) && Has(v.FullName)) rows.Add(tvm); // a filter looks inside folded attributes too
             }
         }
         foreach (var id in _tagRows.Keys.Where(k => !liveTags.Contains(k)).ToList()) _tagRows.Remove(id);
@@ -145,6 +193,7 @@ public sealed partial class WindowViewModel : ObservableObject, IDisposable
             if (cur < 0) Tags.Insert(i, rows[i]);
             else if (cur != i) Tags.Move(cur, i);
         }
+        AnyExpanded = AttributeRows.Any(a => a.IsExpanded);
         NoAttributes = TagCatalog.Attributes.Count == 0;
         ShowTagHint = TagCatalog.Ordered.Count is > 0 and < 4;
         SyncTagSelection();
@@ -166,7 +215,8 @@ public sealed partial class WindowViewModel : ObservableObject, IDisposable
     {
         if (ActiveTab is not { } tab) return;
         var cur = tab.Current;
-        if (!combine || !cur.IsTagView) { tab.Navigate(LocationOf(row)); return; }
+        // An Orbit shows none of the rows here as selected, so there is nothing to combine with.
+        if (!combine || !cur.IsTagView || cur.OrbitId != null) { tab.Navigate(LocationOf(row)); return; }
         var tags = cur.TagIds;
         var attrs = cur.AttributeIds;
         var exclude = cur.Exclude;
@@ -204,6 +254,14 @@ public sealed partial class WindowViewModel : ObservableObject, IDisposable
         TagCatalog.RaiseChanged();
     }
 
+    /// <summary>Folds every attribute open or shut.</summary>
+    public static void SetAllAttributesExpanded(bool expanded)
+    {
+        App.Settings.CollapsedAttributes = expanded ? [] : TagCatalog.Attributes.Select(a => a.Id).ToList();
+        App.Settings.Save();
+        TagCatalog.RaiseChanged();
+    }
+
     public void NavigateActive(string folder) => ActiveTab?.NavigateFolder(folder);
 
     public void NavigatePlace(PlaceViewModel p)
@@ -228,11 +286,16 @@ public sealed partial class WindowViewModel : ObservableObject, IDisposable
     private void SyncTagSelection()
     {
         var loc = ActiveTab?.Current;
-        foreach (var t in TagRows) t.IsSelected = loc is { IsTagView: true } && loc.TagIds.Contains(t.Id);
-        foreach (var a in AttributeRows) a.IsSelected = loc is { IsTagView: true } && loc.AttributeIds.Contains(a.Id);
+        // An Orbit is selected as itself, not as the values it's made of.
+        foreach (var o in OrbitRows) o.IsSelected = loc?.OrbitId == o.Id;
+        foreach (var t in TagRows) t.IsSelected = loc is { IsTagView: true, OrbitId: null } && loc.TagIds.Contains(t.Id);
+        foreach (var a in AttributeRows) a.IsSelected = loc is { IsTagView: true, OrbitId: null } && loc.AttributeIds.Contains(a.Id);
     }
 
     partial void OnPlacesExpandedChanged(bool value) => App.Settings.PlacesExpanded = value;
+    partial void OnQuickAccessExpandedChanged(bool value) => App.Settings.QuickAccessExpanded = value;
+    partial void OnCloudExpandedChanged(bool value) => App.Settings.CloudExpanded = value;
+    partial void OnDrivesExpandedChanged(bool value) => App.Settings.DrivesExpanded = value;
     partial void OnTagsExpandedChanged(bool value) => App.Settings.TagsExpanded = value;
 
     // ---------- active pane and tab ----------
@@ -296,26 +359,26 @@ public sealed partial class WindowViewModel : ObservableObject, IDisposable
 
     // ---------- tabs ----------
 
-    /// <summary>Cmd+T: a new tab after the current one, at the Home page.</summary>
-    public TabViewModel NewTab(Location? loc = null, PaneViewModel? pane = null) => (pane ?? ActivePane).AddTab(loc ?? Location.Start);
+    /// <summary>Cmd+T: a new tab after the current one, at the Welcome page.</summary>
+    public TabViewModel NewTab(Location? loc = null, PaneViewModel? pane = null) => (pane ?? ActivePane).AddTab(loc ?? Location.Welcome);
 
     public void CloseTab(TabViewModel tab)
     {
         var pane = PaneOf(tab);
         if (pane == null) return;
         Remember(tab, pane);
-        if (pane.Tabs.Count == 1 && !IsSplit) pane.AddTab(Location.Start); // never close the window: its last tab becomes a fresh Home tab
+        if (pane.Tabs.Count == 1 && !IsSplit) pane.AddTab(Location.Welcome); // never close the window: its last tab becomes a fresh Welcome tab
         pane.Detach(tab);
         tab.Dispose();
         AfterTabLeft(pane);
     }
 
-    /// <summary>Right-click → Close all tabs. Two panes: closes this pane. One pane: leaves a single Home tab.</summary>
+    /// <summary>Right-click → Close all tabs. Two panes: closes this pane. One pane: leaves a single Welcome tab.</summary>
     public void CloseAllTabs(PaneViewModel pane)
     {
         if (!Panes.Contains(pane)) return;
         if (IsSplit) { RemovePane(pane); return; }
-        var fresh = pane.AddTab(Location.Start);
+        var fresh = pane.AddTab(Location.Welcome);
         CloseOtherTabs(fresh);
     }
 
@@ -409,14 +472,14 @@ public sealed partial class WindowViewModel : ObservableObject, IDisposable
 
     // ---------- panes ----------
 
-    /// <summary>Cmd+\: two panes or one. The second pane opens where the active tab is; closing it closes its tabs.</summary>
-    public void ToggleSplit()
+    /// <summary>Cmd+\: two panes or one. The second pane opens at the Welcome page (or <paramref name="open"/>); closing it closes its tabs.</summary>
+    public void ToggleSplit(Location? open = null)
     {
         if (IsSplit) RemovePane(Panes[1]);
         else
         {
             var pane = NewPane();
-            pane.AddTab(ActiveTab?.Current ?? Location.Start);
+            pane.AddTab(open ?? Location.Welcome);
             ActivePane = pane;
         }
     }
@@ -447,6 +510,8 @@ public sealed partial class WindowViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         TagCatalog.Changed -= OnTagsChanged;
+        Orbits.Changed -= LoadOrbits;
+        QuickAccess.Changed -= LoadPlaces;
         if (_watchedTab != null) _watchedTab.PropertyChanged -= OnTabChanged;
         if (_watchedPane != null) _watchedPane.PropertyChanged -= OnPaneChanged;
         foreach (var p in Panes) p.Dispose();

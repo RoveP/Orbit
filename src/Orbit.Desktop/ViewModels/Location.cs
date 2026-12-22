@@ -3,12 +3,13 @@ using Orbit.Desktop.Services;
 
 namespace Orbit.Desktop.ViewModels;
 
-public enum LocationKind { Folder, Tags, Trash, Start, Search, Archive }
+public enum LocationKind { Folder, Tags, Trash, Start, Search, Archive, Welcome }
 
 /// <summary>
 /// What a tab shows: a folder, items by value, the Trash, the Home page (<see cref="Start"/>), a whole-computer search, or a folder
 /// inside an archive. A value view has values (<see cref="TagIds"/>) and attributes (<see cref="AttributeIds"/>, any of their
 /// values): Match All needs every one of them, Any at least one, as in the WPF app. <see cref="Exclude"/> hides items with those values.
+/// With <see cref="OrbitId"/> it is that saved Orbit: the tab shows its name, and follows it when it is edited.
 /// </summary>
 public sealed class Location : IEquatable<Location>
 {
@@ -18,6 +19,8 @@ public sealed class Location : IEquatable<Location>
     public TagMatch Match { get; }
     public long[] Exclude { get; }
     public long[] AttributeIds { get; }
+    /// <summary>The Orbit this view is, or null. Changing the view (<see cref="WithFilter"/>, <see cref="WithMatch"/>) makes it an unsaved one.</summary>
+    public string? OrbitId { get; private init; }
     /// <summary>The words of a whole-computer search.</summary>
     public string Query { get; private init; } = "";
     /// <summary>The archive file, and the folder inside it ("" for its root).</summary>
@@ -48,14 +51,18 @@ public sealed class Location : IEquatable<Location>
     /// <summary>The Home page: quick access, values, recent files, drives.</summary>
     public static Location Start { get; } = Of(LocationKind.Start);
     public static Location Trash { get; } = Of(LocationKind.Trash);
+    /// <summary>The Welcome page, where new tabs open: what Orbit is about and how to start.</summary>
+    public static Location Welcome { get; } = Of(LocationKind.Welcome);
 
     public bool IsTrash => Kind == LocationKind.Trash;
     public bool IsStart => Kind == LocationKind.Start;
+    public bool IsWelcome => Kind == LocationKind.Welcome;
     public bool IsSearch => Kind == LocationKind.Search;
     public bool IsArchive => Kind == LocationKind.Archive;
     public bool IsTagView => Kind == LocationKind.Tags;
     public bool IsEmptyTagView => IsTagView && TagIds.Length == 0 && AttributeIds.Length == 0 && Exclude.Length == 0;
 
+    public Location AsOrbit(string? id) => new(TagIds, Match, Exclude, AttributeIds) { OrbitId = id };
     public Location WithMatch(TagMatch m) => new(TagIds, m, Exclude, AttributeIds);
     public Location WithFilter(long[] tagIds, long[] attributeIds, long[] exclude) => new(tagIds, Match, exclude, attributeIds);
 
@@ -74,12 +81,13 @@ public sealed class Location : IEquatable<Location>
         LocationKind.Folder => "f:" + Trim(Folder!).ToLowerInvariant(),
         LocationKind.Search => "search",
         LocationKind.Archive => "a:" + Archive.ToLowerInvariant(),
+        LocationKind.Tags when OrbitId != null => "o:" + OrbitId,
         _ => $"t:{Serialize()}",
     };
 
     /// <summary>
     /// For the session file, in the WPF app's forms: a folder path, "start:", "trash:", "search:&lt;query&gt;",
-    /// "archive:&lt;path&gt;|&lt;inner&gt;" or "tags:&lt;all|any&gt;:&lt;values&gt;:&lt;excluded&gt;[:&lt;attributes&gt;]".
+    /// "welcome:", "orbit:&lt;id&gt;", "archive:&lt;path&gt;|&lt;inner&gt;" or "tags:&lt;all|any&gt;:&lt;values&gt;:&lt;excluded&gt;[:&lt;attributes&gt;]".
     /// </summary>
     public string Serialize()
     {
@@ -88,6 +96,8 @@ public sealed class Location : IEquatable<Location>
             case LocationKind.Folder: return Folder!;
             case LocationKind.Trash: return "trash:";
             case LocationKind.Start: return "start:";
+            case LocationKind.Welcome: return "welcome:";
+            case LocationKind.Tags when OrbitId != null: return "orbit:" + OrbitId;
             case LocationKind.Search: return "search:" + Query;
             case LocationKind.Archive: return $"archive:{Archive}|{Inner}";
         }
@@ -100,6 +110,8 @@ public sealed class Location : IEquatable<Location>
         if (string.IsNullOrWhiteSpace(s)) return null;
         if (s is "trash:" or "recyclebin:") return Trash;
         if (s is "start:" or "home:") return Start;
+        if (s is "welcome:") return Welcome;
+        if (s.StartsWith("orbit:")) return Orbits.Resolve(s[6..]);
         if (s.StartsWith("search:")) return s.Length > 7 ? ForSearch(s[7..]) : null;
         if (s.StartsWith("archive:"))
         {
@@ -123,6 +135,7 @@ public sealed class Location : IEquatable<Location>
     {
         LocationKind.Folder => Directory.Exists(Folder),
         LocationKind.Archive => File.Exists(Archive),
+        LocationKind.Tags when OrbitId != null => Orbits.Get(OrbitId) != null,
         LocationKind.Tags => TagIds.Concat(Exclude).All(TagCatalog.Exists) && AttributeIds.All(TagCatalog.AttributeExists),
         _ => true,
     };
@@ -131,7 +144,7 @@ public sealed class Location : IEquatable<Location>
 
     public bool Equals(Location? o) =>
         o != null && Kind == o.Kind && Match == o.Match && TagIds.SequenceEqual(o.TagIds) && Exclude.SequenceEqual(o.Exclude)
-        && AttributeIds.SequenceEqual(o.AttributeIds) && Query == o.Query && Inner == o.Inner
+        && AttributeIds.SequenceEqual(o.AttributeIds) && OrbitId == o.OrbitId && Query == o.Query && Inner == o.Inner
         && string.Equals(Archive, o.Archive, FileIdentity.PathComparison)
         && string.Equals(Trim(Folder ?? ""), Trim(o.Folder ?? ""), FileIdentity.PathComparison);
 

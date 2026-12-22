@@ -1,23 +1,272 @@
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:Orbit.Desktop.ViewModels"
-        xmlns:v="using:Orbit.Desktop.Views">
+        xmlns:v="using:Orbit.Desktop.Views"
+        xmlns:coll="using:Avalonia.Collections">
+  <!--
+    The WPF app's look, value for value: its Themes/Styles.xaml, on the colors of WPF's Fluent theme (same names as there).
+    The accent is the one of the machine the WPF app was matched on, not the OS accent, so both look the same.
+  -->
   <Styles.Resources>
     <ResourceDictionary>
     <ResourceDictionary.ThemeDictionaries>
       <ResourceDictionary x:Key="Light">
-        <SolidColorBrush x:Key="OrbitChromeBrush" Color="#F4F4F6" />
-        <SolidColorBrush x:Key="OrbitContentBrush" Color="#FFFFFF" />
-        <SolidColorBrush x:Key="OrbitDividerBrush" Color="#E2E2E6" />
-        <SolidColorBrush x:Key="OrbitHoverBrush" Color="#14000000" />
+        <SolidColorBrush x:Key="TextFillColorPrimaryBrush" Color="#E4000000" />
+        <SolidColorBrush x:Key="TextFillColorSecondaryBrush" Color="#9E000000" />
+        <SolidColorBrush x:Key="TextFillColorTertiaryBrush" Color="#72000000" />
+        <SolidColorBrush x:Key="TextFillColorDisabledBrush" Color="#5C000000" />
+        <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="ControlFillColorDefaultBrush" Color="#B3FFFFFF" />
+        <SolidColorBrush x:Key="ControlFillColorSecondaryBrush" Color="#80F9F9F9" />
+        <SolidColorBrush x:Key="ControlFillColorTertiaryBrush" Color="#4DF9F9F9" />
+        <SolidColorBrush x:Key="ControlFillColorDisabledBrush" Color="#4DF9F9F9" />
+        <SolidColorBrush x:Key="ControlFillColorInputActiveBrush" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="SubtleFillColorSecondaryBrush" Color="#09000000" />
+        <SolidColorBrush x:Key="SubtleFillColorTertiaryBrush" Color="#06000000" />
+        <SolidColorBrush x:Key="ControlAltFillColorTertiaryBrush" Color="#0F000000" />
+        <SolidColorBrush x:Key="ControlStrokeColorDefaultBrush" Color="#0F000000" />
+        <SolidColorBrush x:Key="ControlStrokeColorSecondaryBrush" Color="#29000000" />
+        <SolidColorBrush x:Key="ControlStrongStrokeColorDefaultBrush" Color="#72000000" />
+        <SolidColorBrush x:Key="CardStrokeColorDefaultBrush" Color="#0F000000" />
+        <SolidColorBrush x:Key="CardBackgroundFillColorDefaultBrush" Color="#B3FFFFFF" />
+        <SolidColorBrush x:Key="CardBackgroundFillColorSecondaryBrush" Color="#80F6F6F6" />
+        <SolidColorBrush x:Key="DividerStrokeColorDefaultBrush" Color="#0F000000" />
+        <SolidColorBrush x:Key="LayerFillColorDefaultBrush" Color="#80FFFFFF" />
+        <SolidColorBrush x:Key="SolidBackgroundFillColorBaseBrush" Color="#F3F3F3" />
+        <SolidColorBrush x:Key="SolidBackgroundFillColorSecondaryBrush" Color="#EEEEEE" />
+        <SolidColorBrush x:Key="SolidBackgroundFillColorTertiaryBrush" Color="#F9F9F9" />
+        <SolidColorBrush x:Key="SurfaceStrokeColorFlyoutBrush" Color="#0F000000" />
+        <SolidColorBrush x:Key="FlyoutBackgroundBrush" Color="#F9F9F9" />
+        <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#FAFAFA" />
+        <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#9A3AAA" />
+        <SolidColorBrush x:Key="AccentTextFillColorPrimaryBrush" Color="#7E2D8C" />
+        <SolidColorBrush x:Key="AccentSelectionBrush" Color="#40B146C2" />
+        <SolidColorBrush x:Key="OrbitChromeBrush" Color="#FAFAFA" />
+        <SolidColorBrush x:Key="OrbitContentBrush" Color="#F3F3F3" />
+        <SolidColorBrush x:Key="OrbitDividerBrush" Color="#0F000000" />
+        <SolidColorBrush x:Key="OrbitHoverBrush" Color="#09000000" />
+        <SolidColorBrush x:Key="OrbitAccentBrush" Color="#7E2D8C" />
+        <SolidColorBrush x:Key="OrbitAccentSoftBrush" Color="#40B146C2" />
+        <!-- The theme's own controls, in the same colors -->
+        <SolidColorBrush x:Key="ButtonBackground" Color="#B3FFFFFF" />
+        <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#80F9F9F9" />
+        <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#4DF9F9F9" />
+        <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="#4DF9F9F9" />
+        <SolidColorBrush x:Key="ButtonForeground" Color="#E4000000" />
+        <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#E4000000" />
+        <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#9E000000" />
+        <SolidColorBrush x:Key="ButtonForegroundDisabled" Color="#5C000000" />
+        <SolidColorBrush x:Key="ButtonBorderBrush" Color="#29000000" />
+        <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#29000000" />
+        <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#0F000000" />
+        <SolidColorBrush x:Key="ButtonBorderBrushDisabled" Color="#0F000000" />
+        <SolidColorBrush x:Key="ToggleButtonBackground" Color="#B3FFFFFF" />
+        <SolidColorBrush x:Key="ToggleButtonBackgroundPointerOver" Color="#80F9F9F9" />
+        <SolidColorBrush x:Key="ToggleButtonBackgroundPressed" Color="#4DF9F9F9" />
+        <SolidColorBrush x:Key="ToggleButtonBackgroundDisabled" Color="#4DF9F9F9" />
+        <SolidColorBrush x:Key="ToggleButtonForeground" Color="#E4000000" />
+        <SolidColorBrush x:Key="ToggleButtonForegroundPointerOver" Color="#E4000000" />
+        <SolidColorBrush x:Key="ToggleButtonForegroundPressed" Color="#9E000000" />
+        <SolidColorBrush x:Key="ToggleButtonForegroundDisabled" Color="#5C000000" />
+        <SolidColorBrush x:Key="ToggleButtonBorderBrush" Color="#29000000" />
+        <SolidColorBrush x:Key="ToggleButtonBorderBrushPointerOver" Color="#29000000" />
+        <SolidColorBrush x:Key="ToggleButtonBorderBrushPressed" Color="#0F000000" />
+        <SolidColorBrush x:Key="ToggleButtonBorderBrushDisabled" Color="#0F000000" />
+        <SolidColorBrush x:Key="ComboBoxBackground" Color="#B3FFFFFF" />
+        <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="#80F9F9F9" />
+        <SolidColorBrush x:Key="ComboBoxBackgroundPressed" Color="#4DF9F9F9" />
+        <SolidColorBrush x:Key="ComboBoxBackgroundDisabled" Color="#4DF9F9F9" />
+        <SolidColorBrush x:Key="ComboBoxForeground" Color="#E4000000" />
+        <SolidColorBrush x:Key="ComboBoxForegroundPointerOver" Color="#E4000000" />
+        <SolidColorBrush x:Key="ComboBoxForegroundPressed" Color="#9E000000" />
+        <SolidColorBrush x:Key="ComboBoxForegroundDisabled" Color="#5C000000" />
+        <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="#29000000" />
+        <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver" Color="#29000000" />
+        <SolidColorBrush x:Key="ComboBoxBorderBrushPressed" Color="#0F000000" />
+        <SolidColorBrush x:Key="ComboBoxBorderBrushDisabled" Color="#0F000000" />
+        <SolidColorBrush x:Key="ToggleButtonBackgroundChecked" Color="#9A3AAA" />
+        <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPointerOver" Color="#9A3AAA" />
+        <SolidColorBrush x:Key="ToggleButtonForegroundChecked" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPointerOver" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="#F9F9F9" />
+        <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush" Color="#0F000000" />
+        <SolidColorBrush x:Key="AccentButtonBackground" Color="#9A3AAA" />
+        <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver" Color="#9A3AAA" />
+        <SolidColorBrush x:Key="AccentButtonBackgroundPressed" Color="#9A3AAA" />
+        <SolidColorBrush x:Key="AccentButtonBackgroundDisabled" Color="#4DF9F9F9" />
+        <SolidColorBrush x:Key="AccentButtonForeground" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="AccentButtonForegroundPointerOver" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="AccentButtonForegroundPressed" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="AccentButtonForegroundDisabled" Color="#5C000000" />
+        <SolidColorBrush x:Key="TextControlBackground" Color="#B3FFFFFF" />
+        <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#80F9F9F9" />
+        <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="TextControlBackgroundDisabled" Color="#4DF9F9F9" />
+        <SolidColorBrush x:Key="TextControlForeground" Color="#E4000000" />
+        <SolidColorBrush x:Key="TextControlForegroundPointerOver" Color="#E4000000" />
+        <SolidColorBrush x:Key="TextControlForegroundFocused" Color="#E4000000" />
+        <SolidColorBrush x:Key="TextControlForegroundDisabled" Color="#5C000000" />
+        <SolidColorBrush x:Key="TextControlBorderBrush" Color="#0F000000" />
+        <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#0F000000" />
+        <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#9A3AAA" />
+        <SolidColorBrush x:Key="TextControlBorderBrushDisabled" Color="#0F000000" />
+        <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#72000000" />
+        <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver" Color="#72000000" />
+        <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused" Color="#72000000" />
+        <SolidColorBrush x:Key="TextControlPlaceholderForegroundDisabled" Color="#5C000000" />
+        <SolidColorBrush x:Key="TextControlSelectionHighlightColor" Color="#9A3AAA" />
+        <SolidColorBrush x:Key="ToolTipBackground" Color="#F9F9F9" />
+        <SolidColorBrush x:Key="ToolTipForeground" Color="#E4000000" />
+        <SolidColorBrush x:Key="ToolTipBorderBrush" Color="#0F000000" />
+        <SolidColorBrush x:Key="MenuFlyoutPresenterBackground" Color="#F9F9F9" />
+        <SolidColorBrush x:Key="MenuFlyoutPresenterBorderBrush" Color="#0F000000" />
+        <SolidColorBrush x:Key="FlyoutPresenterBackground" Color="#F9F9F9" />
+        <SolidColorBrush x:Key="FlyoutBorderThemeBrush" Color="#0F000000" />
+        <SolidColorBrush x:Key="RadioButtonForeground" Color="#E4000000" />
+        <SolidColorBrush x:Key="RadioButtonForegroundPointerOver" Color="#E4000000" />
+        <SolidColorBrush x:Key="RadioButtonForegroundPressed" Color="#E4000000" />
+        <SolidColorBrush x:Key="RadioButtonForegroundDisabled" Color="#5C000000" />
+        <SolidColorBrush x:Key="CheckBoxForegroundUnchecked" Color="#E4000000" />
+        <SolidColorBrush x:Key="CheckBoxForegroundUncheckedPointerOver" Color="#E4000000" />
+        <SolidColorBrush x:Key="CheckBoxForegroundUncheckedPressed" Color="#E4000000" />
+        <SolidColorBrush x:Key="CheckBoxForegroundUncheckedDisabled" Color="#5C000000" />
+        <SolidColorBrush x:Key="CheckBoxForegroundChecked" Color="#E4000000" />
+        <SolidColorBrush x:Key="CheckBoxForegroundCheckedPointerOver" Color="#E4000000" />
+        <SolidColorBrush x:Key="CheckBoxForegroundCheckedPressed" Color="#E4000000" />
+        <SolidColorBrush x:Key="CheckBoxForegroundCheckedDisabled" Color="#5C000000" />
+        <Color x:Key="TagGlyphNeutral">#9E000000</Color>
       </ResourceDictionary>
       <ResourceDictionary x:Key="Dark">
-        <SolidColorBrush x:Key="OrbitChromeBrush" Color="#2A2A2E" />
-        <SolidColorBrush x:Key="OrbitContentBrush" Color="#1E1E21" />
-        <SolidColorBrush x:Key="OrbitDividerBrush" Color="#3A3A40" />
-        <SolidColorBrush x:Key="OrbitHoverBrush" Color="#1AFFFFFF" />
+        <SolidColorBrush x:Key="TextFillColorPrimaryBrush" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="TextFillColorSecondaryBrush" Color="#C5FFFFFF" />
+        <SolidColorBrush x:Key="TextFillColorTertiaryBrush" Color="#87FFFFFF" />
+        <SolidColorBrush x:Key="TextFillColorDisabledBrush" Color="#5DFFFFFF" />
+        <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="#000000" />
+        <SolidColorBrush x:Key="ControlFillColorDefaultBrush" Color="#0FFFFFFF" />
+        <SolidColorBrush x:Key="ControlFillColorSecondaryBrush" Color="#15FFFFFF" />
+        <SolidColorBrush x:Key="ControlFillColorTertiaryBrush" Color="#08FFFFFF" />
+        <SolidColorBrush x:Key="ControlFillColorDisabledBrush" Color="#0BFFFFFF" />
+        <SolidColorBrush x:Key="ControlFillColorInputActiveBrush" Color="#B31E1E1E" />
+        <SolidColorBrush x:Key="SubtleFillColorSecondaryBrush" Color="#0FFFFFFF" />
+        <SolidColorBrush x:Key="SubtleFillColorTertiaryBrush" Color="#0AFFFFFF" />
+        <SolidColorBrush x:Key="ControlAltFillColorTertiaryBrush" Color="#0BFFFFFF" />
+        <SolidColorBrush x:Key="ControlStrokeColorDefaultBrush" Color="#12FFFFFF" />
+        <SolidColorBrush x:Key="ControlStrokeColorSecondaryBrush" Color="#18FFFFFF" />
+        <SolidColorBrush x:Key="ControlStrongStrokeColorDefaultBrush" Color="#8BFFFFFF" />
+        <SolidColorBrush x:Key="CardStrokeColorDefaultBrush" Color="#19000000" />
+        <SolidColorBrush x:Key="CardBackgroundFillColorDefaultBrush" Color="#0DFFFFFF" />
+        <SolidColorBrush x:Key="CardBackgroundFillColorSecondaryBrush" Color="#08FFFFFF" />
+        <SolidColorBrush x:Key="DividerStrokeColorDefaultBrush" Color="#15FFFFFF" />
+        <SolidColorBrush x:Key="LayerFillColorDefaultBrush" Color="#4C3A3A3A" />
+        <SolidColorBrush x:Key="SolidBackgroundFillColorBaseBrush" Color="#202020" />
+        <SolidColorBrush x:Key="SolidBackgroundFillColorSecondaryBrush" Color="#1C1C1C" />
+        <SolidColorBrush x:Key="SolidBackgroundFillColorTertiaryBrush" Color="#282828" />
+        <SolidColorBrush x:Key="SurfaceStrokeColorFlyoutBrush" Color="#33000000" />
+        <SolidColorBrush x:Key="FlyoutBackgroundBrush" Color="#2C2C2C" />
+        <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#202020" />
+        <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#DB9FE5" />
+        <SolidColorBrush x:Key="AccentTextFillColorPrimaryBrush" Color="#F0C1F4" />
+        <SolidColorBrush x:Key="AccentSelectionBrush" Color="#60B146C2" />
+        <SolidColorBrush x:Key="OrbitChromeBrush" Color="#202020" />
+        <SolidColorBrush x:Key="OrbitContentBrush" Color="#202020" />
+        <SolidColorBrush x:Key="OrbitDividerBrush" Color="#15FFFFFF" />
+        <SolidColorBrush x:Key="OrbitHoverBrush" Color="#0FFFFFFF" />
+        <SolidColorBrush x:Key="OrbitAccentBrush" Color="#F0C1F4" />
+        <SolidColorBrush x:Key="OrbitAccentSoftBrush" Color="#60B146C2" />
+        <!-- The theme's own controls, in the same colors -->
+        <SolidColorBrush x:Key="ButtonBackground" Color="#0FFFFFFF" />
+        <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#15FFFFFF" />
+        <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#08FFFFFF" />
+        <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="#0BFFFFFF" />
+        <SolidColorBrush x:Key="ButtonForeground" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#C5FFFFFF" />
+        <SolidColorBrush x:Key="ButtonForegroundDisabled" Color="#5DFFFFFF" />
+        <SolidColorBrush x:Key="ButtonBorderBrush" Color="#18FFFFFF" />
+        <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#18FFFFFF" />
+        <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#12FFFFFF" />
+        <SolidColorBrush x:Key="ButtonBorderBrushDisabled" Color="#12FFFFFF" />
+        <SolidColorBrush x:Key="ToggleButtonBackground" Color="#0FFFFFFF" />
+        <SolidColorBrush x:Key="ToggleButtonBackgroundPointerOver" Color="#15FFFFFF" />
+        <SolidColorBrush x:Key="ToggleButtonBackgroundPressed" Color="#08FFFFFF" />
+        <SolidColorBrush x:Key="ToggleButtonBackgroundDisabled" Color="#0BFFFFFF" />
+        <SolidColorBrush x:Key="ToggleButtonForeground" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="ToggleButtonForegroundPointerOver" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="ToggleButtonForegroundPressed" Color="#C5FFFFFF" />
+        <SolidColorBrush x:Key="ToggleButtonForegroundDisabled" Color="#5DFFFFFF" />
+        <SolidColorBrush x:Key="ToggleButtonBorderBrush" Color="#18FFFFFF" />
+        <SolidColorBrush x:Key="ToggleButtonBorderBrushPointerOver" Color="#18FFFFFF" />
+        <SolidColorBrush x:Key="ToggleButtonBorderBrushPressed" Color="#12FFFFFF" />
+        <SolidColorBrush x:Key="ToggleButtonBorderBrushDisabled" Color="#12FFFFFF" />
+        <SolidColorBrush x:Key="ComboBoxBackground" Color="#0FFFFFFF" />
+        <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="#15FFFFFF" />
+        <SolidColorBrush x:Key="ComboBoxBackgroundPressed" Color="#08FFFFFF" />
+        <SolidColorBrush x:Key="ComboBoxBackgroundDisabled" Color="#0BFFFFFF" />
+        <SolidColorBrush x:Key="ComboBoxForeground" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="ComboBoxForegroundPointerOver" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="ComboBoxForegroundPressed" Color="#C5FFFFFF" />
+        <SolidColorBrush x:Key="ComboBoxForegroundDisabled" Color="#5DFFFFFF" />
+        <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="#18FFFFFF" />
+        <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver" Color="#18FFFFFF" />
+        <SolidColorBrush x:Key="ComboBoxBorderBrushPressed" Color="#12FFFFFF" />
+        <SolidColorBrush x:Key="ComboBoxBorderBrushDisabled" Color="#12FFFFFF" />
+        <SolidColorBrush x:Key="ToggleButtonBackgroundChecked" Color="#DB9FE5" />
+        <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPointerOver" Color="#DB9FE5" />
+        <SolidColorBrush x:Key="ToggleButtonForegroundChecked" Color="#000000" />
+        <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPointerOver" Color="#000000" />
+        <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="#2C2C2C" />
+        <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush" Color="#33000000" />
+        <SolidColorBrush x:Key="AccentButtonBackground" Color="#DB9FE5" />
+        <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver" Color="#DB9FE5" />
+        <SolidColorBrush x:Key="AccentButtonBackgroundPressed" Color="#DB9FE5" />
+        <SolidColorBrush x:Key="AccentButtonBackgroundDisabled" Color="#0BFFFFFF" />
+        <SolidColorBrush x:Key="AccentButtonForeground" Color="#000000" />
+        <SolidColorBrush x:Key="AccentButtonForegroundPointerOver" Color="#000000" />
+        <SolidColorBrush x:Key="AccentButtonForegroundPressed" Color="#000000" />
+        <SolidColorBrush x:Key="AccentButtonForegroundDisabled" Color="#5DFFFFFF" />
+        <SolidColorBrush x:Key="TextControlBackground" Color="#0FFFFFFF" />
+        <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#15FFFFFF" />
+        <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#B31E1E1E" />
+        <SolidColorBrush x:Key="TextControlBackgroundDisabled" Color="#0BFFFFFF" />
+        <SolidColorBrush x:Key="TextControlForeground" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="TextControlForegroundPointerOver" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="TextControlForegroundFocused" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="TextControlForegroundDisabled" Color="#5DFFFFFF" />
+        <SolidColorBrush x:Key="TextControlBorderBrush" Color="#12FFFFFF" />
+        <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#12FFFFFF" />
+        <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#DB9FE5" />
+        <SolidColorBrush x:Key="TextControlBorderBrushDisabled" Color="#12FFFFFF" />
+        <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#87FFFFFF" />
+        <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver" Color="#87FFFFFF" />
+        <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused" Color="#87FFFFFF" />
+        <SolidColorBrush x:Key="TextControlPlaceholderForegroundDisabled" Color="#5DFFFFFF" />
+        <SolidColorBrush x:Key="TextControlSelectionHighlightColor" Color="#DB9FE5" />
+        <SolidColorBrush x:Key="ToolTipBackground" Color="#2C2C2C" />
+        <SolidColorBrush x:Key="ToolTipForeground" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="ToolTipBorderBrush" Color="#33000000" />
+        <SolidColorBrush x:Key="MenuFlyoutPresenterBackground" Color="#2C2C2C" />
+        <SolidColorBrush x:Key="MenuFlyoutPresenterBorderBrush" Color="#33000000" />
+        <SolidColorBrush x:Key="FlyoutPresenterBackground" Color="#2C2C2C" />
+        <SolidColorBrush x:Key="FlyoutBorderThemeBrush" Color="#33000000" />
+        <SolidColorBrush x:Key="RadioButtonForeground" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="RadioButtonForegroundPointerOver" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="RadioButtonForegroundPressed" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="RadioButtonForegroundDisabled" Color="#5DFFFFFF" />
+        <SolidColorBrush x:Key="CheckBoxForegroundUnchecked" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="CheckBoxForegroundUncheckedPointerOver" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="CheckBoxForegroundUncheckedPressed" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="CheckBoxForegroundUncheckedDisabled" Color="#5DFFFFFF" />
+        <SolidColorBrush x:Key="CheckBoxForegroundChecked" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="CheckBoxForegroundCheckedPointerOver" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="CheckBoxForegroundCheckedPressed" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="CheckBoxForegroundCheckedDisabled" Color="#5DFFFFFF" />
+        <Color x:Key="TagGlyphNeutral">#C5FFFFFF</Color>
       </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
+    <CornerRadius x:Key="ControlCornerRadius">4</CornerRadius>
+    <CornerRadius x:Key="OverlayCornerRadius">8</CornerRadius>
+    <Thickness x:Key="TextControlBorderThemeThicknessFocused">1,1,1,2</Thickness>
+    <x:Double x:Key="ToolTipContentThemeFontSize">12</x:Double>
     <!-- No focus rectangle around the current cell: rows are what you select here. -->
     <SolidColorBrush x:Key="DataGridCellFocusVisualPrimaryBrush" Color="Transparent" />
     <SolidColorBrush x:Key="DataGridCellFocusVisualSecondaryBrush" Color="Transparent" />
@@ -28,13 +277,13 @@
     <StreamGeometry x:Key="UserIcon">M8,7.5 A2.8,2.8 0 1 0 8,1.9 A2.8,2.8 0 1 0 8,7.5 M2.5,14 C2.5,8.7 13.5,8.7 13.5,14 Z</StreamGeometry>
     <StreamGeometry x:Key="CloudIcon">M4.5,12.5 A3,3 0 0 1 4.3,6.5 A4,4 0 0 1 12,6.8 A2.9,2.9 0 0 1 11.7,12.5 Z</StreamGeometry>
     <StreamGeometry x:Key="PicturesIcon">M1.5,3 H14.5 V13 H1.5 Z M1.5,11 L5.5,7 L9,10.5 L11,8.5 L14.5,12 M10.5,5.8 H10.7</StreamGeometry>
-    <StreamGeometry x:Key="SearchIcon">M7,11.5 A4.5,4.5 0 1 0 7,2.5 A4.5,4.5 0 1 0 7,11.5 M10.3,10.3 L14,14</StreamGeometry>
+    <StreamGeometry x:Key="SearchIcon">M6.2,11.6 A5.4,5.4 0 1 0 6.2,0.8 A5.4,5.4 0 1 0 6.2,11.6 M10.1,10.1 L15,15</StreamGeometry>
     <StreamGeometry x:Key="PreviewIcon">M1.5,2.5 H14.5 V13.5 H1.5 Z M9.5,2.5 V13.5 M11.3,5.5 H12.7 M11.3,8 H12.7</StreamGeometry>
     <StreamGeometry x:Key="ArchiveIcon">M2,2.5 H14 V5.5 H2 Z M3,5.5 V13.5 H13 V5.5 M6.5,8 H9.5</StreamGeometry>
     <StreamGeometry x:Key="ExtractIcon">M2,9 V13.5 H14 V9 M8,10.5 V2 M5,5 L8,2 L11,5</StreamGeometry>
     <StreamGeometry x:Key="SortIcon">M5,3 V13 M2.5,10.5 L5,13 L7.5,10.5 M9,4 H14 M9,8 H13 M9,12 H11.5</StreamGeometry>
     <StreamGeometry x:Key="GroupIcon">M2,3 H14 M4,6 H14 M4,9 H14 M2,12.5 H14</StreamGeometry>
-    <StreamGeometry x:Key="EditIcon">M3,13 L3.5,10.5 L11,3 L13,5 L5.5,12.5 Z</StreamGeometry>
+    <StreamGeometry x:Key="EditIcon">M1.1,14.9 L2.2,10.8 L11.5,1.6 A1.9,1.9 0 0 1 14.4,4.5 L5.2,13.8 Z M10.2,3 L13,5.8</StreamGeometry>
     <StreamGeometry x:Key="CopyIcon">M5.5,5.5 H13.5 V13.5 H5.5 Z M3.5,10.5 H2.5 V2.5 H10.5 V3.5</StreamGeometry>
     <StreamGeometry x:Key="TerminalIcon">M1.5,2.5 H14.5 V13.5 H1.5 Z M4,6 L6.5,8 L4,10 M8,10.5 H11.5</StreamGeometry>
     <StreamGeometry x:Key="SizeIcon">M2.5,13.5 V9 H5.5 V13.5 M6.5,13.5 V5.5 H9.5 V13.5 M10.5,13.5 V2.5 H13.5 V13.5 M1.5,13.5 H14.5</StreamGeometry>
@@ -44,11 +293,11 @@
     <StreamGeometry x:Key="DocumentsIcon">M3.5,1.5 H9.5 L12.5,4.5 V14.5 H3.5 Z M5.5,7.5 H10.5 M5.5,10 H10.5 M5.5,12.5 H8.5</StreamGeometry>
     <StreamGeometry x:Key="DownloadsIcon">M8,1.5 V10 M4.5,6.5 L8,10 L11.5,6.5 M2,12 V14.5 H14 V12</StreamGeometry>
     <StreamGeometry x:Key="DiskIcon">M1.5,9 L3,3.5 H13 L14.5,9 V13 H1.5 Z M1.5,9 H14.5 M11.5,11 H12.5</StreamGeometry>
-    <StreamGeometry x:Key="BackIcon">M10,3 L5,8 L10,13</StreamGeometry>
-    <StreamGeometry x:Key="ForwardIcon">M6,3 L11,8 L6,13</StreamGeometry>
-    <StreamGeometry x:Key="UpIcon">M3,10 L8,5 L13,10</StreamGeometry>
-    <StreamGeometry x:Key="RefreshIcon">M13,8 A5,5 0 1 1 11.5,4.5 M12,1.5 V5 H8.5</StreamGeometry>
-    <StreamGeometry x:Key="PlusIcon">M8,3 V13 M3,8 H13</StreamGeometry>
+    <StreamGeometry x:Key="BackIcon">M15.2,8 H0.9 M7.2,1.6 L0.8,8 L7.2,14.4</StreamGeometry>
+    <StreamGeometry x:Key="ForwardIcon">M0.8,8 H15.1 M8.8,1.6 L15.2,8 L8.8,14.4</StreamGeometry>
+    <StreamGeometry x:Key="UpIcon">M8,15.2 V0.9 M1.6,7.2 L8,0.8 L14.4,7.2</StreamGeometry>
+    <StreamGeometry x:Key="RefreshIcon">M14.9,8.4 A6.9,6.9 0 1 1 13.6,3.9 L15,5.3 M15,1 V5.3 H10.7</StreamGeometry>
+    <StreamGeometry x:Key="PlusIcon">M8,1.4 V14.6 M1.4,8 H14.6</StreamGeometry>
     <StreamGeometry x:Key="CloseIcon">M2,2 L8,8 M8,2 L2,8</StreamGeometry>
     <StreamGeometry x:Key="CaretDown">M2,4 L5,7 L8,4</StreamGeometry>
     <StreamGeometry x:Key="DetailsIcon">M2,3.5 H14 M2,8 H14 M2,12.5 H14</StreamGeometry>
@@ -57,24 +306,64 @@
     <StreamGeometry x:Key="TrashIcon">M2.5,4 H13.5 M6,4 V2.5 H10 V4 M3.8,4 L4.6,14 H11.4 L12.2,4 M6.6,6.5 V11.5 M9.4,6.5 V11.5</StreamGeometry>
     <StreamGeometry x:Key="AttributeIcon">M2,2.5 H7.5 L14,9 L9,14 L2.5,7.5 Z M5,5 H5.2</StreamGeometry>
 
+    <StreamGeometry x:Key="OrbitIcon">M8,10 A2,2 0 1 0 8,6 A2,2 0 1 0 8,10 M8,14 A6,6 0 1 0 8,2 A6,6 0 1 0 8,14</StreamGeometry>
+    <StreamGeometry x:Key="RuleIcon">M9.43,4.48 L11.00,4.87 L11.00,6.93 L9.43,7.32 L9.37,7.46 L10.21,8.84 L8.74,10.31 L7.36,9.47 L7.22,9.53 L6.83,11.10 L4.77,11.10 L4.38,9.53 L4.24,9.47 L2.86,10.31 L1.39,8.84 L2.23,7.46 L2.17,7.32 L0.60,6.93 L0.60,4.87 L2.17,4.48 L2.23,4.34 L1.39,2.96 L2.86,1.49 L4.24,2.33 L4.38,2.27 L4.77,0.70 L6.83,0.70 L7.22,2.27 L7.36,2.33 L8.74,1.49 L10.21,2.96 L9.37,4.34 Z M4.10,5.9 A1.7,1.7 0 1 0 7.50,5.9 A1.7,1.7 0 1 0 4.10,5.9 Z M14.20,11.29 L15.32,11.49 L15.32,12.91 L14.20,13.11 L14.16,13.20 L14.70,14.20 L13.59,15.08 L12.74,14.33 L12.64,14.36 L12.20,15.40 L10.81,15.08 L10.87,13.95 L10.79,13.89 L9.70,14.20 L9.08,12.91 L10.00,12.25 L10.00,12.15 L9.08,11.49 L9.70,10.20 L10.79,10.51 L10.87,10.45 L10.81,9.32 L12.20,9.00 L12.64,10.04 L12.74,10.07 L13.59,9.32 L14.70,10.20 L14.16,11.20 Z M11.40,12.2 A0.8,0.8 0 1 0 13.00,12.2 A0.8,0.8 0 1 0 11.40,12.2 Z</StreamGeometry>
+    <StreamGeometry x:Key="PinIcon">M5.5,2 H10.5 M6.5,2 V7 L4.5,9.5 H11.5 L9.5,7 V2 M8,9.5 V14.5</StreamGeometry>
+    <StreamGeometry x:Key="ChevronRight">M5.3,2.6 L10.7,8 L5.3,13.4</StreamGeometry>
+    <StreamGeometry x:Key="ChevronDown">M2.6,5.3 L8,10.7 L13.4,5.3</StreamGeometry>
+    <StreamGeometry x:Key="ChevronsUp">M3.6,7.2 L8,2.8 L12.4,7.2 M3.6,13.2 L8,8.8 L12.4,13.2</StreamGeometry>
+    <StreamGeometry x:Key="ChevronsDown">M3.6,2.8 L8,7.2 L12.4,2.8 M3.6,8.8 L8,13.2 L12.4,8.8</StreamGeometry>
+    <StreamGeometry x:Key="CancelIcon">M2.9,2.9 L13.1,13.1 M13.1,2.9 L2.9,13.1</StreamGeometry>
+    <StreamGeometry x:Key="MoreIcon">M2.6,8 H2.61 M8,8 H8.01 M13.4,8 H13.41</StreamGeometry>
+    <StreamGeometry x:Key="CutIcon">M4,14.8 A2.2,2.2 0 1 0 4,10.4 A2.2,2.2 0 1 0 4,14.8 M12,14.8 A2.2,2.2 0 1 0 12,10.4 A2.2,2.2 0 1 0 12,14.8 M5.1,10.7 L11.2,1.2 M10.9,10.7 L4.8,1.2</StreamGeometry>
+    <StreamGeometry x:Key="PasteIcon">M5.5,2.8 H3.8 A1.3,1.3 0 0 0 2.5,4.1 V13.7 A1.3,1.3 0 0 0 3.8,15 H12.2 A1.3,1.3 0 0 0 13.5,13.7 V4.1 A1.3,1.3 0 0 0 12.2,2.8 H10.5 M5.5,1.2 H10.5 V4.2 H5.5 Z</StreamGeometry>
+    <StreamGeometry x:Key="CheckIcon">M2,8.6 L6,12.6 L14,4</StreamGeometry>
+    <StreamGeometry x:Key="DashIcon">M2.5,8 H13.5</StreamGeometry>
+    <StreamGeometry x:Key="TagIcon">M9.3,1 H13.8 A1.2,1.2 0 0 1 15,2.2 V6.7 A1.6,1.6 0 0 1 14.5,7.9 L8,14.4 A1.6,1.6 0 0 1 5.8,14.4 L1.6,10.2 A1.6,1.6 0 0 1 1.6,8 L8.1,1.5 A1.7,1.7 0 0 1 9.3,1 Z M11.4,4.6 H11.41</StreamGeometry>
+    <StreamGeometry x:Key="WarningIcon">M8,1.5 L15.2,14.3 H0.8 Z M8,6 V10 M8,12 H8.01</StreamGeometry>
+    <StreamGeometry x:Key="DownIcon">M8,0.8 V15.1 M1.6,8.8 L8,15.2 L14.4,8.8</StreamGeometry>
+    <StreamGeometry x:Key="OpenIcon">M7,2.5 H2.5 V13.5 H13.5 V9 M9.8,2 H14 V6.2 M14,2 L7.5,8.5</StreamGeometry>
+    <StreamGeometry x:Key="InfoIcon">M8,15 A7,7 0 1 0 8,1 A7,7 0 1 0 8,15 M8,7.3 V11.3 M8,4.8 H8.01</StreamGeometry>
+    <StreamGeometry x:Key="UndoIcon">M2.5,1.8 V6.3 H7 M2.8,6 C6,1.6 14,3.5 13.5,9 C13.2,12 11,13.5 8.5,14</StreamGeometry>
+    <StreamGeometry x:Key="RedoIcon">M13.5,1.8 V6.3 H9 M13.2,6 C10,1.6 2,3.5 2.5,9 C2.8,12 5,13.5 7.5,14</StreamGeometry>
+    <StreamGeometry x:Key="KeyboardIcon">M1,3.5 H15 V12.5 H1 Z M4,6 H4.01 M6.7,6 H6.71 M9.3,6 H9.31 M12,6 H12.01 M4.5,9.8 H11.5</StreamGeometry>
+    <StreamGeometry x:Key="EyeIcon">M1,8 C4,2.5 12,2.5 15,8 C12,13.5 4,13.5 1,8 Z M8,10.2 A2.2,2.2 0 1 0 8,5.8 A2.2,2.2 0 1 0 8,10.2</StreamGeometry>
+    <StreamGeometry x:Key="QuitIcon">M8,1.2 V7.5 M4.4,3.6 A6,6 0 1 0 11.6,3.6</StreamGeometry>
+
     <!-- A value chip: tinted pill with the attribute's icon in the value's color, the value's name; "Squad: Red" as tooltip. -->
+    <!-- Buttons with a template of their own here: nothing of Fluent's hover, pressed and checked colors -->
+    <ControlTheme x:Key="BareButton" TargetType="Button" />
+    <ControlTheme x:Key="BareToggle" TargetType="ToggleButton" />
     <DataTemplate x:Key="ChipTemplate" x:DataType="vm:TagChip">
       <Panel Height="20" Margin="0,0,4,0" ToolTip.Tip="{Binding FullName}">
         <Border CornerRadius="10" Background="{Binding Tint}" Opacity="0.16" />
         <Border CornerRadius="10" BorderBrush="{Binding Tint}" BorderThickness="1" Opacity="0.35" />
-        <StackPanel Orientation="Horizontal" Margin="6,0,8,0" Spacing="4" VerticalAlignment="Center">
-          <v:TagGlyph Icon="{Binding Icon}" Fill="{Binding Brush}" Width="13" Height="13" VerticalAlignment="Center" />
-          <TextBlock Text="{Binding Name}" FontSize="11.5" VerticalAlignment="Center" />
+        <StackPanel Orientation="Horizontal" Margin="7,0,8,0" VerticalAlignment="Center">
+          <v:TagGlyph Icon="{Binding Icon}" Fill="{Binding Brush}" Width="14" Height="14" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding Name}" Margin="5,0,0,1" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
         </StackPanel>
       </Panel>
     </DataTemplate>
     </ResourceDictionary>
   </Styles.Resources>
 
+  <Style Selector="Window">
+    <Setter Property="Background" Value="{DynamicResource WindowBackgroundBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+    <Setter Property="FontSize" Value="14" />
+  </Style>
+
+  <!-- Text shades -->
+  <!-- Segoe UI's line height, so texts take the room they do in the WPF app -->
+  <Style Selector="TextBlock"><Setter Property="LineHeight" Value="{Binding $self.FontSize, Converter={x:Static v:LineHeights.Segoe}}" /></Style>
+  <Style Selector="TextBlock.secondary, v|Symbol.secondary"><Setter Property="TextElement.Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" /></Style>
+  <Style Selector="TextBlock.tertiary, v|Symbol.tertiary"><Setter Property="TextElement.Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" /></Style>
+  <Style Selector="TextBlock.accent, v|Symbol.accent"><Setter Property="TextElement.Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" /></Style>
+
   <!-- Outline icons: stroke, no fill. -->
   <Style Selector="Path.icon">
     <Setter Property="Stroke" Value="{DynamicResource TextControlForeground}" />
-    <Setter Property="StrokeThickness" Value="1.3" />
+    <Setter Property="StrokeThickness" Value="1.1" />
     <Setter Property="StrokeLineCap" Value="Round" />
     <Setter Property="StrokeJoin" Value="Round" />
     <Setter Property="Width" Value="16" />
@@ -86,83 +375,143 @@
     <Setter Property="Stroke" Value="{DynamicResource OrbitAccentBrush}" />
   </Style>
 
+
+  <!-- Toolbar buttons: "tool" is icon only (34×32), "cmd" an icon and a label -->
+  <Style Selector="Button.tool, Button.cmd, Button.flat, Button.crumb, Button.tabclose"><Setter Property="Theme" Value="{StaticResource BareButton}" /></Style>
+  <Style Selector="ToggleButton.cmd, ToggleButton.flat"><Setter Property="Theme" Value="{StaticResource BareToggle}" /></Style>
+  <Style Selector="Button.tool, Button.cmd, ToggleButton.cmd, Button.flat, ToggleButton.flat, Button.crumb, Button.tabclose">
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="Height" Value="32" />
+    <Setter Property="Padding" Value="9,0" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="RenderTransform" Value="{x:Null}" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="Bd" Background="{TemplateBinding Background}" CornerRadius="5">
+          <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}" />
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="Button.tool"><Setter Property="Width" Value="34" /><Setter Property="Padding" Value="0" /></Style>
+  <Style Selector="Button.flat, ToggleButton.flat"><Setter Property="Width" Value="28" /><Setter Property="Height" Value="28" /><Setter Property="Padding" Value="0" /></Style>
+  <Style Selector="Button.tabclose"><Setter Property="Width" Value="22" /><Setter Property="Height" Value="22" /><Setter Property="Padding" Value="0" /><Setter Property="VerticalAlignment" Value="Center" /></Style>
+  <Style Selector="Button.crumb"><Setter Property="Height" Value="26" /><Setter Property="Padding" Value="6,0" /><Setter Property="FontSize" Value="13" /></Style>
+  <Style Selector="Button.tool:pointerover /template/ Border#Bd, Button.cmd:pointerover /template/ Border#Bd, ToggleButton.cmd:pointerover /template/ Border#Bd, Button.flat:pointerover /template/ Border#Bd, ToggleButton.flat:pointerover /template/ Border#Bd, Button.crumb:pointerover /template/ Border#Bd, Button.tabclose:pointerover /template/ Border#Bd">
+    <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+  </Style>
+  <Style Selector="Button.tool:pressed /template/ Border#Bd, Button.cmd:pressed /template/ Border#Bd, Button.flat:pressed /template/ Border#Bd, Button.crumb:pressed /template/ Border#Bd, Button.tabclose:pressed /template/ Border#Bd, ToggleButton.cmd:checked /template/ Border#Bd, ToggleButton.flat:checked /template/ Border#Bd">
+    <Setter Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}" />
+  </Style>
+  <Style Selector="Button.tool:disabled, Button.cmd:disabled, ToggleButton.cmd:disabled, Button.flat:disabled, Button.crumb:disabled"><Setter Property="Opacity" Value="0.35" /></Style>
+
+  <!-- Address and search fields: same box, same focus border, around a text box without chrome of its own ("plain") -->
+  <Style Selector="Border.field">
+    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="Height" Value="32" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderBrush" Value="{DynamicResource ControlStrokeColorDefaultBrush}" />
+    <Setter Property="Background" Value="{DynamicResource ControlFillColorDefaultBrush}" />
+  </Style>
+  <Style Selector="Border.field:focus-within">
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+    <Setter Property="Background" Value="{DynamicResource ControlFillColorInputActiveBrush}" />
+  </Style>
+  <Style Selector="TextBox">
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="Padding" Value="10,5,6,6" />
+    <Setter Property="SelectionBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+    <Setter Property="SelectionForegroundBrush" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+    <Setter Property="CaretBrush" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+  </Style>
+  <Style Selector="TextBox.plain">
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="TextBox.plain /template/ Border#PART_BorderElement, TextBox.plain:pointerover /template/ Border#PART_BorderElement, TextBox.plain:focus /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+
   <!-- Sidebar rows -->
   <Style Selector="Border.row">
-    <Setter Property="Padding" Value="8,4" />
+    <Setter Property="Height" Value="32" />
     <Setter Property="Margin" Value="6,1" />
     <Setter Property="CornerRadius" Value="5" />
     <Setter Property="Background" Value="Transparent" />
-    <Setter Property="Cursor" Value="Hand" />
   </Style>
-  <Style Selector="Border.row:pointerover">
-    <Setter Property="Background" Value="{DynamicResource OrbitHoverBrush}" />
+  <Style Selector="Border.row:pointerover, Border.row.selected">
+    <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
   </Style>
-  <Style Selector="Border.row.selected">
-    <Setter Property="Background" Value="{DynamicResource OrbitAccentSoftBrush}" />
-  </Style>
-
-  <!-- Section headers: caret first, then the title. -->
-  <Style Selector="ToggleButton.section">
-    <Setter Property="Background" Value="Transparent" />
-    <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="Padding" Value="4,2" />
-    <Setter Property="Margin" Value="6,10,0,2" />
+  <Style Selector="Border.row.dragged"><Setter Property="Opacity" Value="0.35" /></Style>
+  <Style Selector="ContentPresenter.droptarget > Border.row"><Setter Property="Background" Value="{DynamicResource AccentSelectionBrush}" /></Style>
+  <Style Selector="Border.pill">
+    <Setter Property="Width" Value="3" />
+    <Setter Property="Height" Value="16" />
+    <Setter Property="CornerRadius" Value="1.5" />
     <Setter Property="HorizontalAlignment" Value="Left" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
   </Style>
-  <Style Selector="ToggleButton.section /template/ ContentPresenter">
-    <Setter Property="Background" Value="Transparent" />
+  <Style Selector="Rectangle.sidebardivider">
+    <Setter Property="Height" Value="1" />
+    <Setter Property="Margin" Value="14,6" />
+    <Setter Property="Fill" Value="{DynamicResource DividerStrokeColorDefaultBrush}" />
   </Style>
-  <Style Selector="ToggleButton.section Path.caret">
-    <Setter Property="RenderTransform" Value="rotate(0deg)" />
-  </Style>
-  <Style Selector="ToggleButton.section:checked Path.caret">
-    <Setter Property="RenderTransform" Value="rotate(90deg)" />
-  </Style>
-  <Style Selector="ToggleButton.section:checked /template/ ContentPresenter, ToggleButton.section:pointerover /template/ ContentPresenter, ToggleButton.section:pressed /template/ ContentPresenter">
-    <Setter Property="Background" Value="Transparent" />
-    <Setter Property="Foreground" Value="{DynamicResource TextControlForeground}" />
+  <Style Selector="TextBlock.sectionheader">
+    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+    <Setter Property="Margin" Value="0,4,8,4" />
   </Style>
 
-  <!-- Attribute and value rows in the sidebar -->
-  <Style Selector="Border.row.dragged">
-    <Setter Property="Opacity" Value="0.35" />
+  <!-- Sidebar section headings: a chevron, then the title -->
+  <Style Selector="ToggleButton.section">
+    <Setter Property="Theme" Value="{StaticResource BareToggle}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="RenderTransform" Value="{x:Null}" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Grid ColumnDefinitions="Auto,*" Background="Transparent">
+          <v:Symbol Name="Chevron" Classes="secondary" Key="ChevronRight" Size="9" Width="12" Margin="12,1,6,0" />
+          <ContentPresenter Grid.Column="1" Name="PART_ContentPresenter" Content="{TemplateBinding Content}" HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+        </Grid>
+      </ControlTemplate>
+    </Setter>
   </Style>
-  <Style Selector="ContentPresenter.droptarget > Border.row">
-    <Setter Property="Background" Value="{DynamicResource OrbitAccentSoftBrush}" />
-  </Style>
-  <Style Selector="Border.caret">
-    <Setter Property="Background" Value="Transparent" />
-    <Setter Property="Cursor" Value="Hand" />
-    <Setter Property="CornerRadius" Value="3" />
-  </Style>
-  <Style Selector="Border.caret:pointerover">
-    <Setter Property="Background" Value="{DynamicResource OrbitHoverBrush}" />
-  </Style>
-  <Style Selector="Border.caret Path.caret">
-    <Setter Property="RenderTransform" Value="rotate(0deg)" />
-  </Style>
-  <Style Selector="Border.caret.open Path.caret">
-    <Setter Property="RenderTransform" Value="rotate(90deg)" />
-  </Style>
+  <Style Selector="ToggleButton.section:checked /template/ v|Symbol#Chevron"><Setter Property="Key" Value="ChevronDown" /></Style>
 
   <!-- Icon picker in the attribute dialog -->
   <Style Selector="ToggleButton.iconchoice">
+    <Setter Property="Theme" Value="{StaticResource BareToggle}" />
     <Setter Property="Width" Value="36" />
     <Setter Property="Height" Value="32" />
     <Setter Property="Margin" Value="0,0,5,5" />
     <Setter Property="Padding" Value="0" />
-    <Setter Property="HorizontalContentAlignment" Value="Center" />
-    <Setter Property="VerticalContentAlignment" Value="Center" />
-    <Setter Property="CornerRadius" Value="5" />
-    <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="BorderBrush" Value="{DynamicResource OrbitDividerBrush}" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="Bd" CornerRadius="5" BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" Background="{DynamicResource ControlFillColorDefaultBrush}">
+          <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Border>
+      </ControlTemplate>
+    </Setter>
   </Style>
-  <Style Selector="ToggleButton.iconchoice:checked /template/ ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource OrbitAccentSoftBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource OrbitAccentBrush}" />
+  <Style Selector="ToggleButton.iconchoice:pointerover /template/ Border#Bd"><Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" /></Style>
+  <Style Selector="ToggleButton.iconchoice:checked /template/ Border#Bd">
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
     <Setter Property="BorderThickness" Value="2" />
   </Style>
 
+  <Style Selector="Button AccessText, MenuItem AccessText"><Setter Property="ClipToBounds" Value="False" /></Style> <!-- else "…" loses its last dot -->
+  <Style Selector="Button"><Setter Property="Padding" Value="11,5,11,6" /></Style>
   <!-- Destructive confirmation (Delete Immediately, Empty Trash) -->
   <Style Selector="Button.danger">
     <Setter Property="Background" Value="#E5484D" />
@@ -173,134 +522,348 @@
     <Setter Property="Foreground" Value="White" />
   </Style>
 
-  <!-- Small flat buttons (toolbar, + New attribute) -->
-  <Style Selector="Button.flat">
-    <Setter Property="Background" Value="Transparent" />
-    <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="Padding" Value="6,4" />
-  </Style>
 
-  <Style Selector="Button.flat:disabled /template/ ContentPresenter">
-    <Setter Property="Background" Value="Transparent" />
-  </Style>
-  <Style Selector="Button.flat:disabled">
-    <Setter Property="Opacity" Value="0.35" />
-  </Style>
-  <Style Selector="Button.flat:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource OrbitHoverBrush}" />
-  </Style>
-
-  <!-- Cards on the Home page -->
-  <Style Selector="Button.card">
-    <Setter Property="Background" Value="{DynamicResource OrbitChromeBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource OrbitDividerBrush}" />
+  <!-- Cards and rows on the Home page -->
+  <Style Selector="Button.card, Button.line">
+    <Setter Property="Theme" Value="{StaticResource BareButton}" />
+    <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="7" />
-    <Setter Property="Padding" Value="12,9" />
+    <Setter Property="Padding" Value="12,10" />
     <Setter Property="Margin" Value="0,0,8,8" />
-    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-    <Setter Property="Cursor" Value="Hand" />
-  </Style>
-  <Style Selector="Button.card:pointerover /template/ ContentPresenter, Button.line:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource OrbitHoverBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource OrbitDividerBrush}" />
-  </Style>
-  <Style Selector="Button.line">
-    <Setter Property="Background" Value="Transparent" />
-    <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="Padding" Value="8,5" />
-    <Setter Property="CornerRadius" Value="5" />
     <Setter Property="HorizontalAlignment" Value="Stretch" />
     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-  </Style>
-  <Style Selector="TextBlock.section">
-    <Setter Property="FontWeight" Value="SemiBold" />
-    <Setter Property="FontSize" Value="14" />
-    <Setter Property="Margin" Value="0,16,0,8" />
-  </Style>
-
-  <!-- All / Any switch -->
-  <Style Selector="RadioButton.seg">
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="RenderTransform" Value="{x:Null}" />
     <Setter Property="Template">
       <ControlTemplate>
-        <Border Name="bd" Background="Transparent" CornerRadius="4" Padding="7,1">
-          <ContentPresenter Content="{TemplateBinding Content}" FontSize="11" />
+        <Border Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+          <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" />
         </Border>
       </ControlTemplate>
     </Setter>
   </Style>
-  <Style Selector="RadioButton.seg:checked /template/ Border#bd">
-    <Setter Property="Background" Value="{DynamicResource OrbitAccentBrush}" />
+  <Style Selector="Button.line">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="8,6" />
+    <Setter Property="Margin" Value="0" />
   </Style>
-  <Style Selector="RadioButton.seg:checked">
-    <Setter Property="Foreground" Value="White" />
+  <Style Selector="Button.card:pointerover /template/ Border#Bd, Button.line:pointerover /template/ Border#Bd">
+    <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorSecondaryBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource ControlStrokeColorDefaultBrush}" />
+  </Style>
+  <Style Selector="Button.card:pressed /template/ Border#Bd, Button.line:pressed /template/ Border#Bd"><Setter Property="Opacity" Value="0.8" /></Style>
+  <Style Selector="TextBlock.section">
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="Margin" Value="2,18,0,10" />
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
   </Style>
 
   <!-- Tabs -->
   <Style Selector="Border.tab">
-    <Setter Property="Padding" Value="10,0,4,0" />
-    <Setter Property="Height" Value="30" />
-    <Setter Property="MinWidth" Value="90" />
-    <Setter Property="CornerRadius" Value="6,6,0,0" />
+    <Setter Property="Height" Value="34" />
+    <Setter Property="MinWidth" Value="120" />
+    <Setter Property="MaxWidth" Value="220" />
+    <Setter Property="Margin" Value="0,0,2,0" />
+    <Setter Property="CornerRadius" Value="7,7,0,0" />
     <Setter Property="Background" Value="Transparent" />
-    <Setter Property="BorderThickness" Value="0,2,0,0" />
-    <Setter Property="BorderBrush" Value="Transparent" />
   </Style>
-  <Style Selector="Border.tab:pointerover">
-    <Setter Property="Background" Value="{DynamicResource OrbitHoverBrush}" />
+  <Style Selector="Border.tab:pointerover"><Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" /></Style>
+  <Style Selector="Border.tab.selected"><Setter Property="Background" Value="{DynamicResource LayerFillColorDefaultBrush}" /></Style>
+  <Style Selector="Border.tab.dragging"><Setter Property="Opacity" Value="0.6" /></Style>
+  <Style Selector="Border.tabsep">
+    <Setter Property="Width" Value="1" />
+    <Setter Property="Height" Value="16" />
+    <Setter Property="HorizontalAlignment" Value="Right" />
+    <Setter Property="Margin" Value="0,0,-1,0" />
+    <Setter Property="Background" Value="{DynamicResource DividerStrokeColorDefaultBrush}" />
   </Style>
-  <Style Selector="Border.tab.selected">
-    <Setter Property="Background" Value="{DynamicResource OrbitContentBrush}" />
-  </Style>
-  <Style Selector="UserControl.active Border.tab.selected">
-    <Setter Property="BorderBrush" Value="{DynamicResource OrbitAccentBrush}" />
-  </Style>
-  <Style Selector="Border.tab.dragging">
-    <Setter Property="Opacity" Value="0.6" />
-  </Style>
-  <Style Selector="Button.tabclose">
-    <Setter Property="Background" Value="Transparent" />
-    <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="Padding" Value="5" />
-    <Setter Property="Margin" Value="4,0,0,0" />
-    <Setter Property="Opacity" Value="0.55" />
-    <Setter Property="VerticalAlignment" Value="Center" />
-  </Style>
-  <Style Selector="Button.tabclose:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource OrbitHoverBrush}" />
-  </Style>
-  <Style Selector="Button.tabclose:pointerover">
-    <Setter Property="Opacity" Value="1" />
-  </Style>
+  <Style Selector="Border.tab.selected Border.tabsep"><Setter Property="IsVisible" Value="False" /></Style>
 
   <!-- Icon view: tiles and group headings -->
   <Style Selector="ListBox#IconList ListBoxItem">
-    <Setter Property="Padding" Value="6" />
+    <Setter Property="Padding" Value="2" />
     <Setter Property="Margin" Value="2" />
-    <Setter Property="CornerRadius" Value="6" />
     <Setter Property="VerticalAlignment" Value="Top" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="Bd" CornerRadius="6" Background="Transparent" BorderThickness="1" BorderBrush="Transparent">
+          <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" Margin="{TemplateBinding Padding}" />
+        </Border>
+      </ControlTemplate>
+    </Setter>
   </Style>
-  <Style Selector="ListBox#IconList ListBoxItem:selected /template/ ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource OrbitAccentSoftBrush}" />
+  <Style Selector="ListBox#IconList ListBoxItem:pointerover /template/ Border#Bd"><Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" /></Style>
+  <Style Selector="ListBox#IconList ListBoxItem:selected /template/ Border#Bd">
+    <Setter Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
   </Style>
   <Style Selector="ListBox#IconList ListBoxItem.header">
     <Setter Property="IsHitTestVisible" Value="False" />
     <Setter Property="Focusable" Value="False" />
     <Setter Property="Padding" Value="0" />
-  </Style>
-  <Style Selector="DataGridRowGroupHeader">
-    <Setter Property="IsPropertyNameVisible" Value="False" />
-    <Setter Property="IsItemCountVisible" Value="True" />
+    <Setter Property="Margin" Value="0" />
   </Style>
 
+  <!-- Group by chips over an Orbit -->
+  <Style Selector="ToggleButton.chip">
+    <Setter Property="Theme" Value="{StaticResource BareToggle}" />
+    <Setter Property="Height" Value="26" />
+    <Setter Property="Padding" Value="9,0,11,0" />
+    <Setter Property="Margin" Value="0,0,6,0" />
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+    <Setter Property="RenderTransform" Value="{x:Null}" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="Bd" CornerRadius="13" BorderThickness="1" Background="Transparent" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+          <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" VerticalAlignment="Center" Margin="{TemplateBinding Padding}" />
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="ToggleButton.chip:pointerover /template/ Border#Bd"><Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" /></Style>
+  <Style Selector="ToggleButton.chip:checked /template/ Border#Bd">
+    <Setter Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+  </Style>
+  <!-- The Rules column's count -->
+  <Style Selector="Button.pillbutton">
+    <Setter Property="Theme" Value="{StaticResource BareButton}" />
+    <Setter Property="Height" Value="22" />
+    <Setter Property="Padding" Value="7,0,9,0" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="Bd" CornerRadius="11" BorderThickness="1" Background="Transparent" Padding="{TemplateBinding Padding}" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+          <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" VerticalAlignment="Center" />
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="Button.pillbutton:pointerover /template/ Border#Bd"><Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" /></Style>
+
+  <!-- Details list -->
   <Style Selector="DataGrid">
     <Setter Property="GridLinesVisibility" Value="None" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,*,Auto" ClipToBounds="True" Background="Transparent">
+          <DataGridColumnHeader Name="PART_TopLeftCornerHeader" IsVisible="False" />
+          <DataGridColumnHeadersPresenter Name="PART_ColumnHeadersPresenter" ClipToBounds="True" Grid.Column="0" Grid.ColumnSpan="2" />
+          <DataGridRowsPresenter Name="PART_RowsPresenter" Grid.Row="1" Grid.ColumnSpan="2" ScrollViewer.IsScrollInertiaEnabled="True">
+            <DataGridRowsPresenter.GestureRecognizers>
+              <ScrollGestureRecognizer CanHorizontallyScroll="True" CanVerticallyScroll="True" />
+            </DataGridRowsPresenter.GestureRecognizers>
+          </DataGridRowsPresenter>
+          <ScrollBar Name="PART_VerticalScrollbar" Orientation="Vertical" Grid.Column="2" Grid.RowSpan="2" />
+          <Grid Grid.Row="2" Grid.ColumnSpan="2" ColumnDefinitions="Auto,*">
+            <Rectangle Name="PART_FrozenColumnScrollBarSpacer" />
+            <ScrollBar Name="PART_HorizontalScrollbar" Grid.Column="1" Orientation="Horizontal" />
+          </Grid>
+        </Grid>
+      </ControlTemplate>
+    </Setter>
   </Style>
   <Style Selector="DataGridColumnHeader">
     <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontWeight" Value="Normal" />
+    <Setter Property="Padding" Value="10,0" />
+    <Setter Property="MinHeight" Value="30" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Panel Name="PART_ColumnHeaderRoot" Background="Transparent">
+          <Border Name="Bd" CornerRadius="4" Margin="1,2" />
+          <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" Margin="{TemplateBinding Padding}" VerticalAlignment="Center" HorizontalAlignment="Left" />
+          <Rectangle Name="VerticalSeparator" Width="1" Height="14" HorizontalAlignment="Right" VerticalAlignment="Center" Fill="{DynamicResource DividerStrokeColorDefaultBrush}" />
+        </Panel>
+      </ControlTemplate>
+    </Setter>
   </Style>
-  <Style Selector="DataGridRow:selected /template/ Rectangle#BackgroundRectangle">
-    <Setter Property="Fill" Value="{DynamicResource OrbitAccentBrush}" />
-    <Setter Property="Opacity" Value="0.25" />
+  <Style Selector="DataGridColumnHeader:pointerover /template/ Border#Bd"><Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" /></Style>
+  <Style Selector="DataGridCell">
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Grid Name="PART_CellRoot" ColumnDefinitions="*,Auto" Background="Transparent">
+          <ContentPresenter Name="CellContent" Margin="6,0" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" VerticalAlignment="Center" />
+          <Rectangle Name="PART_RightGridLine" Grid.Column="1" Width="0" />
+        </Grid>
+      </ControlTemplate>
+    </Setter>
   </Style>
+  <Style Selector="DataGridRow">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <DataGridFrozenGrid Name="PART_Root" ColumnDefinitions="Auto,*" RowDefinitions="*,Auto,Auto" Background="Transparent">
+          <Panel Name="Look" Grid.ColumnSpan="2" Margin="2,0,4,0">
+            <Border Name="Bd" CornerRadius="5" />
+            <Border Name="Pill" Classes="pill" IsVisible="False" />
+          </Panel>
+          <DataGridRowHeader Name="PART_RowHeader" Grid.RowSpan="3" DataGridFrozenGrid.IsFrozen="True" />
+          <DataGridCellsPresenter Name="PART_CellsPresenter" Grid.Column="1" DataGridFrozenGrid.IsFrozen="True" Margin="2,0,0,0" />
+          <DataGridDetailsPresenter Name="PART_DetailsPresenter" Grid.Row="1" Grid.Column="1" />
+          <Rectangle Name="PART_BottomGridLine" Grid.Row="2" Grid.Column="1" Height="0" />
+        </DataGridFrozenGrid>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="DataGridRow:pointerover /template/ Border#Bd"><Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" /></Style>
+  <Style Selector="DataGridRow:selected /template/ Border#Bd"><Setter Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}" /></Style>
+  <Style Selector="DataGridRow:selected /template/ Border#Pill"><Setter Property="IsVisible" Value="True" /></Style>
+  <!-- WPF sets the rows of a group 5 px in, per level -->
+  <Style Selector="DataGrid.group1 DataGridRow /template/ DataGridCellsPresenter"><Setter Property="Margin" Value="7,0,0,0" /></Style>
+  <Style Selector="DataGrid.group1 DataGridRow /template/ Panel#Look"><Setter Property="Margin" Value="7,0,4,0" /></Style>
+  <Style Selector="DataGrid.group2 DataGridRow /template/ DataGridCellsPresenter"><Setter Property="Margin" Value="12,0,0,0" /></Style>
+  <Style Selector="DataGrid.group2 DataGridRow /template/ Panel#Look"><Setter Property="Margin" Value="12,0,4,0" /></Style>
+  <!-- Group headings: "● Red (12) ————". Groups that hold groups are larger, in the accent color (GroupHeading). -->
+  <Style Selector="DataGridRowGroupHeader">
+    <Setter Property="SublevelIndent" Value="0" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="Template">
+      <ControlTemplate x:DataType="coll:DataGridCollectionViewGroup">
+        <DataGridFrozenGrid Name="PART_Root" Background="Transparent" ColumnDefinitions="Auto,Auto,*">
+          <Rectangle Name="PART_IndentSpacer" Width="0" />
+          <ToggleButton Name="PART_ExpanderButton" Grid.Column="1" IsVisible="False" />
+          <ContentControl Grid.Column="2" Content="{Binding}">
+            <ContentControl.ContentTemplate>
+              <DataTemplate x:DataType="coll:DataGridCollectionViewGroup">
+                <v:GroupHeading Key="{Binding Key}" Count="{Binding ItemCount}" />
+              </DataTemplate>
+            </ContentControl.ContentTemplate>
+          </ContentControl>
+        </DataGridFrozenGrid>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+
+  <!-- Scroll bars: a thin line, thicker under the pointer -->
+  <Style Selector="ScrollBar">
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="ScrollBar:vertical">
+    <Setter Property="Width" Value="12" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="TrackBg" Background="Transparent" CornerRadius="6">
+          <Track Name="PART_Track" Margin="0,15" Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}" Value="{TemplateBinding Value, Mode=TwoWay}"
+                 ViewportSize="{TemplateBinding ViewportSize}" Orientation="Vertical" IsDirectionReversed="True" DeferThumbDrag="{TemplateBinding ScrollViewer.IsDeferredScrollingEnabled}">
+            <Track.DecreaseButton><RepeatButton Name="PART_PageUpButton" Classes="page" Focusable="False" /></Track.DecreaseButton>
+            <Track.IncreaseButton><RepeatButton Name="PART_PageDownButton" Classes="page" Focusable="False" /></Track.IncreaseButton>
+            <Thumb Name="thumb" Classes="bar" Width="2" MinHeight="30" />
+          </Track>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="ScrollBar:horizontal">
+    <Setter Property="Height" Value="12" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="TrackBg" Background="Transparent" CornerRadius="6">
+          <Track Name="PART_Track" Margin="15,0" Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}" Value="{TemplateBinding Value, Mode=TwoWay}"
+                 ViewportSize="{TemplateBinding ViewportSize}" Orientation="Horizontal" DeferThumbDrag="{TemplateBinding ScrollViewer.IsDeferredScrollingEnabled}">
+            <Track.DecreaseButton><RepeatButton Name="PART_PageUpButton" Classes="page" Focusable="False" /></Track.DecreaseButton>
+            <Track.IncreaseButton><RepeatButton Name="PART_PageDownButton" Classes="page" Focusable="False" /></Track.IncreaseButton>
+            <Thumb Name="thumb" Classes="bar" Height="2" MinWidth="30" />
+          </Track>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="RepeatButton.page">
+    <Setter Property="Template"><ControlTemplate><Border Background="Transparent" /></ControlTemplate></Setter>
+  </Style>
+  <Style Selector="Thumb.bar">
+    <Setter Property="Template"><ControlTemplate><Border Background="{DynamicResource ControlStrongStrokeColorDefaultBrush}" CornerRadius="4" /></ControlTemplate></Setter>
+  </Style>
+  <Style Selector="ScrollBar:vertical:pointerover /template/ Thumb.bar"><Setter Property="Width" Value="6" /></Style>
+  <Style Selector="ScrollBar:horizontal:pointerover /template/ Thumb.bar"><Setter Property="Height" Value="6" /></Style>
+  <Style Selector="ScrollBar:pointerover /template/ Border#TrackBg"><Setter Property="Background" Value="{DynamicResource FlyoutBackgroundBrush}" /></Style>
+
+  <!-- Menus -->
+  <Style Selector="ContextMenu">
+    <Setter Property="Background" Value="{DynamicResource FlyoutBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource SurfaceStrokeColorFlyoutBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="0,3" />
+    <Setter Property="MinWidth" Value="140" />
+    <Setter Property="Grid.IsSharedSizeScope" Value="True" />
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+  </Style>
+  <Style Selector="MenuItem">
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Panel>
+          <Border Name="PART_LayoutRoot" Margin="4,1" CornerRadius="4" Background="Transparent">
+            <Grid Margin="8,6">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" SharedSizeGroup="MenuItemCheck" />
+                <ColumnDefinition Width="Auto" SharedSizeGroup="MenuItemIcon" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" SharedSizeGroup="MenuItemGesture" />
+              </Grid.ColumnDefinitions>
+              <v:Symbol Name="Check" Key="CheckIcon" Size="12" Width="16" Margin="0,0,6,0" IsVisible="False" />
+              <ContentPresenter Name="PART_IconPresenter" Grid.Column="1" Margin="0,0,6,0" VerticalAlignment="Center" Content="{TemplateBinding Icon}"
+                                IsVisible="{TemplateBinding Icon, Converter={x:Static ObjectConverters.IsNotNull}}" />
+              <ContentPresenter Name="PART_HeaderPresenter" Grid.Column="2" Content="{TemplateBinding Header}" ContentTemplate="{TemplateBinding HeaderTemplate}" VerticalAlignment="Center" />
+              <v:Symbol Name="Chevron" Grid.Column="3" Key="ChevronRight" Size="10" Margin="25,1,0,0" IsVisible="False" />
+            </Grid>
+          </Border>
+          <Popup Name="PART_Popup" WindowManagerAddShadowHint="False" Placement="RightEdgeAlignedTop" IsLightDismissEnabled="False" IsOpen="{TemplateBinding IsSubMenuOpen, Mode=TwoWay}">
+            <Border Background="{DynamicResource FlyoutBackgroundBrush}" BorderBrush="{DynamicResource SurfaceStrokeColorFlyoutBrush}" BorderThickness="1" CornerRadius="8" Padding="0,3" MinWidth="140" MaxHeight="640">
+              <ScrollViewer>
+                <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}" Grid.IsSharedSizeScope="True" />
+              </ScrollViewer>
+            </Border>
+          </Popup>
+        </Panel>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="MenuItem:selected /template/ Border#PART_LayoutRoot"><Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" /></Style>
+  <Style Selector="MenuItem:checked /template/ v|Symbol#Check"><Setter Property="IsVisible" Value="True" /></Style>
+  <Style Selector="MenuItem:not(:empty) /template/ v|Symbol#Chevron"><Setter Property="IsVisible" Value="True" /></Style>
+  <Style Selector="MenuItem:disabled"><Setter Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}" /></Style>
+  <Style Selector="MenuItem:disabled /template/ ContentPresenter#PART_IconPresenter"><Setter Property="Opacity" Value="0.35" /></Style>
+  <Style Selector="ContextMenu Separator, MenuItem Separator">
+    <Setter Property="Height" Value="1" />
+    <Setter Property="MinHeight" Value="1" />
+    <Setter Property="Margin" Value="0,1" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Background" Value="{DynamicResource DividerStrokeColorDefaultBrush}" />
+  </Style>
+
+  <Style Selector="ToolTip">
+    <Setter Property="Padding" Value="9,6,9,8" />
+    <Setter Property="MaxWidth" Value="320" />
+    <Setter Property="CornerRadius" Value="4" />
+  </Style>
+  <Style Selector="ProgressBar">
+    <Setter Property="Foreground" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+    <Setter Property="Background" Value="{DynamicResource ControlStrongStrokeColorDefaultBrush}" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="MinWidth" Value="0" />
+  </Style>
+  <Style Selector="ProgressBar:indeterminate"><Setter Property="Background" Value="Transparent" /></Style>
 </Styles>

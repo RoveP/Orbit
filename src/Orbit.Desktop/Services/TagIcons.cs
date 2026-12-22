@@ -67,7 +67,10 @@ public static class TagIcons
     /// <summary>The stored value as an icon name when there is one (old symbols become names).</summary>
     public static string Normalize(string? value) => Find(value)?.Key ?? value ?? Default;
 
-    /// <summary>Reads an SVG made of &lt;path d="..."&gt; elements (fill-rule="evenodd" respected). Null if it isn't one.</summary>
+    /// <summary>
+    /// Reads an SVG made of paths and basic shapes, filled or drawn as lines (lines become their outline, so everything
+    /// is filled the same way). Null if it isn't one.
+    /// </summary>
     internal static Icon? Load(string file)
     {
         try
@@ -76,11 +79,19 @@ public static class TagIcons
             var vb = ((string?)svg.Attribute("viewBox") ?? "0 0 24 24").Split([' ', ','], StringSplitOptions.RemoveEmptyEntries)
                 .Select(s => double.Parse(s, CultureInfo.InvariantCulture)).ToArray();
             var shapes = new List<Geometry>();
-            foreach (var p in svg.Descendants().Where(e => e.Name.LocalName == "path"))
+            foreach (var e in svg.Descendants())
             {
-                if ((string?)p.Attribute("d") is not { Length: > 0 } d) continue;
-                var rule = (string?)p.Attribute("fill-rule") ?? (string?)p.Attribute("clip-rule");
-                shapes.Add(Geometry.Parse((rule == "evenodd" ? "F0 " : "F1 ") + d));
+                if (ShapeOf(e) is not { } g) continue;
+                // Attributes on the element win over the ones on <svg> (or a <g> around it).
+                string? Attr(string n) => e.AncestorsAndSelf().Select(a => (string?)a.Attribute(n)).FirstOrDefault(v => v != null);
+                if (Attr("fill") != "none") shapes.Add(g);
+                if (Attr("stroke") is { } stroke && stroke != "none")
+                {
+                    var width = double.TryParse(Attr("stroke-width"), NumberStyles.Float, CultureInfo.InvariantCulture, out var w) ? w : 1;
+                    var cap = Attr("stroke-linecap") switch { "round" => PenLineCap.Round, "square" => PenLineCap.Square, _ => PenLineCap.Flat };
+                    var join = Attr("stroke-linejoin") switch { "round" => PenLineJoin.Round, "bevel" => PenLineJoin.Bevel, _ => PenLineJoin.Miter };
+                    shapes.Add(g.GetWidenedGeometry(new Pen(Brushes.Black, width, lineCap: cap, lineJoin: join)));
+                }
             }
             if (shapes.Count == 0 || vb.Length != 4) return null;
             var name = Path.GetFileNameWithoutExtension(file);
@@ -90,6 +101,29 @@ public static class TagIcons
             return new Icon(key.ToLowerInvariant(), string.IsNullOrEmpty(title) ? key : title, new Rect(vb[0], vb[1], vb[2], vb[3]), shapes);
         }
         catch { return null; } // a broken file just isn't offered
+    }
+
+    /// <summary>One SVG element as a geometry; null for anything that isn't a shape.</summary>
+    private static Geometry? ShapeOf(XElement e)
+    {
+        double N(string n) => double.TryParse((string?)e.Attribute(n), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 0;
+        EllipseGeometry Oval(double rx, double ry) => new(new Rect(N("cx") - rx, N("cy") - ry, rx * 2, ry * 2));
+        switch (e.Name.LocalName)
+        {
+            case "path" when (string?)e.Attribute("d") is { Length: > 0 } d:
+                var rule = (string?)e.Attribute("fill-rule") ?? (string?)e.Attribute("clip-rule");
+                return Geometry.Parse((rule == "evenodd" ? "F0 " : "F1 ") + d);
+            case "circle": return Oval(N("r"), N("r"));
+            case "ellipse": return Oval(N("rx"), N("ry"));
+            case "rect": return new RectangleGeometry(new Rect(N("x"), N("y"), N("width"), N("height")), N("rx") > 0 ? N("rx") : N("ry"), N("ry") > 0 ? N("ry") : N("rx"));
+            case "line": return new LineGeometry(new Point(N("x1"), N("y1")), new Point(N("x2"), N("y2")));
+            case "polyline" or "polygon" when (string?)e.Attribute("points") is { Length: > 0 } pts:
+                var nums = pts.Split([' ', ','], StringSplitOptions.RemoveEmptyEntries).Select(s => double.Parse(s, CultureInfo.InvariantCulture)).ToArray();
+                if (nums.Length < 4) return null;
+                var data = "M" + string.Join(" L", Enumerable.Range(0, nums.Length / 2).Select(i => $"{nums[i * 2].ToString(CultureInfo.InvariantCulture)},{nums[i * 2 + 1].ToString(CultureInfo.InvariantCulture)}"));
+                return Geometry.Parse(e.Name.LocalName == "polygon" ? data + " Z" : data);
+            default: return null;
+        }
     }
 
     /// <summary>Forget the loaded icons (to pick up files added since Orbit started).</summary>

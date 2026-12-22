@@ -4,7 +4,13 @@
              Name="Orbit"
              RequestedThemeVariant="Default">
   <Application.Styles>
-    <FluentTheme />
+    <!-- The accent of the WPF app's reference look, in the shade its theme uses on each background (see Styles.axaml) -->
+    <FluentTheme>
+      <FluentTheme.Palettes>
+        <ColorPaletteResources x:Key="Light" Accent="#9A3AAA" RegionColor="#FAFAFA" />
+        <ColorPaletteResources x:Key="Dark" Accent="#DB9FE5" RegionColor="#202020" />
+      </FluentTheme.Palettes>
+    </FluentTheme>
     <StyleInclude Source="avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml" />
     <StyleInclude Source="avares://AvaloniaEdit/Themes/Fluent/AvaloniaEdit.xaml" />
     <StyleInclude Source="avares://Orbit/Views/Styles.axaml" />

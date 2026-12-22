@@ -1,0 +1,186 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:sys="using:System"
+             xmlns:v="using:Orbit.Desktop.Views"
+             x:Class="Orbit.Desktop.Views.WelcomePage" Focusable="True" FocusAdorner="{x:Null}">
+  <UserControl.Styles>
+    <Style Selector="Border.concept">
+      <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="18,16" />
+      <Setter Property="Margin" Value="0,0,12,12" />
+      <Setter Property="Width" Value="250" />
+    </Style>
+    <Style Selector="TextBlock.title">
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Margin" Value="0,12,0,6" />
+    </Style>
+    <Style Selector="TextBlock.body">
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="LineHeight" Value="19" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+    </Style>
+    <Style Selector="TextBlock.big">
+      <Setter Property="FontSize" Value="18" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="TextBlock.step">
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="FontSize" Value="13.5" />
+      <Setter Property="Margin" Value="0,3,0,2" />
+    </Style>
+    <Style Selector="TextBlock.column">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
+      <Setter Property="Margin" Value="0,0,0,10" />
+    </Style>
+    <Style Selector="Run.code">
+      <Setter Property="FontFamily" Value="Menlo,Cascadia Mono,Consolas,monospace" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+      <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+    </Style>
+    <Style Selector="Border.number">
+      <Setter Property="Width" Value="26" />
+      <Setter Property="Height" Value="26" />
+      <Setter Property="CornerRadius" Value="13" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="Margin" Value="0,0,14,0" />
+      <Setter Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+    </Style>
+    <Style Selector="Border.number > TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="WrapPanel.actions > Button">
+      <Setter Property="Padding" Value="16,6" />
+      <Setter Property="Margin" Value="0,0,8,8" />
+    </Style>
+  </UserControl.Styles>
+  <UserControl.Resources>
+    <!-- An example request for an AI assistant, with a Copy button -->
+    <DataTemplate x:Key="Prompt" x:DataType="sys:String">
+      <Border Classes="concept" Width="NaN" Padding="14,9,9,9" Margin="0,0,0,16" VerticalAlignment="Top">
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Text="{Binding StringFormat=“{0}”}" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="13" />
+          <Button Grid.Column="1" Content="Copy" Classes="copyprompt" Tag="{Binding}" Padding="12,4" Margin="12,0,0,0" VerticalAlignment="Center" ToolTip.Tip="Copy, then paste it into your AI assistant" />
+        </Grid>
+      </Border>
+    </DataTemplate>
+  </UserControl.Resources>
+
+  <ScrollViewer>
+    <StackPanel Margin="34,22,20,28" MaxWidth="1100" HorizontalAlignment="Left">
+
+      <Grid ColumnDefinitions="Auto,*">
+        <Image Source="avares://Orbit/Assets/app-256.png" Width="64" Height="64" Margin="0,0,20,0" VerticalAlignment="Center" />
+        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+          <TextBlock Text="Welcome to Orbit" FontSize="30" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <TextBlock Classes="body" FontSize="14.5" Margin="0,4,0,0" MaxWidth="640" HorizontalAlignment="Left"
+                     Text="A file explorer that lets you organize and explore your files by their purpose, not where they live." />
+        </StackPanel>
+      </Grid>
+      <WrapPanel Classes="actions" Margin="84,16,0,0">
+        <Button Name="NewAttribute" Classes="accent" Content="New attribute…" />
+        <Button Name="NewOrbit" Content="New Orbit…" />
+        <Button Name="NewRule" Content="New rule…" />
+        <Button Name="GoHome" Content="Go to Home" />
+      </WrapPanel>
+      <TextBlock Name="Status" Classes="body" Margin="84,2,0,0" FontSize="12.5" />
+
+      <TextBlock Classes="big" Text="How it works" Margin="0,30,0,14" />
+      <WrapPanel>
+        <Border Classes="concept">
+          <StackPanel>
+            <v:TagGlyph Icon="tag" Fill="#E5484D" Width="26" Height="26" HorizontalAlignment="Left" />
+            <TextBlock Classes="title" Text="Attributes" />
+            <TextBlock Classes="body" Text="Organize files and folders by team, feature, client, or anything else that matters to you. Each attribute has values, such as Red and Blue under Team, and each value can have its own color. Apply as many values as you need." />
+          </StackPanel>
+        </Border>
+        <Border Classes="concept">
+          <StackPanel>
+            <v:TagGlyph Icon="star" Fill="#FFB224" Width="26" Height="26" HorizontalAlignment="Left" />
+            <TextBlock Classes="title" Text="Find by purpose" />
+            <TextBlock Classes="body" Text="Select values under Attributes in the sidebar to find matching files and folders wherever they’re stored. Choose Match All to require every selected value or Match Any to show items with at least one." />
+          </StackPanel>
+        </Border>
+        <Border Classes="concept">
+          <StackPanel>
+            <v:TagGlyph Icon="orbit" Fill="#8E4EC6" Width="26" Height="26" HorizontalAlignment="Left" />
+            <TextBlock Classes="title" Text="Orbits" />
+            <TextBlock Classes="body" Text="Save an attribute selection as an Orbit to create a dashboard for a team, project, or topic. Group the results by an attribute, and Orbit remembers your layout for next time." />
+          </StackPanel>
+        </Border>
+        <Border Classes="concept">
+          <StackPanel>
+            <v:TagGlyph Icon="bolt" Fill="#F76B15" Width="26" Height="26" HorizontalAlignment="Left" />
+            <TextBlock Classes="title" Text="Automation rules" />
+            <TextBlock Classes="body" Text="Apply attributes automatically when files are saved to a folder. For example, assign Bills to files saved in Invoices, or Notes to Markdown files saved in Notes. Right-click a folder and choose New rule for this folder… to get started." />
+          </StackPanel>
+        </Border>
+        <Border Classes="concept">
+          <StackPanel>
+            <v:TagGlyph Icon="sparkle" Fill="#12A594" Width="26" Height="26" HorizontalAlignment="Left" />
+            <TextBlock Classes="title" Text="Works with AI" />
+            <TextBlock Classes="body" Text="Let an AI assistant find files, apply attributes, create Orbits, and set up rules for you. Get started below shows how." />
+          </StackPanel>
+        </Border>
+        <Border Classes="concept">
+          <StackPanel>
+            <v:TagGlyph Icon="folder" Fill="#3E63DD" Width="26" Height="26" HorizontalAlignment="Left" />
+            <TextBlock Classes="title" Text="Browse your files" />
+            <TextBlock Name="BrowseText" Classes="body" />
+          </StackPanel>
+        </Border>
+      </WrapPanel>
+
+      <!-- Getting started: each step in Orbit, next to a prompt that does it with an AI assistant -->
+      <TextBlock Classes="big" Text="Get started" Margin="0,22,0,4" />
+      <TextBlock Classes="body" Margin="0,0,0,10">Follow the steps in Orbit or copy a prompt into an AI assistant you’ve connected to Orbit. Apps like Claude Code, Claude Desktop, ChatGPT, Copilot, and Cursor connect through <Run Classes="code" Text="orbitx mcp" />. To connect one, paste the setup prompt into it.</TextBlock>
+      <Button Name="CopySetup" Content="Copy setup prompt" Padding="12,5" Margin="0,0,0,16"
+              ToolTip.Tip="Copies a prompt that connects the AI assistant you paste it into to Orbit. It shows the change and waits for your OK before making it." />
+      <Grid ColumnDefinitions="Auto,*,24,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
+        <TextBlock Grid.Column="1" Classes="column" Text="IN ORBIT" />
+        <TextBlock Grid.Column="3" Classes="column" Text="WITH AN AI ASSISTANT" />
+
+        <Border Grid.Row="1" Classes="number"><TextBlock Text="1" /></Border>
+        <StackPanel Grid.Row="1" Grid.Column="1" Margin="0,0,0,16">
+          <TextBlock Classes="step" Text="Apply attributes" />
+          <TextBlock Classes="body">Select files or folders and press <Run Name="AttributesKey" Classes="code" />, or click <Run FontWeight="SemiBold" Text="Attributes" /> in the toolbar. To create an attribute, right-click <Run FontWeight="SemiBold" Text="Attributes" /> in the sidebar.</TextBlock>
+        </StackPanel>
+        <ContentControl Grid.Row="1" Grid.Column="3" ContentTemplate="{StaticResource Prompt}" Content="Go through my repos and tag them by the team that owns them and the features they support." />
+
+        <Border Grid.Row="2" Classes="number"><TextBlock Text="2" /></Border>
+        <StackPanel Grid.Row="2" Grid.Column="1" Margin="0,0,0,16">
+          <TextBlock Classes="step" Text="Find your files" />
+          <TextBlock Classes="body">Click an attribute value in the sidebar to see matching files. Hold <Run Name="CombineKey" Classes="code" /> and click to select more values. Use the search box to narrow the results. Try <Run Classes="code" Text="ext:md" /> for Markdown files or <Run Classes="code" Text="dm:thisweek" /> for files modified this week.</TextBlock>
+        </StackPanel>
+        <ContentControl Grid.Row="2" Grid.Column="3" ContentTemplate="{StaticResource Prompt}" Content="Find all docs and tests for the feature I’m working on." />
+
+        <Border Grid.Row="3" Classes="number"><TextBlock Text="3" /></Border>
+        <StackPanel Grid.Row="3" Grid.Column="1" Margin="0,0,0,16">
+          <TextBlock Classes="step" Text="Save a view as an Orbit" />
+          <TextBlock Classes="body">Right-click an attribute value and choose <Run FontWeight="SemiBold" Text="Save as Orbit…" />, or right-click <Run FontWeight="SemiBold" Text="Orbits" /> in the sidebar to create one. Use the Orbit’s header to choose how to group the results.</TextBlock>
+        </StackPanel>
+        <ContentControl Grid.Row="3" Grid.Column="3" ContentTemplate="{StaticResource Prompt}" Content="Create an Orbit for my team’s work across all its repos, grouped by feature." />
+
+        <Border Grid.Row="4" Classes="number"><TextBlock Text="4" /></Border>
+        <StackPanel Grid.Row="4" Grid.Column="1" Margin="0,0,0,16">
+          <TextBlock Classes="step" Text="Apply attributes automatically" />
+          <TextBlock Classes="body">Right-click a folder and choose <Run FontWeight="SemiBold" Text="New rule for this folder…" />. Choose which files should match and which attribute values to apply.</TextBlock>
+        </StackPanel>
+        <ContentControl Grid.Row="4" Grid.Column="3" ContentTemplate="{StaticResource Prompt}" Content="Review my repos’ folder structure and suggest rules that tag new files by team and feature." />
+      </Grid>
+
+      <TextBlock Classes="big" Text="Handy keys" Margin="0,16,0,12" />
+      <WrapPanel Name="Keys" />
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

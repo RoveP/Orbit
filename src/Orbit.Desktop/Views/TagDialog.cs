@@ -20,12 +20,12 @@ public sealed class TagDialog : Window
     private readonly bool _isAttribute;
     private bool _colorPicked; // the user chose a color, so choosing an attribute won't replace it
     private readonly TextBox _name;
-    private readonly TextBlock _hint = new() { FontSize = 11.5, Opacity = 0.6, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _hint = DialogParts.Hint("", 4, 10);
     private readonly ComboBox _attribute = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly StackPanel _iconNote = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
-    private readonly WrapPanel _icons = new();
-    private readonly WrapPanel _swatches = new();
-    private readonly TextBlock _error = new() { Foreground = new SolidColorBrush(Color.Parse("#E5484D")), FontSize = 12, TextWrapping = TextWrapping.Wrap, IsVisible = false };
+    private readonly StackPanel _iconNote = new() { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 0, 0, 10) };
+    private readonly WrapPanel _icons = new() { Margin = new Thickness(0, 0, 0, 9) };
+    private readonly WrapPanel _swatches = new() { Margin = new Thickness(0, 0, 0, 8) };
+    private readonly TextBlock _error = DialogParts.Error();
     private readonly Button _ok;
 
     public string TagName => _name.Text?.Trim() ?? "";
@@ -38,13 +38,7 @@ public sealed class TagDialog : Window
     {
         _editingId = editingId;
         _isAttribute = isAttribute;
-        Title = heading;
-        Width = 380;
-        SizeToContent = SizeToContent.Height;
-        CanResize = false;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        ShowInTaskbar = false;
-        this[!BackgroundProperty] = this.GetResourceObservable("OrbitChromeBrush").ToBinding();
+        DialogParts.Frame(this, heading, 360);
         TagIcon = TagIcons.Normalize(icon); // old symbols ("●"…) become icon names
 
         _name = new TextBox { Text = name, FontSize = 14 };
@@ -76,7 +70,7 @@ public sealed class TagDialog : Window
         foreach (var ic in TagIcons.All)
         {
             var glyph = new TagGlyph { Icon = ic.Key, Width = 18, Height = 18 };
-            glyph[!TagGlyph.FillProperty] = glyph.GetResourceObservable("TextControlForeground").ToBinding();
+            glyph[!TagGlyph.FillProperty] = glyph.GetResourceObservable("TextFillColorPrimaryBrush").ToBinding();
             var tb = new ToggleButton { Content = glyph, IsChecked = ic.Key == TagIcon, Classes = { "iconchoice" } };
             ToolTip.SetTip(tb, ic.Title);
             var key = ic.Key;
@@ -95,46 +89,41 @@ public sealed class TagDialog : Window
             if (!colors.Any(c => c.Hex.Equals(used, StringComparison.OrdinalIgnoreCase))) colors.Add((used, used));
         foreach (var (cname, hex) in colors)
         {
-            var sw = new Border
-            {
-                Width = 24, Height = 24, CornerRadius = new CornerRadius(12), Margin = new Thickness(0, 0, 6, 6),
-                Background = TagLook.Brush(hex), BorderThickness = new Thickness(2.5), Cursor = new Cursor(StandardCursorType.Hand), Tag = hex,
-            };
-            ToolTip.SetTip(sw, cname);
+            var sw = DialogParts.Swatch(TagLook.Brush(hex), cname, false);
+            sw.Tag = hex;
             sw.Tapped += (_, _) => { _colorPicked = true; SelectSwatch(hex); };
             _swatches.Children.Add(sw);
         }
         SelectSwatch(TagColor);
 
-        var panel = new StackPanel { Margin = new Thickness(20, 16, 20, 18), Spacing = 6 };
-        panel.Children.Add(new TextBlock { Text = heading, FontSize = 18, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 0, 0, 6) });
+        var panel = new StackPanel { Margin = new Thickness(20, 16, 20, 18) };
+        panel.Children.Add(DialogParts.Heading(heading));
         panel.Children.Add(_name);
         panel.Children.Add(_hint);
+        if (!_hint.IsVisible) _name.Margin = new Thickness(0, 0, 0, 14);
         if (!isAttribute)
         {
-            panel.Children.Add(Label("Attribute"));
+            panel.Children.Add(DialogParts.Label("Attribute"));
+            _attribute.Margin = new Thickness(0, 0, 0, 12);
             panel.Children.Add(_attribute);
         }
-        panel.Children.Add(Label("Icon"));
+        panel.Children.Add(DialogParts.Label("Icon"));
         panel.Children.Add(isAttribute ? _icons : _iconNote);
         if (!isAttribute)
         {
-            panel.Children.Add(Label("Color"));
+            panel.Children.Add(DialogParts.Label("Color"));
             panel.Children.Add(_swatches);
         }
+        _error.Margin = new Thickness(0, 0, 0, 8);
         panel.Children.Add(_error);
-        panel.Children.Add(new StackPanel
-        {
-            Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0),
-            Children = { cancel, _ok },
-        });
+        var buttons = DialogParts.Buttons(_ok, cancel);
+        buttons.Margin = new Thickness(0, 6, 0, 0);
+        panel.Children.Add(buttons);
         Content = panel;
         UpdateForAttribute();
         Validate();
         Opened += (_, _) => { _name.Focus(); _name.SelectAll(); };
     }
-
-    private static TextBlock Label(string text) => new() { Text = text, FontSize = 12, Opacity = 0.7, Margin = new Thickness(0, 8, 0, 0) };
 
     /// <summary>The palette color least used by the values of <paramref name="attributeId"/>.</summary>
     private static string SuggestColor(long? attributeId)
@@ -147,9 +136,8 @@ public sealed class TagDialog : Window
     private void SelectSwatch(string hex)
     {
         TagColor = hex;
-        foreach (var b in _swatches.Children.OfType<Border>())
-            b.BorderBrush = b.Tag is string h && h.Equals(hex, StringComparison.OrdinalIgnoreCase)
-                ? (IBrush?)this.FindResource("TextControlForeground") ?? Brushes.Gray : Brushes.Transparent;
+        foreach (var p in _swatches.Children.OfType<Panel>())
+            p.Children[0].IsVisible = p.Tag is string h && h.Equals(hex, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>A value shows its attribute's icon instead of the picker; a new one starts with a color its siblings don't use.</summary>
@@ -160,12 +148,12 @@ public sealed class TagDialog : Window
         var (name, icon) = attr != null ? (attr.Name, attr.Icon) : (TagStore.DefaultAttribute, "tag");
         _iconNote.Children.Clear();
         var glyph = new TagGlyph { Icon = icon, Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 1, 0, 0) };
-        glyph[!TagGlyph.FillProperty] = glyph.GetResourceObservable("TextControlForeground").ToBinding();
+        glyph[!TagGlyph.FillProperty] = glyph.GetResourceObservable("TextFillColorSecondaryBrush").ToBinding();
         _iconNote.Children.Add(glyph);
         _iconNote.Children.Add(new TextBlock
         {
             Text = $"Every value of {name} has this icon. To change it, right-click {name} in the sidebar.",
-            TextWrapping = TextWrapping.Wrap, FontSize = 12, MaxWidth = 310,
+            TextWrapping = TextWrapping.Wrap, FontSize = 12, MaxWidth = 296,
         });
         if (_editingId == null && !_colorPicked) SelectSwatch(SuggestColor(attr?.Id));
     }

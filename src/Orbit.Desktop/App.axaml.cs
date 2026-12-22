@@ -3,7 +3,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
-using Avalonia.Media;
 using Avalonia.Threading;
 using Orbit.Core;
 using Orbit.Desktop.Services;
@@ -32,12 +31,15 @@ public partial class App : Application
         Tags = new TagStore();
         Settings = DesktopSettings.Load();
         TagCatalog.StartPolling();
-        ApplyAccent();
-        if (PlatformSettings is { } ps) ps.ColorValuesChanged += (_, _) => ApplyAccent();
+        // Before the windows: they are to hear of a change after these have looked at it.
+        Orbits.Start();
+        Rules.Start();
+        MacTitleBar.UseStandardColors();
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             RestoreSession();
+            Tidy.Start();
             // Cmd+Q / Quit from the Dock (macOS) or the last window closing: save the session first.
             desktop.ShutdownRequested += (_, _) => { SaveSession(); _quitting = true; };
             desktop.Exit += (_, _) => Tags.Dispose();
@@ -57,7 +59,7 @@ public partial class App : Application
 
     // ---------- windows ----------
 
-    /// <summary>Opens the windows that were open at the last quit, or one window at the Home page (or at ORBIT_START).</summary>
+    /// <summary>Opens the windows that were open at the last quit, or one window at the Welcome page (or at ORBIT_START).</summary>
     private static void RestoreSession()
     {
         var start = Environment.GetEnvironmentVariable("ORBIT_START") is { Length: > 0 } s && Directory.Exists(s) ? s : null;
@@ -104,6 +106,7 @@ public partial class App : Application
             if (!_quitting && Windows.Count == 1) SaveSession();
         };
         w.Closed += (_, _) => Windows.Remove(w);
+        w.Activated += (_, _) => Tidy.Soon();
         w.Show();
         return w;
     }
@@ -111,7 +114,7 @@ public partial class App : Application
     private static bool OnSomeScreen(Window w, PixelPoint p) =>
         w.Screens.All.Count == 0 || w.Screens.All.Any(s => s.WorkingArea.Contains(p + new PixelPoint(40, 10)));
 
-    /// <summary>Cmd+N: a new window at the Home page.</summary>
+    /// <summary>Cmd+N: a new window at the Welcome page.</summary>
     public static MainWindow OpenNewWindow(MainWindow? from = null) => OpenWindow(new WindowViewModel());
 
     /// <summary>A tab dragged out of a window, or "Move to new window": a new window holding it, near where it was dropped.</summary>
@@ -136,19 +139,7 @@ public partial class App : Application
     {
         if (_quitting) return;
         if (Windows.Count > 0) Settings.Windows = Windows.Select(w => w.ToSession()).ToList();
+        Rules.NoteChecked();
         Settings.Save();
-    }
-
-    /// <summary>
-    /// Follows the OS accent color (System Settings → Appearance on macOS, Personalization → Colors on Windows).
-    /// The Fluent theme already reads it; this also feeds our own "OrbitAccent" brushes.
-    /// </summary>
-    private void ApplyAccent()
-    {
-        var accent = PlatformSettings?.GetColorValues().AccentColor1 ?? Color.Parse("#3E63DD");
-        if (accent.A == 0) accent = Color.Parse("#3E63DD");
-        Resources["OrbitAccentColor"] = accent;
-        Resources["OrbitAccentBrush"] = new SolidColorBrush(accent);
-        Resources["OrbitAccentSoftBrush"] = new SolidColorBrush(accent, 0.22);
     }
 }

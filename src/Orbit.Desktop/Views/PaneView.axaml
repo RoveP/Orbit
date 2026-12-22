@@ -5,162 +5,294 @@
              x:Class="Orbit.Desktop.Views.PaneView"
              x:DataType="vm:PaneViewModel"
              Classes.active="{Binding IsActive}">
-  <Grid RowDefinitions="38,40,Auto,*">
+  <UserControl.Styles>
+    <!-- With two panes, an accent frame around the active one's list -->
+    <Style Selector="v|PaneView.dual.active Border#BodyFrame"><Setter Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" /></Style>
+    <Style Selector="Rectangle.barline">
+      <Setter Property="Width" Value="1" />
+      <Setter Property="Height" Value="18" />
+      <Setter Property="Margin" Value="4,0" />
+      <Setter Property="Fill" Value="{DynamicResource DividerStrokeColorDefaultBrush}" />
+    </Style>
+  </UserControl.Styles>
+  <!-- As the WPF app: tab row, navigation, commands (these run the pane's full width); then the list in its frame, with a status bar. -->
+  <Grid RowDefinitions="40,42,Auto,*,Auto">
 
-    <!-- The header runs the pane's full width: the tab row in the sidebar's color, the selected tab joined to the path bar below. -->
-    <Border Grid.Row="0" Background="{DynamicResource OrbitChromeBrush}" />
-    <Border Grid.Row="1" Background="{DynamicResource OrbitContentBrush}" BorderBrush="{DynamicResource OrbitDividerBrush}" BorderThickness="0,0,0,1" />
+    <Border Name="BodyFrame" Grid.Row="3" Grid.RowSpan="2" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" Margin="0,6,8,8" />
 
     <!-- Tabs, which are also the window's title bar: click to show, middle-click or × to close, drag to reorder / to the
          other pane / out of the window, right-click for more. Empty space drags the window, double-click zooms it. The first
          pane leaves room for the traffic lights and shows the Orbit icon (SetTitleBar). -->
     <Border Name="TabRow" Grid.Row="0" Background="Transparent">
       <Grid Name="TabRowGrid" ColumnDefinitions="Auto,Auto,Auto,*">
-        <Image Name="AppIcon" Source="avares://Orbit/Assets/app-256.png" Width="18" Height="18" Margin="4,2,8,0"
+        <Image Name="AppIcon" Source="avares://Orbit/Assets/app-256.png" Width="18" Height="18" Margin="8,0,10,0" RenderOptions.BitmapInterpolationMode="HighQuality"
                VerticalAlignment="Center" IsVisible="False" ToolTip.Tip="Orbit" />
-        <ScrollViewer Name="TabScroller" Grid.Column="1" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" VerticalAlignment="Bottom">
-          <ItemsControl Name="TabStrip" ItemsSource="{Binding Tabs}" VerticalAlignment="Bottom">
+        <ScrollViewer Name="TabScroller" Grid.Column="1" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+          <ItemsControl Name="TabStrip" ItemsSource="{Binding Tabs}">
             <ItemsControl.ItemsPanel>
-              <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="2" /></ItemsPanelTemplate>
+              <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:TabViewModel">
                 <Border Classes="tab" Classes.selected="{Binding IsSelected}" ToolTip.Tip="{Binding PathText}">
-                  <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Text="{Binding Title}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="180" />
-                    <Button Grid.Column="1" Classes="tabclose" Tag="close" ToolTip.Tip="Close tab">
-                      <Path Classes="icon" Data="{StaticResource CloseIcon}" Width="10" Height="10" StrokeThickness="1.4" />
-                    </Button>
-                  </Grid>
+                  <Panel>
+                    <Border Classes="tabsep" />
+                    <Grid ColumnDefinitions="Auto,*,Auto" Margin="10,0,4,0">
+                      <Panel Margin="0,0,8,0" VerticalAlignment="Center">
+                        <v:Symbol Key="{Binding LocationGlyph}" Classes="secondary" Size="13" IsVisible="{Binding ShowTabGlyph}" />
+                        <v:FolderPicture Width="16" Height="16" IsVisible="{Binding TabIsPlainFolder}" />
+                        <Image Source="{Binding TabImage}" Width="16" Height="16" IsVisible="{Binding TabImage, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                        <ItemsControl ClipToBounds="False" ItemsSource="{Binding TabIcons}">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                              <v:TagGlyph Icon="{Binding Icon}" Fill="{Binding Brush}" Margin="0,0,-3,0" x:DataType="vm:TabViewModel+TabIcon" />
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </Panel>
+                      <TextBlock Grid.Column="1" Text="{Binding Title}" FontSize="12.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                      <Button Grid.Column="2" Classes="tabclose" Tag="close" Margin="6,0,0,0" ToolTip.Tip="Close tab"><v:Symbol Key="CancelIcon" Size="10" /></Button>
+                    </Grid>
+                  </Panel>
                 </Border>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
         </ScrollViewer>
-        <Button Name="NewTabButton" Grid.Column="2" Classes="flat" Margin="2,4,6,0" VerticalAlignment="Center" ToolTip.Tip="New tab">
-          <Path Classes="icon" Data="{StaticResource PlusIcon}" Width="14" />
-        </Button>
+        <Button Name="NewTabButton" Grid.Column="2" Classes="tool" Width="30" Height="30" Margin="4,0,0,0" VerticalAlignment="Center" ToolTip.Tip="New tab"><v:Symbol Key="PlusIcon" Size="12" /></Button>
       </Grid>
     </Border>
 
-    <!-- Navigation and path bar of the selected tab -->
-    <Grid Name="NavBar" Grid.Row="1" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto" Margin="8,0,8,0"
-          DataContext="{Binding SelectedTab}" x:DataType="vm:TabViewModel">
-      <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center" Margin="0,0,6,0">
-        <Button Classes="flat" Command="{Binding GoBackCommand}" ToolTip.Tip="Back"><Path Classes="icon" Data="{StaticResource BackIcon}" /></Button>
-        <Button Classes="flat" Command="{Binding GoForwardCommand}" ToolTip.Tip="Forward"><Path Classes="icon" Data="{StaticResource ForwardIcon}" /></Button>
-        <Button Classes="flat" Command="{Binding GoUpCommand}" ToolTip.Tip="Up"><Path Classes="icon" Data="{StaticResource UpIcon}" /></Button>
-      </StackPanel>
-      <TextBox Name="PathBox" Grid.Column="1" VerticalAlignment="Center" Text="{Binding PathText}" MinHeight="28" Padding="8,4" />
-      <TextBox Name="SearchBox" Grid.Column="2" Width="220" Margin="6,0,0,0" VerticalAlignment="Center" Text="{Binding SearchText}" MinWidth="0" MinHeight="28" Padding="8,4"
-               PlaceholderText="{Binding SearchPlaceholder}">
-        <TextBox.InnerLeftContent>
-          <Path Classes="icon" Data="{StaticResource SearchIcon}" Opacity="0.55" Margin="7,0,0,0" />
-        </TextBox.InnerLeftContent>
-        <TextBox.InnerRightContent>
-          <Button Name="ClearSearch" Classes="tabclose" Margin="0,0,4,0" IsVisible="{Binding SearchText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" ToolTip.Tip="Clear (Esc)">
-            <Path Classes="icon" Data="{StaticResource CloseIcon}" Width="10" Height="10" StrokeThickness="1.4" />
-          </Button>
-        </TextBox.InnerRightContent>
-      </TextBox>
-      <Button Name="ViewButton" Grid.Column="3" Classes="flat" Margin="6,0,0,0" VerticalAlignment="Center" ToolTip.Tip="View, sort and group">
-        <StackPanel Orientation="Horizontal" Spacing="4">
-          <Path Name="ViewIcon" Classes="icon" Data="{StaticResource DetailsIcon}" />
-          <Path Classes="icon" Data="{StaticResource CaretDown}" Width="10" />
+    <!-- Back, forward, up, refresh; the address bar; search -->
+    <Border Grid.Row="1" Background="{DynamicResource LayerFillColorDefaultBrush}">
+      <Grid Name="NavBar" Margin="6,6,6,4" DataContext="{Binding SelectedTab}" x:DataType="vm:TabViewModel">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" MinWidth="120" />
+          <ColumnDefinition Width="0.5*" MinWidth="140" MaxWidth="300" />
+        </Grid.ColumnDefinitions>
+        <StackPanel Orientation="Horizontal">
+          <Button Classes="tool" Command="{Binding GoBackCommand}" ToolTip.Tip="Back"><v:Symbol Key="BackIcon" /></Button>
+          <Button Classes="tool" Command="{Binding GoForwardCommand}" ToolTip.Tip="Forward"><v:Symbol Key="ForwardIcon" /></Button>
+          <Button Classes="tool" Command="{Binding GoUpCommand}" ToolTip.Tip="Up"><v:Symbol Key="UpIcon" /></Button>
+          <Button Classes="tool" Command="{Binding RefreshCommand}" ToolTip.Tip="Refresh" Margin="0,0,6,0"><v:Symbol Key="RefreshIcon" /></Button>
         </StackPanel>
-      </Button>
-      <Button Grid.Column="4" Classes="flat" Command="{Binding RefreshCommand}" ToolTip.Tip="Refresh" Margin="2,0,0,0" VerticalAlignment="Center">
-        <Path Classes="icon" Data="{StaticResource RefreshIcon}" />
-      </Button>
-      <Button Name="SplitButton" Grid.Column="5" Classes="flat" Margin="2,0,0,0" VerticalAlignment="Center"
-              ToolTip.Tip="One or two panes (Cmd/Ctrl+\; F6 switches between them)">
-        <Path Classes="icon" Data="{StaticResource SplitIcon}" />
-      </Button>
-      <Button Name="PreviewButton" Grid.Column="6" Classes="flat" Margin="2,0,0,0" VerticalAlignment="Center">
-        <Path Name="PreviewGlyph" Classes="icon" Data="{StaticResource PreviewIcon}" />
-      </Button>
-    </Grid>
-
-    <Border Name="ErrorBar" Grid.Row="2" DataContext="{Binding SelectedTab}" x:DataType="vm:TabViewModel"
-            IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" Background="#33E5484D" Padding="12,6">
-      <TextBlock Text="{Binding Error}" TextWrapping="Wrap" />
-    </Border>
-
-    <Panel Name="ListHost" Grid.Row="3">
-      <TextBlock Name="EmptyText" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.5" TextAlignment="Center" IsVisible="False" />
-      <DataGrid Name="Grid" x:DataType="vm:ItemViewModel" IsReadOnly="True" SelectionMode="Extended"
-                CanUserResizeColumns="True" CanUserSortColumns="True" HeadersVisibility="Column"
-                Background="Transparent" RowHeight="28">
-        <DataGrid.Columns>
-          <DataGridTemplateColumn Header="Name" Width="2*" MinWidth="160" Tag="Name" SortMemberPath="Name">
-            <DataGridTemplateColumn.CellTemplate>
-              <DataTemplate x:DataType="vm:ItemViewModel">
-                <StackPanel Orientation="Horizontal" Spacing="8" Margin="10,0,0,0" VerticalAlignment="Center">
-                  <Panel Width="16" Height="16">
-                    <Image Source="{Binding Icon}" IsVisible="{Binding HasIcon}" Width="16" Height="16" />
-                    <Path Classes="icon accent" Data="{StaticResource FolderIcon}" IsVisible="{Binding NoIcon}" />
-                    <Path Classes="icon" Data="{StaticResource FileIcon}" IsVisible="{Binding NoIcon}" Opacity="0.8" />
-                  </Panel>
-                  <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                </StackPanel>
-              </DataTemplate>
-            </DataGridTemplateColumn.CellTemplate>
-          </DataGridTemplateColumn>
-          <!-- Only Name is proportional: a column that starts hidden wouldn't get its share when it's shown. -->
-          <!-- All values in one column (View → All attributes in one column); otherwise a column per attribute, added in code. -->
-          <DataGridTemplateColumn Header="Attributes" Width="220" MinWidth="60" Tag="Tags" SortMemberPath="TagsSort" IsVisible="False">
-            <DataGridTemplateColumn.CellTemplate>
-              <DataTemplate x:DataType="vm:ItemViewModel">
-                <ItemsControl ItemsSource="{Binding Tags}" ItemTemplate="{StaticResource ChipTemplate}" VerticalAlignment="Center" Margin="4,0" ClipToBounds="True">
+        <!-- The way here, as buttons; a click beside them (or Cmd+L) turns it into a box to type a path in -->
+        <Border Name="AddressField" Grid.Column="1" Classes="field" Cursor="IBeam">
+          <Panel>
+            <Grid Name="CrumbBar" ColumnDefinitions="Auto,*" Background="Transparent">
+              <v:Symbol Key="{Binding LocationGlyph}" Classes="secondary" Margin="10,0,4,0" />
+              <ScrollViewer Name="CrumbScroller" Grid.Column="1" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+                <ItemsControl Name="CrumbList" ItemsSource="{Binding Crumbs}" VerticalAlignment="Center" HorizontalAlignment="Left" Cursor="Arrow">
                   <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
                   </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <StackPanel Orientation="Horizontal" x:DataType="vm:TabViewModel+Crumb">
+                        <Button Classes="crumb" Tag="crumb" Content="{Binding Name}" />
+                        <v:Symbol Key="ChevronRight" Classes="secondary" Size="9" Margin="1,0" />
+                      </StackPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
                 </ItemsControl>
-              </DataTemplate>
-            </DataGridTemplateColumn.CellTemplate>
-          </DataGridTemplateColumn>
-          <DataGridTextColumn Header="Folder" Width="260" MinWidth="110" Binding="{Binding Folder}" Tag="Location" IsVisible="False" />
-          <DataGridTextColumn Header="Date Modified" Width="150" MinWidth="110" Binding="{Binding ModifiedText}" Tag="Modified" />
-          <DataGridTextColumn Header="Size" Width="90" MinWidth="70" Binding="{Binding SizeText}" Tag="Size" />
-          <DataGridTextColumn Header="Kind" Width="110" MinWidth="70" Binding="{Binding Kind}" Tag="Type" />
-        </DataGrid.Columns>
-      </DataGrid>
+              </ScrollViewer>
+            </Grid>
+            <TextBox Name="PathBox" Classes="plain" Text="{Binding PathText}" Padding="10,0" IsVisible="False" />
+          </Panel>
+        </Border>
+        <Border Grid.Column="2" Classes="field" Margin="6,0,0,0" Cursor="IBeam">
+          <Panel>
+            <v:Symbol Key="SearchIcon" Classes="secondary" HorizontalAlignment="Left" Margin="10,0,0,0" />
+            <TextBlock Text="{Binding SearchPlaceholder}" Classes="tertiary" FontSize="13" Margin="31,0,8,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" IsHitTestVisible="False"
+                       IsVisible="{Binding SearchText, Converter={x:Static StringConverters.IsNullOrEmpty}}" />
+            <TextBox Name="SearchBox" Classes="plain" Text="{Binding SearchText}" Padding="30,0,8,0" />
+            <Button Name="ClearSearch" Classes="tabclose" Margin="0,0,4,0" HorizontalAlignment="Right" Cursor="Arrow" ToolTip.Tip="Clear (Esc)"
+                    IsVisible="{Binding SearchText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"><v:Symbol Key="CancelIcon" Size="10" /></Button>
+          </Panel>
+        </Border>
+      </Grid>
+    </Border>
 
-      <ListBox Name="IconList" SelectionMode="Multiple" Background="Transparent" IsVisible="False" Padding="8">
-        <ListBox.ItemsPanel>
-          <ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate>
-        </ListBox.ItemsPanel>
-        <ListBox.DataTemplates>
-          <DataTemplate DataType="vm:GroupHeader">
-            <TextBlock Text="{Binding Text}" FontWeight="SemiBold" Opacity="0.75" Margin="4,10,0,2" />
-          </DataTemplate>
-          <DataTemplate DataType="vm:ItemViewModel">
-            <StackPanel Width="{DynamicResource TileWidth}" Spacing="4">
-              <Panel Width="{DynamicResource TileSize}" Height="{DynamicResource TileSize}" HorizontalAlignment="Center">
-                <Image Source="{Binding Thumbnail}" IsVisible="{Binding HasThumbnail}" Stretch="Uniform" />
-                <Viewbox IsVisible="{Binding NoThumbnail}" Margin="12">
-                  <Panel Width="16" Height="16">
-                    <Path Classes="icon accent" Data="{StaticResource FolderIcon}" IsVisible="{Binding IsDirectory}" StrokeThickness="0.8" />
-                    <Path Classes="icon" Data="{StaticResource FileIcon}" IsVisible="{Binding IsFile}" Opacity="0.8" StrokeThickness="0.8" />
-                  </Panel>
-                </Viewbox>
-              </Panel>
-              <TextBlock Text="{Binding Name}" TextAlignment="Center" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" FontSize="12" />
-              <ItemsControl ItemsSource="{Binding Tags}" HorizontalAlignment="Center">
-                <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="3" /></ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:TagChip">
-                    <v:TagGlyph Icon="{Binding Icon}" Fill="{Binding Brush}" Width="13" Height="13" ToolTip.Tip="{Binding FullName}" />
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
+    <!-- What can be done with the selection; sort, view, preview and more -->
+    <Border Name="CommandBar" Grid.Row="2" Background="{DynamicResource LayerFillColorDefaultBrush}" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="6,0,6,6">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Orientation="Horizontal" ClipToBounds="True">
+          <Button Name="NewFolderButton" Classes="cmd" ToolTip.Tip="New folder">
+            <StackPanel Orientation="Horizontal"><v:DuoIcon Kind="newfolder" Margin="0,0,7,0" /><TextBlock Text="New folder" VerticalAlignment="Center" /></StackPanel>
+          </Button>
+          <Rectangle Classes="barline" />
+          <Button Name="CutButton" Classes="tool" ToolTip.Tip="Cut"><v:DuoIcon Kind="cut" /></Button>
+          <Button Name="CopyButton" Classes="tool" ToolTip.Tip="Copy"><v:DuoIcon Kind="copy" /></Button>
+          <Button Name="PasteButton" Classes="tool" ToolTip.Tip="Paste"><v:DuoIcon Kind="paste" /></Button>
+          <Button Name="RenameButton" Classes="tool" ToolTip.Tip="Rename"><v:DuoIcon Kind="rename" /></Button>
+          <Button Name="DeleteButton" Classes="tool" ToolTip.Tip="Delete"><v:DuoIcon Kind="delete" /></Button>
+          <Rectangle Classes="barline" />
+          <Button Name="AttributesButton" Classes="cmd" ToolTip.Tip="Give the selection values, or take them away">
+            <StackPanel Orientation="Horizontal"><v:DuoIcon Kind="tag" Margin="0,0,7,0" /><TextBlock Text="Attributes" VerticalAlignment="Center" /></StackPanel>
+          </Button>
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal">
+          <Button Name="SortButton" Classes="cmd" ToolTip.Tip="Sort and group">
+            <StackPanel Orientation="Horizontal"><v:DuoIcon Kind="sort" Margin="0,0,7,0" /><TextBlock Text="Sort" VerticalAlignment="Center" /></StackPanel>
+          </Button>
+          <Button Name="ViewButton" Classes="cmd" ToolTip.Tip="Details or icons, and grouping">
+            <StackPanel Orientation="Horizontal"><v:DuoIcon Name="ViewIcon" Kind="details" Margin="0,0,7,0" /><TextBlock Text="View" VerticalAlignment="Center" /></StackPanel>
+          </Button>
+          <ToggleButton Name="PreviewButton" Classes="cmd">
+            <StackPanel Orientation="Horizontal"><v:DuoIcon Kind="preview" Margin="0,0,7,0" /><TextBlock Text="Preview" VerticalAlignment="Center" /></StackPanel>
+          </ToggleButton>
+          <Button Name="MoreButton" Classes="tool" ToolTip.Tip="More"><v:Symbol Key="MoreIcon" Thickness="2.4" /></Button>
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <Grid Name="ListHost" Grid.Row="3" RowDefinitions="Auto,Auto,*" Margin="1,7,9,0">
+      <Border Name="ErrorBar" IsVisible="False" Background="#33E5484D" CornerRadius="7,7,0,0" Padding="12,6">
+        <TextBlock Name="ErrorBarText" TextWrapping="Wrap" FontSize="13" />
+      </Border>
+
+      <!-- Over an Orbit: its name, what it shows, and chips to group its items by one or more attributes (filled in code). -->
+      <Border Name="OrbitHeader" Grid.Row="1" IsVisible="False" Margin="10,6,4,10" Padding="18,14" CornerRadius="8" BorderThickness="1"
+              BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+        <StackPanel>
+          <Grid ColumnDefinitions="Auto,*,Auto">
+            <v:TagGlyph Name="OrbitGlyph" Icon="orbit" Width="30" Height="30" Margin="0,0,14,0" VerticalAlignment="Center" />
+            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+              <TextBlock Name="OrbitTitle" FontSize="22" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+              <WrapPanel Name="OrbitShows" Margin="0,4,0,0" />
             </StackPanel>
-          </DataTemplate>
-        </ListBox.DataTemplates>
-      </ListBox>
-      <v:StartPage x:Name="StartPage" IsVisible="False" />
-    </Panel>
+            <Button Name="OrbitEdit" Classes="cmd" Grid.Column="2" VerticalAlignment="Top" ToolTip.Tip="Change what this Orbit shows, its name or color">
+              <StackPanel Orientation="Horizontal"><v:Symbol Key="EditIcon" Margin="0,0,7,0" /><TextBlock Text="Edit" VerticalAlignment="Center" /></StackPanel>
+            </Button>
+          </Grid>
+          <Rectangle Height="1" Fill="{DynamicResource DividerStrokeColorDefaultBrush}" Margin="0,12,0,10" />
+          <WrapPanel Name="GroupBar" />
+        </StackPanel>
+      </Border>
+
+        <DataGrid Name="Grid" Grid.Row="2" x:DataType="vm:ItemViewModel" IsReadOnly="True" SelectionMode="Extended" Margin="2,2,0,0"
+                  CanUserResizeColumns="True" CanUserSortColumns="True" HeadersVisibility="Column" ColumnHeaderHeight="30"
+                  Background="Transparent" RowHeight="32">
+          <DataGrid.Columns>
+            <DataGridTemplateColumn Header="Name" Width="320" MinWidth="100" Tag="Name" SortMemberPath="Name">
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate x:DataType="vm:ItemViewModel">
+                  <Grid ColumnDefinitions="Auto,*" Margin="2,0,0,0">
+                    <Panel Width="20" Height="20" VerticalAlignment="Center">
+                      <v:FolderPicture IsVisible="{Binding IsPlainFolder}" />
+                      <Image Source="{Binding Icon}" IsVisible="{Binding HasIcon}" />
+                      <v:Symbol Key="FileIcon" Size="18" Classes="secondary" IsVisible="{Binding NoIcon}" />
+                    </Panel>
+                    <TextBlock Grid.Column="1" Text="{Binding Name}" Margin="9,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                  </Grid>
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <!-- Shown when a folder in the list has rules. -->
+            <DataGridTemplateColumn Header="Rules" Width="80" MinWidth="50" Tag="Rules" IsVisible="False" CanUserSort="False">
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate x:DataType="vm:ItemViewModel">
+                  <Button Classes="pillbutton" Tag="rules" IsVisible="{Binding HasRules}" ToolTip.Tip="{Binding RuleTip}" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                      <v:Symbol Key="RuleIcon" Classes="accent" Size="11" Margin="0,0,5,0" />
+                      <TextBlock Text="{Binding RuleCount}" FontSize="12" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </Button>
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <!-- All values in one column (View → All attributes in one column); otherwise a column per attribute, added in code. -->
+            <DataGridTemplateColumn Header="Attributes" Width="200" MinWidth="60" Tag="Tags" SortMemberPath="TagsSort" IsVisible="False">
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate x:DataType="vm:ItemViewModel">
+                  <ItemsControl ItemsSource="{Binding Tags}" ItemTemplate="{StaticResource ChipTemplate}" VerticalAlignment="Center" ClipToBounds="True">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                  </ItemsControl>
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTemplateColumn Header="Location" Width="260" MinWidth="60" Tag="Location" SortMemberPath="Folder" IsVisible="False">
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate x:DataType="vm:ItemViewModel">
+                  <TextBlock Classes="secondary" Text="{Binding Folder}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTemplateColumn Header="Date modified" Width="150" MinWidth="60" Tag="Modified" SortMemberPath="ModifiedText">
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate x:DataType="vm:ItemViewModel">
+                  <TextBlock Classes="secondary" Text="{Binding ModifiedText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTemplateColumn Header="Type" Width="140" MinWidth="50" Tag="Type" SortMemberPath="Kind">
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate x:DataType="vm:ItemViewModel">
+                  <TextBlock Classes="secondary" Text="{Binding Kind}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTemplateColumn Header="Size" Width="150" MinWidth="50" Tag="Size" SortMemberPath="SizeText">
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate x:DataType="vm:ItemViewModel">
+                  <TextBlock Classes="secondary" Text="{Binding SizeText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+          </DataGrid.Columns>
+        </DataGrid>
+
+        <ListBox Name="IconList" Grid.Row="2" SelectionMode="Multiple" Background="Transparent" IsVisible="False" Padding="6,6,0,0">
+          <ListBox.ItemsPanel>
+            <ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+          </ListBox.ItemsPanel>
+          <ListBox.DataTemplates>
+            <DataTemplate DataType="vm:GroupHeader">
+              <v:GroupHeading Key="{Binding Key}" Count="{Binding Count}" InIcons="True" />
+            </DataTemplate>
+            <DataTemplate DataType="vm:ItemViewModel">
+              <StackPanel Width="{DynamicResource TileWidth}" Opacity="{Binding ItemOpacity}" ToolTip.Tip="{Binding Name}">
+                <Panel Height="{DynamicResource TileSize}" Margin="0,4,0,6">
+                  <v:FolderPicture IsVisible="{Binding IsPlainFolder}" Width="{DynamicResource TileSize}" Height="{DynamicResource TileSize}" />
+                  <Image Source="{Binding Thumbnail}" IsVisible="{Binding HasThumbnail}" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Center" VerticalAlignment="Bottom" />
+                  <v:Symbol Key="FileIcon" Classes="secondary" Size="48" Thickness="1.4" IsVisible="{Binding NoThumbnail}" />
+                </Panel>
+                <TextBlock Text="{Binding Name}" TextAlignment="Center" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Height="34" LineHeight="16" MaxLines="2" Margin="4,0" FontSize="12" />
+                <!-- Fixed heights everywhere, so tiles line up -->
+                <ItemsControl ItemsSource="{Binding Tags}" HorizontalAlignment="Center" Margin="0,3,0,2" Height="10" ClipToBounds="False">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:TagChip">
+                      <v:TagGlyph Icon="{Binding Icon}" Fill="{Binding Brush}" Width="14" Height="14" Margin="1,-2" ToolTip.Tip="{Binding FullName}" />
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </DataTemplate>
+          </ListBox.DataTemplates>
+        </ListBox>
+
+      <ProgressBar Name="LoadingBar" Grid.Row="2" IsIndeterminate="True" Height="2" VerticalAlignment="Top" Margin="0,30,0,0" IsVisible="False" />
+      <StackPanel Name="ErrorPanel" Grid.Row="2" VerticalAlignment="Center" HorizontalAlignment="Center" IsVisible="False">
+        <v:Symbol Key="WarningIcon" Classes="secondary" Size="32" Thickness="1.4" />
+        <TextBlock Name="ErrorPanelText" Classes="secondary" Margin="0,10,0,0" TextWrapping="Wrap" MaxWidth="360" TextAlignment="Center" />
+      </StackPanel>
+      <TextBlock Name="EmptyText" Grid.Row="2" Classes="tertiary" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" IsHitTestVisible="False" IsVisible="False" />
+      <v:StartPage x:Name="StartPage" Grid.Row="1" Grid.RowSpan="2" IsVisible="False" />
+      <v:WelcomePage x:Name="WelcomePage" Grid.Row="1" Grid.RowSpan="2" IsVisible="False" />
+    </Grid>
+
+    <Grid Name="StatusBar" Grid.Row="4" ColumnDefinitions="*,Auto" Margin="12,4,20,14">
+      <TextBlock Classes="secondary" Text="{Binding SelectedTab.Status, FallbackValue=''}" FontSize="12" TextTrimming="CharacterEllipsis" />
+      <TextBlock Name="SelectionText" Classes="secondary" Grid.Column="1" FontSize="12" Margin="12,0,0,0" />
+    </Grid>
   </Grid>
 </UserControl>

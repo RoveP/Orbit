@@ -13,7 +13,7 @@ using TextMateSharp.Grammars;
 namespace Orbit.Desktop.Views;
 
 /// <summary>
-/// The preview at the window's right edge: pictures, PDF pages, code and text with colors, what's in a folder, a still of videos,
+/// The preview at the window's right edge: pictures, PDF pages, formatted Markdown, code and text with colors, what's in a folder, a still of videos,
 /// and the system's own thumbnail or icon for the rest; the item's values and facts below. Videos and sound play in Quick Look
 /// (Avalonia has no player). Nothing online-only is downloaded for a preview.
 /// </summary>
@@ -38,6 +38,10 @@ public partial class PreviewPane : UserControl
     private TextMate.Installation? _textMate;
     private RegistryOptions? _grammars;
     private ThemeName _theme;
+    /// <summary>Markdown as its source rather than formatted: remembered until Orbit quits.</summary>
+    private static bool _markdownSource;
+    private string _markdownText = "";
+    private (string? Path, Vector Offset) _formattedAt;
 
     public event Action? CloseRequested;
 
@@ -47,6 +51,7 @@ public partial class PreviewPane : UserControl
         CloseButton.Click += (_, _) => CloseRequested?.Invoke();
         OpenButton.Click += (_, _) => { if (_shown.Count == 1) _tab?.Open(_shown[0]); };
         PlayButton.Click += (_, _) => Play();
+        SourceButton.Click += (_, _) => { _markdownSource = SourceButton.IsChecked == true; ShowMarkdownOrSource(); };
         PlayBadge.PointerPressed += (_, e) => { Play(); e.Handled = true; };
         PdfScroll.ScrollChanged += (_, _) => _ = RenderMorePages(_cts?.Token ?? default);
         Code.Options.EnableHyperlinks = false;
@@ -124,7 +129,10 @@ public partial class PreviewPane : UserControl
 
     private void Reset()
     {
-        foreach (var c in new Control[] { MessagePanel, PicturePanel, PlayBadge, PdfScroll, FolderScroll, FolderMore, Code, Loading, Details, OpenButton, PlayButton, MessageIcon })
+        if (FormattedScroll.IsVisible) _formattedAt = (_path, FormattedScroll.Offset); // the file may have been saved: stay at the same place
+        Formatted.Clear();
+        _markdownText = "";
+        foreach (var c in new Control[] { MessagePanel, PicturePanel, PlayBadge, PdfScroll, FolderScroll, FolderMore, Code, FormattedScroll, SourceButton, Loading, Details, OpenButton, PlayButton, MessageIcon })
             c.IsVisible = false;
         Heading.Text = "Preview";
         Picture.Source = null;
@@ -146,10 +154,11 @@ public partial class PreviewPane : UserControl
 
     private void ShowMessage(string text, Bitmap? icon = null)
     {
-        PicturePanel.IsVisible = Code.IsVisible = PdfScroll.IsVisible = FolderScroll.IsVisible = false;
+        PicturePanel.IsVisible = Code.IsVisible = FormattedScroll.IsVisible = PdfScroll.IsVisible = FolderScroll.IsVisible = false;
         MessageText.Text = text;
         MessageIcon.Source = icon;
         MessageIcon.IsVisible = icon != null;
+        MessageGlyph.IsVisible = icon == null;
         MessagePanel.IsVisible = true;
     }
 
@@ -160,18 +169,19 @@ public partial class PreviewPane : UserControl
         Details.IsVisible = true;
         NameText.Text = item.Name;
         Chips.ItemsSource = item.Tags;
-        AddFact("Kind", item.Kind);
-        if (item.SizeText.Length > 0) AddFact("Size", item.SizeText);
-        if (item.ModifiedText.Length > 0) AddFact(item.Trashed != null ? "Deleted" : "Modified", item.ModifiedText);
-        if (!item.IsInArchive && item.Entry.Created is { Year: > 1970 } created) AddFact("Created", created.ToString("g"));
-        AddFact(item.Trashed != null ? "From" : "Where", item.Location);
+        Chips.IsVisible = item.Tags.Count > 0;
+        AddFact("Type", item.Kind);
+        if (item.SizeText.Length > 0) AddFact("Size", item.IsDirectory ? item.SizeText : $"{item.SizeText}  ({item.Size:N0} bytes)");
+        if (item.ModifiedText.Length > 0) AddFact(item.Trashed != null ? "Deleted" : "Modified", item.Modified.ToString("f"));
+        if (!item.IsInArchive && item.Entry.Created is { Year: > 1970 } created) AddFact("Created", created.ToString("f"));
+        AddFact(item.Trashed != null ? "From" : "Location", item.Location);
     }
 
     private void AddFact(string label, string value)
     {
         Facts.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-        var l = new TextBlock { Text = label, FontSize = 12, Opacity = 0.55, Margin = new Thickness(0, 1, 14, 1) };
-        var v = new SelectableTextBlock { Text = value, FontSize = 12, TextWrapping = TextWrapping.Wrap, MaxLines = 3, Margin = new Thickness(0, 1) };
+        var l = new TextBlock { Text = label, FontSize = 12, Classes = { "secondary" }, Margin = new Thickness(0, 3, 14, 0) };
+        var v = new SelectableTextBlock { Text = value, FontSize = 12, TextWrapping = TextWrapping.Wrap, MaxLines = 3, Margin = new Thickness(0, 3, 0, 0) };
         Grid.SetRow(l, _factRow);
         Grid.SetRow(v, _factRow++);
         Grid.SetColumn(v, 1);
@@ -352,7 +362,29 @@ public partial class PreviewPane : UserControl
         if (longest < 5000) SetGrammar(Path.GetFileName(path));
         Code.ScrollToHome();
         Code.IsVisible = true;
+        if (Path.GetExtension(path).ToLowerInvariant() is ".md" or ".markdown")
+        {
+            _markdownText = text;
+            SourceButton.IsVisible = true;
+            SourceButton.IsChecked = _markdownSource;
+            ShowMarkdownOrSource();
+        }
         AddFact("Lines", (truncated ? "more than " : "") + lines.ToString("N0"));
+    }
+
+    /// <summary>Formatted, or (the { } button) as it's written.</summary>
+    private void ShowMarkdownOrSource()
+    {
+        if (!_markdownSource)
+            try
+            {
+                Formatted.Show(_markdownText, Path.GetDirectoryName(_path));
+                FormattedScroll.UpdateLayout();
+                FormattedScroll.Offset = _formattedAt.Path == _path ? _formattedAt.Offset : default;
+            }
+            catch { Code.IsVisible = true; FormattedScroll.IsVisible = false; return; } // the source is still something
+        FormattedScroll.IsVisible = !_markdownSource;
+        Code.IsVisible = _markdownSource;
     }
 
     private static ThemeName ThemeFor(ThemeVariant v) => v == ThemeVariant.Dark ? ThemeName.DarkPlus : ThemeName.LightPlus;

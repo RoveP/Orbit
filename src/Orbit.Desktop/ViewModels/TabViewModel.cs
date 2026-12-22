@@ -43,8 +43,8 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
     [ObservableProperty] private SortColumn? _thenBy;
     [ObservableProperty] private bool _thenDescending;
     [ObservableProperty] private GroupBy _groupBy;
-    /// <summary>The attribute grouped by when <see cref="GroupBy"/> is Attribute.</summary>
-    [ObservableProperty] private long? _groupAttribute;
+    /// <summary>The attributes grouped by when <see cref="GroupBy"/> is Attribute: groups inside groups, outermost first.</summary>
+    [ObservableProperty] private IReadOnlyList<long> _groupAttributes = [];
     /// <summary>The attribute sorted by when <see cref="SortColumn"/> is Attribute.</summary>
     [ObservableProperty] private long? _sortAttribute;
 
@@ -53,22 +53,105 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
     public bool IsTrash => Current.IsTrash;
     public bool IsArchive => Current.IsArchive;
     /// <summary>The list holds search results from below a folder, or from the whole computer.</summary>
-    public bool IsSearching => Current.IsSearch || (Current.Kind is LocationKind.Folder or LocationKind.Start && SearchText.Trim().Length > 0);
+    public bool IsSearching => Current.IsSearch || (Current.Kind is LocationKind.Folder or LocationKind.Start or LocationKind.Welcome && SearchText.Trim().Length > 0);
     /// <summary>The Home page is showing (not results of a search typed on it).</summary>
     public bool IsStartPage => Current.IsStart && SearchText.Trim().Length == 0;
+    /// <summary>The Welcome page is showing.</summary>
+    public bool IsWelcomePage => Current.IsWelcome && SearchText.Trim().Length == 0;
+    /// <summary>A page rather than a list of items.</summary>
+    public bool IsPage => IsStartPage || IsWelcomePage;
+    /// <summary>The Orbit shown, or null; and its color, for the tab's icon.</summary>
+    public OrbitDef? ShownOrbit => Orbits.Get(Current.OrbitId);
+    public Avalonia.Media.IBrush? OrbitBrush => ShownOrbit is { } o ? Orbits.BrushOf(o) : null;
+    /// <summary>The attributes an Orbit is about: the ones it shows any value of, then those of its single values.</summary>
+    public IReadOnlyList<long> OrbitAttributes => Current.OrbitId == null ? []
+        : Current.AttributeIds.Concat(Current.TagIds.Select(id => App.Tags.GetTag(id)?.AttributeId ?? 0)).Where(a => a != 0 && App.Tags.GetAttribute(a) != null).Distinct().ToList();
+    /// <summary>Every item once, however many groups <see cref="Items"/> shows it in.</summary>
+    public IReadOnlyList<ItemViewModel> AllItems => _all;
     /// <summary>Tag views, search results and the Trash mix folders: they show where each item is (or came from).</summary>
     public bool ShowLocation => Current.IsTagView || Current.IsTrash || IsSearching;
     /// <summary>Files can be created, renamed, moved and tagged here (not on the Home page, in an archive or in the Trash).</summary>
-    public bool AllowsFileActions => !Current.IsArchive && !Current.IsTrash && !IsStartPage;
+    public bool AllowsFileActions => !Current.IsArchive && !Current.IsTrash && !IsPage;
+    private static string ThisComputer => OperatingSystem.IsWindows() ? "this PC" : "this Mac";
     public string SearchPlaceholder => Current.Kind switch
     {
-        LocationKind.Folder => "Search " + TitleOf(Current),
-        LocationKind.Start => OperatingSystem.IsWindows() ? "Search this PC" : "Search this Mac",
-        LocationKind.Archive => "Filter " + Path.GetFileName(Current.Archive),
-        LocationKind.Trash => "Filter the " + App.Shell.TrashName,
+        LocationKind.Folder => $"Search {TitleOf(Current)}  ·  tag:Work ext:pdf",
+        LocationKind.Start or LocationKind.Welcome => $"Search {ThisComputer}  ·  tag:Work ext:pdf",
+        LocationKind.Archive => $"Filter {Path.GetFileName(Current.Archive)}  ·  ext:pdf",
+        LocationKind.Trash => $"Filter the {App.Shell.TrashName}  ·  ext:pdf  tag:…",
+        LocationKind.Tags when Current.OrbitId != null => $"Filter {TitleOf(Current)}  ·  team:red  ext:pdf  dm:thisweek",
+        LocationKind.Tags => "Filter  ·  ext:pdf  dm:thisweek  tag:…",
         _ => "Filter",
     };
-    public bool CanGoUp => Current.IsArchive || Current.Folder is { } f && f != "/" && Path.GetDirectoryName(f.TrimEnd(Path.DirectorySeparatorChar)) != null;
+
+    // ---------- the address bar and the tab's icon ----------
+
+    /// <summary>One step of the address bar: its name and where it goes.</summary>
+    public sealed record Crumb(string Name, Location Target);
+    /// <summary>An icon in a tab: an attribute's (no color of its own) or a value's.</summary>
+    public sealed record TabIcon(string Icon, Avalonia.Media.IBrush Brush);
+
+    public IReadOnlyList<Crumb> Crumbs => CrumbsOf(Current);
+    /// <summary>The address bar's icon, and the tab's when it has no other.</summary>
+    public string LocationGlyph => Current.Kind switch
+    {
+        LocationKind.Folder => "FolderIcon", LocationKind.Search => "SearchIcon", LocationKind.Trash => "TrashIcon",
+        LocationKind.Archive => "ArchiveIcon", LocationKind.Start => "HomeIcon", _ => "TagIcon",
+    };
+    /// <summary>In an attribute view: an icon per attribute, then one per value in its color; an Orbit has its own.</summary>
+    public IReadOnlyList<TabIcon> TabIcons => ShownOrbit is { } o ? [new(Orbits.Icon, Orbits.BrushOf(o))]
+        : !Current.IsTagView ? []
+        : [.. Current.AttributeIds.Select(id => App.Tags.GetAttribute(id)).OfType<TagAttribute>().Select(a => new TabIcon(a.Icon, NeutralIcon)),
+           .. TagCatalog.OrderedTags(Current.TagIds).Select(t => new TabIcon(t.Icon, TagLook.Brush(t.Color)))];
+    private static readonly Avalonia.Media.IBrush NeutralIcon = TagLook.Brush("#9A9A9A");
+    /// <summary>A folder's own icon, for its tab.</summary>
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ShowTabGlyph))] private Avalonia.Media.Imaging.Bitmap? _tabImage;
+    public bool TabIsPlainFolder => Current.Folder is { } f && FileIdentity.GetEntry(f) is { } e && Thumbnails.IsPlainFolder(e);
+    public bool ShowTabGlyph => TabImage == null && !TabIsPlainFolder && TabIcons.Count == 0;
+
+    private static List<Crumb> CrumbsOf(Location loc)
+    {
+        switch (loc.Kind)
+        {
+            case LocationKind.Tags when loc.OrbitId != null: return [new("Orbits", loc), new(TitleOf(loc), loc)];
+            case LocationKind.Tags: return [new("Attributes", loc), new(TagTitle(loc), loc)];
+            case LocationKind.Start: return [new("Home", loc)];
+            case LocationKind.Welcome: return [new("Welcome to Orbit", loc)];
+            case LocationKind.Trash: return [new(App.Shell.TrashName, loc)];
+            case LocationKind.Search: return [new("Home", Location.Start), new("Search results", loc)];
+        }
+        var list = new List<Crumb>();
+        var folder = loc.IsArchive ? Path.GetDirectoryName(loc.Archive) ?? "" : loc.Folder!;
+        var root = Path.GetPathRoot(folder) is { Length: > 0 } r ? r : "/";
+        list.Add(new(TitleOf(Location.ForFolder(root)).TrimEnd('\\'), Location.ForFolder(root)));
+        var acc = root;
+        foreach (var part in folder[Math.Min(root.Length, folder.Length)..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            acc = Path.Combine(acc, part);
+            list.Add(new(part, Location.ForFolder(acc)));
+        }
+        if (!loc.IsArchive) return list;
+        list.Add(new(Path.GetFileName(loc.Archive), Location.ForArchive(loc.Archive)));
+        var inner = "";
+        foreach (var part in loc.Inner.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            inner = inner.Length == 0 ? part : inner + "/" + part;
+            list.Add(new(part, Location.ForArchive(loc.Archive, inner)));
+        }
+        return list;
+    }
+
+    private async void ShowLocationLook()
+    {
+        foreach (var n in new[] { nameof(Crumbs), nameof(LocationGlyph), nameof(TabIcons), nameof(TabIsPlainFolder), nameof(ShowTabGlyph) }) OnPropertyChanged(n);
+        var loc = Current;
+        TabImage = null;
+        if (loc.Folder is not { } f || TabIsPlainFolder || FileIdentity.GetEntry(f) is not { } e) return;
+        var image = await Thumbnails.IconAsync(e, 32);
+        if (Current == loc) TabImage = image;
+    }
+    /// <summary>A folder at the top, and every view that isn't a folder, goes up to the Home page.</summary>
+    public bool CanGoUp => Current.IsTagView || Current.IsSearch || Current.IsArchive || Current.Folder is { } f && f != "/" && Path.GetDirectoryName(f.TrimEnd(Path.DirectorySeparatorChar)) != null;
 
     /// <summary>Set by the view: the items currently selected.</summary>
     public IReadOnlyList<ItemViewModel> Selection { get; set; } = [];
@@ -93,7 +176,11 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
         });
         _searchDebounce.Stop();
         RestoreView();
+        ShowLocationLook();
+        FileClipboard.CutChanged += OnCutChanged;
         TagCatalog.Changed += OnTagsChanged;
+        Orbits.Changed += OnOrbitsChanged;
+        Rules.Changed += OnRulesChanged;
         Watch(location.IsTrash ? TrashItems.Folder : location.Folder);
         _ = LoadAsync(clear: true);
     }
@@ -108,39 +195,91 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
         return t;
     }
 
+    private bool _keepView;
+
+    /// <summary>A tab showing an Orbit follows it: new name, new contents. A deleted Orbit leaves its view behind, unnamed.</summary>
+    private void OnOrbitsChanged()
+    {
+        if (Current.OrbitId == null || FollowOrbit()) return;
+        Title = TitleOf(Current);
+        PathText = Describe(Current);
+        ShowLocationLook();
+        foreach (var n in new[] { nameof(ShownOrbit), nameof(OrbitBrush), nameof(SearchPlaceholder) }) OnPropertyChanged(n);
+    }
+
+    /// <summary>Shows what the tab's Orbit is now, in place. False when nothing about it changed.</summary>
+    private bool FollowOrbit()
+    {
+        var now = Fresh(Current);
+        if (now == Current) return false;
+        _keepView = true;
+        Current = now;
+        _keepView = false;
+        RememberView();
+        return true;
+    }
+
+    /// <summary>An Orbit as it is now (it may have been edited or deleted since the tab was there); other places as they are.</summary>
+    private static Location Fresh(Location loc)
+    {
+        if (loc.OrbitId == null) return loc;
+        if (Orbits.Resolve(loc.OrbitId) is { } now) return now;
+        var left = loc.AsOrbit(null);
+        return left.IsEmptyTagView ? Location.Start : left;
+    }
+
+    private void OnCutChanged()
+    {
+        foreach (var i in _all.Concat(Items)) i.RefreshOpacity();
+    }
+
+    private void OnRulesChanged()
+    {
+        foreach (var i in _all.Concat(Items).Where(i => i.IsDirectory)) i.RefreshRules();
+    }
+
     private void OnTagsChanged()
     {
+        if (GroupBy == GroupBy.Attribute && !GroupAttributes.All(TagCatalog.AttributeExists))
+        {
+            GroupAttributes = GroupAttributes.Where(TagCatalog.AttributeExists).ToList();
+            if (GroupAttributes.Count == 0) GroupBy = GroupBy.None;
+        }
+        if (FollowOrbit()) return;
         // A deleted value or attribute drops out of a tag view.
-        if (Current is { IsTagView: true } loc && (loc.TagIds.Concat(loc.Exclude).Any(id => !TagCatalog.Exists(id)) || loc.AttributeIds.Any(a => !TagCatalog.AttributeExists(a))))
+        if (Current is { IsTagView: true, OrbitId: null } loc && (loc.TagIds.Concat(loc.Exclude).Any(id => !TagCatalog.Exists(id)) || loc.AttributeIds.Any(a => !TagCatalog.AttributeExists(a))))
         {
             var next = loc.WithFilter(loc.TagIds.Where(TagCatalog.Exists).ToArray(), loc.AttributeIds.Where(TagCatalog.AttributeExists).ToArray(),
                 loc.Exclude.Where(TagCatalog.Exists).ToArray());
             Current = next.IsEmptyTagView ? Location.Start : next;
             return;
         }
-        if (GroupBy == GroupBy.Attribute && GroupAttribute is { } ga && !TagCatalog.AttributeExists(ga)) { GroupBy = GroupBy.None; GroupAttribute = null; }
         if (SortColumn == SortColumn.Attribute && SortAttribute is { } sa && !TagCatalog.AttributeExists(sa)) { SortColumn = SortColumn.Name; SortAttribute = null; }
         Title = TitleOf(Current);
-        if (Current.IsTagView) PathText = Describe(Current);
+        if (Current.IsTagView) { PathText = Describe(Current); ShowLocationLook(); }
         _ = LoadAsync();
     }
 
-    public FolderView CurrentView => new(IconSize, SortColumn, SortDescending, ThenBy, ThenDescending, GroupBy, GroupAttribute, SortAttribute);
+    public FolderView CurrentView => new(IconSize, SortColumn, SortDescending, ThenBy, ThenDescending, GroupBy, GroupAttributes.Count > 0 ? GroupAttributes[0] : null, SortAttribute, GroupAttributes.ToArray());
 
     private void RestoreView()
     {
         var v = App.Settings.ViewFor(Current);
+        // An Orbit seen for the first time is grouped by the attribute it's about (Red team: by Team).
+        if (Current.OrbitId != null && !App.Settings.FolderViews.ContainsKey(Current.ViewKey) && OrbitAttributes is [var first, ..])
+            v = v with { Group = GroupBy.Attribute, GroupAttributes = [first] };
         _restoringView = true;
         try
         {
             IconSize = v.IconSize;
             SortColumn = v.Sort; SortDescending = v.Descending;
             ThenBy = v.ThenBy; ThenDescending = v.ThenDescending;
-            GroupBy = v.Group;
-            GroupAttribute = v.GroupAttribute;
+            // Attributes deleted since drop out; without any left there's no grouping.
+            var groups = v.Group != GroupBy.Attribute ? [] : (v.GroupAttributes ?? (v.GroupAttribute is { } g ? [g] : [])).Where(a => App.Tags.GetAttribute(a) != null).Distinct().ToList();
+            GroupAttributes = groups;
+            GroupBy = v.Group == GroupBy.Attribute && groups.Count == 0 ? GroupBy.None : v.Group;
             SortAttribute = v.SortAttribute;
-            // An attribute that was deleted since: back to no grouping / sort by name.
-            if (GroupBy == GroupBy.Attribute && (GroupAttribute is not { } ga || App.Tags.GetAttribute(ga) == null)) { GroupBy = GroupBy.None; GroupAttribute = null; }
+            // An attribute that was deleted since: back to sort by name.
             if (SortColumn == SortColumn.Attribute && (SortAttribute is not { } sa || App.Tags.GetAttribute(sa) == null)) { SortColumn = SortColumn.Name; SortAttribute = null; SortDescending = false; }
             if (ThenBy == SortColumn.Attribute) ThenBy = null;
         }
@@ -194,10 +333,24 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
 
     public void SetGroupBy(GroupBy g, long? attribute = null)
     {
-        if (g != GroupBy.Attribute) attribute = null;
-        if (GroupBy == g && GroupAttribute == attribute) return;
-        GroupAttribute = attribute;
+        if (g == GroupBy.Attribute && attribute == null) g = GroupBy.None;
+        long[] attributes = g == GroupBy.Attribute ? [attribute!.Value] : [];
+        if (GroupBy == g && GroupAttributes.SequenceEqual(attributes)) return;
+        GroupAttributes = attributes;
         GroupBy = g;
+        RememberView();
+        Resort();
+    }
+
+    /// <summary>
+    /// Groups by an attribute inside the levels there are ("Team, then Feature within each team"), or stops grouping by it.
+    /// </summary>
+    public void ToggleGroupLevel(long attribute)
+    {
+        if (GroupBy != GroupBy.Attribute || GroupAttributes.Count == 0) { SetGroupBy(GroupBy.Attribute, attribute); return; }
+        var on = GroupAttributes.Contains(attribute);
+        if (on && GroupAttributes.Count == 1) { SetGroupBy(GroupBy.None); return; }
+        GroupAttributes = on ? GroupAttributes.Where(a => a != attribute).ToList() : [.. GroupAttributes, attribute];
         RememberView();
         Resort();
     }
@@ -241,7 +394,7 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
 
     private void NotifyMode()
     {
-        foreach (var n in new[] { nameof(IsTagView), nameof(IsTrash), nameof(IsArchive), nameof(IsSearching), nameof(IsStartPage), nameof(AllowsFileActions), nameof(ShowLocation) })
+        foreach (var n in new[] { nameof(IsTagView), nameof(IsTrash), nameof(IsArchive), nameof(IsSearching), nameof(IsStartPage), nameof(IsWelcomePage), nameof(IsPage), nameof(AllowsFileActions), nameof(ShowLocation), nameof(ShownOrbit), nameof(OrbitBrush) })
             OnPropertyChanged(n);
     }
 
@@ -259,10 +412,11 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(SearchPlaceholder));
         OnPropertyChanged(nameof(CanGoUp));
         NotifyHistory();
-        RestoreView();
+        if (!_keepView) RestoreView();
         Watch(value.IsTrash ? TrashItems.Folder : value.Folder);
         PathText = Describe(value);
         Title = TitleOf(value);
+        ShowLocationLook();
         _ = LoadAsync(clear: true);
     }
 
@@ -276,7 +430,9 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
     public static string Describe(Location loc) => loc.Kind switch
     {
         LocationKind.Trash => App.Shell.TrashName,
+        LocationKind.Tags when loc.OrbitId != null => "Orbits › " + TitleOf(loc),
         LocationKind.Tags => "Attributes: " + TagTitle(loc),
+        LocationKind.Welcome => "Welcome to Orbit",
         LocationKind.Start => "Home",
         LocationKind.Search => loc.Query,
         LocationKind.Archive => loc.Inner.Length == 0 ? loc.Archive : Path.Combine(loc.Archive, loc.Inner.Replace('/', Path.DirectorySeparatorChar)),
@@ -301,8 +457,9 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
     public static string TitleOf(Location loc)
     {
         if (loc.IsTrash) return App.Shell.TrashName;
-        if (loc.IsTagView) return TagTitle(loc);
+        if (loc.IsTagView) return Orbits.Get(loc.OrbitId)?.Name ?? TagTitle(loc);
         if (loc.IsStart) return "Home";
+        if (loc.IsWelcome) return "Welcome";
         if (loc.IsSearch) return "Search: " + loc.Query;
         if (loc.IsArchive) return Path.GetFileName(loc.Inner.Length == 0 ? loc.Archive : loc.Inner);
         var f = loc.Folder!;
@@ -318,7 +475,7 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
     {
         if (_back.Count == 0) return;
         _forward.Push(Current);
-        Current = _back.Pop();
+        Current = Fresh(_back.Pop());
     }
 
     [RelayCommand(CanExecute = nameof(CanGoForward))]
@@ -326,7 +483,7 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
     {
         if (_forward.Count == 0) return;
         _back.Push(Current);
-        Current = _forward.Pop();
+        Current = Fresh(_forward.Pop());
     }
 
     [RelayCommand(CanExecute = nameof(CanGoUp))]
@@ -338,6 +495,7 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
             else NavigateFolder(Path.GetDirectoryName(Current.Archive)!);
             return;
         }
+        if (Current.IsTagView || Current.IsSearch) { Navigate(Location.Start); return; }
         if (Current.Folder is not { } f) return;
         var parent = Path.GetDirectoryName(f.TrimEnd(Path.DirectorySeparatorChar));
         if (parent == null && f != "/") parent = "/";
@@ -360,6 +518,7 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
         var text = typed.Length > 1 && typed[0] == '"' && typed.IndexOf('"', 1) == typed.Length - 1 ? typed[1..^1] : typed;
         if (text == "~" || text.StartsWith("~/")) text = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + text[1..];
         if (text.Equals("home", StringComparison.OrdinalIgnoreCase)) { Navigate(Location.Start); return; }
+        if (text.Equals("welcome", StringComparison.OrdinalIgnoreCase)) { Navigate(Location.Welcome); return; }
         if (text.Equals(App.Shell.TrashName, StringComparison.OrdinalIgnoreCase)) { Navigate(Location.Trash); return; }
         // A path has a separator in it (or is ~, . or ..); a bare word is a search, also when a folder here has that name.
         if (text.Contains('/') || text.Contains(Path.DirectorySeparatorChar) || text is "." or ".." || OperatingSystem.IsWindows() && text.Contains(':') && Path.IsPathRooted(text)) try
@@ -412,9 +571,9 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
         IsLoading = false;
         _all = items;
         Resort();
-        if (IsStartPage) { Status = ""; return; }
-        var folders = _all.Count(r => r.IsDirectory);
-        Status = $"{_all.Count:N0} item{(_all.Count == 1 ? "" : "s")} ({folders:N0} folders, {_all.Count - folders:N0} files)" + (note != null ? $"  ·  {note}" : "");
+        WatchItemFolders(loc.IsTagView ? items : []);
+        if (IsPage) { Status = ""; return; }
+        Status = $"{_all.Count:N0} item{(_all.Count == 1 ? "" : "s")}" + (note != null ? $"  ·  {note}" : "");
     }
 
     /// <summary>Reads a location's items (off the UI thread), with a note for the status bar.</summary>
@@ -422,8 +581,8 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
     {
         static ItemViewModel Item(FileEntry e, bool showFolder) => new(e, Chips(e), showFolder) { FolderSize = e.IsDirectory ? FolderSizes.Cached(e.FullPath) : null };
 
-        if (loc.IsStart && search.Length == 0) return ([], null);
-        if (loc.IsSearch || search.Length > 0 && loc.Kind is LocationKind.Folder or LocationKind.Start)
+        if ((loc.IsStart || loc.IsWelcome) && search.Length == 0) return ([], null);
+        if (loc.IsSearch || search.Length > 0 && loc.Kind is LocationKind.Folder or LocationKind.Start or LocationKind.Welcome)
         {
             var found = await FileSearch.SearchAsync(SearchQuery.Parse(loc.IsSearch ? loc.Query : search, App.Tags), loc.Folder, App.Tags, MaxResults, ct);
             var list = found.Items.Select(e => Item(e, true)).ToList();
@@ -447,7 +606,10 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
                     note = $"{unknown} can't be put back (moved to the {App.Shell.TrashName} by another app)";
                 break;
             default:
-                var hits = App.Tags.QueryGroups(loc.Groups(), loc.Match, loc.Exclude);
+                var groups = loc.Groups();
+                // An attribute without values, or an Orbit whose values were all deleted, has no items (an empty filter would list everything).
+                if (groups.Count == 0 && loc.OrbitId != null || groups.Any(g => g.Count == 0) && (loc.Match == TagMatch.All || groups.All(g => g.Count == 0))) { items = []; break; }
+                var hits = App.Tags.QueryGroups(groups, loc.Match, loc.Exclude);
                 items = hits.Where(h => h.Entry != null && !IsHidden(h.Entry)).Select(h => Item(h.Entry!, true)).ToList();
                 if (hits.Count(h => h.Entry == null) is > 0 and var missing) note = $"{missing} tagged items not found";
                 break;
@@ -469,10 +631,9 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
     /// <summary>Sorts and groups the loaded items again, keeping the selection.</summary>
     public void Resort()
     {
-        var selected = Selection.Select(s => s.FullPath).ToHashSet(FileIdentity.PathComparer);
-        var sorted = Sort(_all).ToList();
-        Items = new ObservableCollection<ItemViewModel>(sorted);
-        RestoreSelection?.Invoke(sorted.Where(r => selected.Contains(r.FullPath)).ToList());
+        var selected = Selection.ToList();
+        Items = new ObservableCollection<ItemViewModel>(Sort(_all));
+        RestoreSelection?.Invoke(selected);
     }
 
     private static List<TagChip> Chips(FileEntry e) => TagCatalog.OrderedTags(App.Tags.GetTagIds(e)).Select(TagLook.Chip).ToList();
@@ -482,18 +643,32 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
         IOrderedEnumerable<ItemViewModel> o;
         if (GroupBy != GroupBy.None)
         {
-            var keys = new Dictionary<ItemViewModel, (int Order, string Name)>();
-            foreach (var i in items) { var k = Grouping.KeyOf(i, GroupBy, GroupAttribute); keys[i] = k; i.GroupName = k.Name; }
-            o = keys.Keys.OrderBy(i => keys[i].Order).ThenBy(i => keys[i].Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(i => i.IsDirectory ? 0 : 1);
+            long?[] levels = GroupBy == GroupBy.Attribute ? GroupAttributes.Select(a => (long?)a).ToArray() : [null];
+            o = items.SelectMany(i => InGroups(i, levels)).OrderBy(i => 0);
+            for (var n = 0; n < levels.Length; n++)
+            {
+                var level = n;
+                o = o.ThenBy(i => i.Groups[level].Order).ThenBy(i => i.Groups[level].Name, StringComparer.CurrentCultureIgnoreCase);
+            }
+            o = o.ThenBy(i => i.IsDirectory ? 0 : 1);
         }
-        else
-        {
-            foreach (var i in items) i.GroupName = "";
-            o = items.OrderBy(i => i.IsDirectory ? 0 : 1);
-        }
+        else o = items.Select(i => i.InGroups([], copy: false)).OrderBy(i => i.IsDirectory ? 0 : 1);
         o = ThenByColumn(o, SortColumn, SortDescending, SortAttribute);
         if (ThenBy is { } then) o = ThenByColumn(o, then, ThenDescending, null);
         return o.ThenBy(i => i.Name, NaturalComparer.Instance);
+    }
+
+    /// <summary>An item's rows: one for every combination of the groups it is in on each level.</summary>
+    private List<ItemViewModel> InGroups(ItemViewModel item, long?[] levels)
+    {
+        List<GroupKey[]> paths = [[]];
+        for (var n = 0; n < levels.Length; n++)
+        {
+            var bottom = n == levels.Length - 1;
+            var keys = Grouping.KeysOf(item, GroupBy, levels[n]).Select(k => k with { IsBottom = bottom }).ToList();
+            paths = paths.SelectMany(p => keys.Select(k => (GroupKey[])[.. p, k])).ToList();
+        }
+        return paths.Select((p, i) => item.InGroups(p, copy: i > 0)).ToList();
     }
 
     private static IOrderedEnumerable<ItemViewModel> ThenByColumn(IOrderedEnumerable<ItemViewModel> o, SortColumn col, bool desc, long? attribute)
@@ -522,9 +697,9 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
         };
     }
 
-    private static bool IsHidden(FileEntry e) =>
-        e.Name.StartsWith('.') || (e.Attributes & FileAttributes.Hidden) != 0 ||
-        (OperatingSystem.IsMacOS() && e.Name is "Icon\r");
+    private static bool IsHidden(FileEntry e) => !App.Settings.ShowHidden &&
+        (        e.Name.StartsWith('.') || (e.Attributes & FileAttributes.Hidden) != 0 ||
+        (OperatingSystem.IsMacOS() && e.Name is "Icon\r"));
 
     private void Watch(string? folder)
     {
@@ -541,6 +716,34 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
         }
         catch { _watcher = null; }
     }
+
+    private readonly List<FileSystemWatcher> _itemWatchers = [];
+    private HashSet<string> _itemFolders = [];
+
+    /// <summary>
+    /// An attribute view has no folder of its own to watch: it watches the ones its items are in (the first 100), so items
+    /// renamed or deleted elsewhere show it here too.
+    /// </summary>
+    private void WatchItemFolders(IReadOnlyList<ItemViewModel> items)
+    {
+        var folders = items.Select(i => i.Location).Distinct(FileIdentity.PathComparer).Take(100).ToHashSet(FileIdentity.PathComparer);
+        if (folders.SetEquals(_itemFolders)) return;
+        _itemFolders = folders;
+        foreach (var w in _itemWatchers) w.Dispose();
+        _itemWatchers.Clear();
+        foreach (var f in folders)
+            try
+            {
+                var w = new FileSystemWatcher(f) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName };
+                w.Renamed += (_, _) => QueueReload();
+                w.Deleted += (_, _) => QueueReload();
+                w.EnableRaisingEvents = true;
+                _itemWatchers.Add(w);
+            }
+            catch { /* gone, or a network drive without notifications */ }
+    }
+
+    private void QueueReload() => Dispatcher.UIThread.Post(() => { _fsDebounce.Stop(); _fsDebounce.Start(); });
 
     // ---------- actions on items (the view asks for names and confirmations) ----------
 
@@ -629,7 +832,7 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
             FolderSizes.CalculateAsync(folders, (path, size) => Dispatcher.UIThread.Post(() =>
             {
                 // By path: a refresh may have replaced the items meanwhile.
-                foreach (var i in _all.Where(i => i.IsDirectory && i.FullPath == path)) i.FolderSize = size;
+                foreach (var i in _all.Concat(Items).Where(i => i.IsDirectory && i.FullPath == path)) i.FolderSize = size;
             }), cts.Token).GetAwaiter().GetResult();
             return true;
         });
@@ -768,10 +971,61 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
         return pairs.Select(p => p.Copy).ToList();
     }
 
-    /// <summary>"report copy.pdf", "report copy 2.pdf", …; folders "Photos copy".</summary>
-    public static string CopyName(string path)
+    /// <summary>
+    /// Paste: copies (or, after Cut, moves) files into this folder, or into <paramref name="into"/>. A copy whose name is taken gets "name copy"; a move never
+    /// replaces anything. Values go along either way. Returns the new paths.
+    /// </summary>
+    public async Task<List<string>> PasteAsync(IReadOnlyList<string> sources, bool move, string? into = null)
     {
-        var folder = Path.GetDirectoryName(path)!;
+        if ((into ?? Current.Folder) is not { } folder || sources.Count == 0) return [];
+        var snapshot = TagCarry.Capture(sources);
+        var pairs = new List<(string Source, string Copy)>();
+        var errors = new List<string>();
+        await RunBusy($"{(move ? "Moving" : "Copying")} {sources.Count} item{(sources.Count == 1 ? "" : "s")}…", () =>
+        {
+            foreach (var src in sources)
+            {
+                try
+                {
+                    var target = Path.Combine(folder, Path.GetFileName(src));
+                    var isDir = Directory.Exists(src);
+                    if (isDir && (folder + Path.DirectorySeparatorChar).StartsWith(src + Path.DirectorySeparatorChar, FileIdentity.PathComparison))
+                        throw new IOException("A folder can't be put inside itself.");
+                    if (move)
+                    {
+                        if (target.Equals(src, FileIdentity.PathComparison)) continue; // it already is here
+                        if (Path.Exists(target)) throw new IOException("There already is one with this name here.");
+                        if (!isDir) File.Move(src, target);
+                        else
+                            try { Directory.Move(src, target); }
+                            catch (IOException) when (!Path.Exists(target)) // another volume: copy it all, then take the original away
+                            {
+                                CopyDirectory(src, target);
+                                Directory.Delete(src, true);
+                            }
+                    }
+                    else
+                    {
+                        if (Path.Exists(target)) target = CopyName(src, folder);
+                        if (isDir) CopyDirectory(src, target);
+                        else File.Copy(src, target);
+                    }
+                    pairs.Add((src, target));
+                }
+                catch (Exception ex) { errors.Add($"{Path.GetFileName(src)}: {ex.Message}"); }
+            }
+            return true;
+        });
+        if (errors.Count > 0) Error = string.Join("\n", errors);
+        if (TagCarry.Apply(snapshot, pairs)) TagCatalog.AfterOwnWrite();
+        await LoadAsync();
+        return pairs.Select(p => p.Copy).ToList();
+    }
+
+    /// <summary>"report copy.pdf", "report copy 2.pdf", …; folders "Photos copy". Next to the original, or in another folder.</summary>
+    public static string CopyName(string path, string? inFolder = null)
+    {
+        var folder = inFolder ?? Path.GetDirectoryName(path)!;
         var isDir = Directory.Exists(path);
         var name = Path.GetFileName(path);
         var stem = isDir ? name : Path.GetFileNameWithoutExtension(name);
@@ -832,6 +1086,10 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         TagCatalog.Changed -= OnTagsChanged;
+        Orbits.Changed -= OnOrbitsChanged;
+        Rules.Changed -= OnRulesChanged;
+        FileClipboard.CutChanged -= OnCutChanged;
+        WatchItemFolders([]);
         _fsDebounce.Stop();
         _searchDebounce.Stop();
         _watcher?.Dispose();

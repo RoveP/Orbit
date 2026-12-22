@@ -134,13 +134,24 @@ public static class Thumbnails
         catch { return null; }
     }
 
-    /// <summary>One icon per extension, except folders and bundles with their own (apps, Desktop, Downloads …).</summary>
+    /// <summary>A folder without an icon of its own: drawn by Orbit, as a yellow folder (see Views.FolderPicture).</summary>
+    public static bool IsPlainFolder(FileEntry e) => e.IsDirectory && (!HasSystemIcons || IconKey(e) == "dir");
+
+    /// <summary>One icon per extension, except bundles and folders with their own (apps, Desktop, Downloads …).</summary>
     private static string IconKey(FileEntry e)
     {
-        if (e.IsDirectory) return Path.GetExtension(e.Name).Length > 0 || IsSpecialFolder(e.FullPath) ? "p:" + e.FullPath : "dir";
+        if (e.IsDirectory) return Bundles.Contains(Path.GetExtension(e.Name)) || IsSpecialFolder(e.FullPath) ? "p:" + e.FullPath : "dir";
         var ext = Path.GetExtension(e.Name).ToLowerInvariant();
         return ext is "" or ".app" or ".icns" or ".alias" ? "p:" + e.FullPath : "x:" + ext;
     }
+
+    /// <summary>Folders that macOS shows as one thing, with an icon of its own. (A dot alone says nothing: "my.project".)</summary>
+    private static readonly HashSet<string> Bundles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".app", ".bundle", ".framework", ".plugin", ".kext", ".prefpane", ".component", ".saver", ".qlgenerator", ".pkg", ".mpkg", ".rtfd", ".pages",
+        ".numbers", ".key", ".photoslibrary", ".photolibrary", ".musiclibrary", ".tvlibrary", ".imovielibrary", ".fcpbundle", ".band", ".logicx",
+        ".xcodeproj", ".xcworkspace", ".xcarchive", ".playground", ".workflow", ".action", ".scptd", ".sparsebundle", ".dsym", ".download", ".icon",
+    };
 
     private static readonly HashSet<string> SpecialFolders = new(new[]
     {

@@ -26,13 +26,30 @@ public partial class MainWindow : Window
         Vm = vm;
         DataContext = vm;
         InitializeComponent();
+        MacTitleBar.Attach(this, 46); // the tab row: 6 above it, 34 high, and room to look centered
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
-        NewAttributeButton.Click += async (_, _) => await TagDialog.CreateAttribute(this);
+        MatchButton.Click += (_, _) => Vm.MatchAll = !Vm.MatchAll;
+        ExpandAllButton.Click += (_, _) => WindowViewModel.SetAllAttributesExpanded(!Vm.AnyExpanded);
+        SidebarGrip.PointerPressed += (_, e) => { e.Pointer.Capture(SidebarGrip); e.Handled = true; };
+        SidebarGrip.PointerMoved += (_, e) =>
+        {
+            if (e.Pointer.Captured != SidebarGrip) return;
+            App.Settings.SidebarWidth = Math.Clamp(e.GetPosition(this).X - SidebarGrip.Width / 2, 170, 480);
+            LayoutPreview();
+        };
+        SidebarGrip.PointerReleased += (_, e) => { e.Pointer.Capture(null); App.Settings.Save(); };
         TagsList.AddHandler(PointerPressedEvent, OnTagRowPressed, RoutingStrategies.Bubble);
         TagsList.AddHandler(PointerMovedEvent, OnTagRowMoved, RoutingStrategies.Bubble);
         TagsList.AddHandler(PointerReleasedEvent, OnTagRowReleased, RoutingStrategies.Bubble);
         TagsList.AddHandler(PointerCaptureLostEvent, (_, _) => EndTagDrag(), RoutingStrategies.Bubble);
         TagsList.ContextRequested += OnTagRowContextRequested;
+        OrbitsList.AddHandler(PointerPressedEvent, OnOrbitPressed, RoutingStrategies.Bubble);
+        OrbitsList.AddHandler(PointerMovedEvent, OnOrbitMoved, RoutingStrategies.Bubble);
+        OrbitsList.AddHandler(PointerReleasedEvent, OnOrbitReleased, RoutingStrategies.Bubble);
+        OrbitsList.AddHandler(PointerCaptureLostEvent, (_, _) => EndTagDrag(), RoutingStrategies.Bubble);
+        OrbitsSection.ContextRequested += OnOrbitsContextRequested;
+        foreach (var list in new[] { PlacesList, CloudList, DrivesList }) list.ContextRequested += OnPlacesContextRequested;
+        TagsSection.ContextRequested += OnTagsSectionContextRequested;
         // Tunnel: the title sits in the section's toggle button, which would otherwise take the click.
         TagsHeader.AddHandler(PointerPressedEvent, OnTagsHeaderPressed, RoutingStrategies.Tunnel);
         TagSearchBox.AddHandler(KeyDownEvent, OnTagSearchKeyDown, RoutingStrategies.Tunnel);
@@ -50,6 +67,7 @@ public partial class MainWindow : Window
         vm.TearOffRequested += tab => App.OpenTornOffWindow(this, tab, _lastDragPoint);
         LayoutPanes();
         InitPreview();
+        ShowExpandAll();
 
         PositionChanged += (_, _) => RememberNormalBounds();
         Resized += (_, _) => RememberNormalBounds();
@@ -89,14 +107,21 @@ public partial class MainWindow : Window
 
     private void OnVmChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(WindowViewModel.AnyExpanded)) ShowExpandAll();
         if (e.PropertyName == nameof(WindowViewModel.ActivePane) && ActivePaneView is { } active) PreviewSelection(active);
         if (e.PropertyName == nameof(WindowViewModel.ActivePane) && Vm.ActivePane is { } p && _views.TryGetValue(p, out var v)
             && !v.IsKeyboardFocusWithin)
             v.FocusList();
     }
 
-    /// <summary>Width of the sidebar and its divider: the first pane keeps its list clear of it.</summary>
-    private const double SidebarWidth = 231;
+    private void ShowExpandAll()
+    {
+        ExpandAllGlyph.Key = Vm.AnyExpanded ? "ChevronsUp" : "ChevronsDown";
+        ToolTip.SetTip(ExpandAllButton, Vm.AnyExpanded ? "Collapse all attributes" : "Expand all attributes");
+    }
+
+    /// <summary>Width of the sidebar and the gap beside it: the first pane keeps its list clear of them.</summary>
+    private double SidebarWidth => App.Settings.SidebarWidth + SidebarGrip.Width;
 
     /// <summary>
     /// Columns: [space under the sidebar] [pane] ([splitter] [pane]). The first pane also covers the sidebar's space, so its
@@ -112,15 +137,19 @@ public partial class MainWindow : Window
         {
             if (i > 0)
             {
-                PanesHost.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Pixel));
+                PanesHost.ColumnDefinitions.Add(new ColumnDefinition(8, GridUnitType.Pixel));
                 var splitter = new GridSplitter { Background = Avalonia.Media.Brushes.Transparent, ResizeDirection = GridResizeDirection.Columns };
                 Grid.SetColumn(splitter, PanesHost.ColumnDefinitions.Count - 1);
                 PanesHost.Children.Add(splitter);
             }
             var pane = Vm.Panes[i];
             if (!_views.TryGetValue(pane, out var view))
+            {
                 _views[pane] = view = new PaneView { DataContext = pane, Window = this };
-            PanesHost.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star) { MinWidth = 260 });
+                view.HeaderHeightChanged += LayoutPreview;
+            }
+            view.SetDual(Vm.Panes.Count > 1);
+            PanesHost.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star) { MinWidth = 300 });
             var col = PanesHost.ColumnDefinitions.Count - 1;
             var first = i == 0;
             Grid.SetColumn(view, first ? 0 : col);
@@ -191,6 +220,7 @@ public partial class MainWindow : Window
             case Key.P when e.KeyModifiers == KeyModifiers.Alt: TogglePreview(); break;
             case Key.P when cmd && shift: ShowPalette(); break;
             case Key.F when cmd && !shift: pane?.FocusSearch(); break;
+            case Key.G when cmd && !shift: pane?.ShowAttributesMenu(); break;
             case Key.E when cmd && shift: pane?.ExtractHere(); break;
             case Key.N when cmd && !shift: App.OpenNewWindow(this); break;
             case Key.F6: Vm.SwitchPane(); break;
@@ -202,6 +232,8 @@ public partial class MainWindow : Window
             case Key.OemOpenBrackets when cmd: tab?.GoBack(); break;
             case Key.OemCloseBrackets when cmd: tab?.GoForward(); break;
             case Key.R when cmd: tab?.Refresh(); break;
+            case Key.OemPeriod when cmd && shift && OperatingSystem.IsMacOS(): ToggleHidden(); break;
+            case Key.H when cmd && !OperatingSystem.IsMacOS(): ToggleHidden(); break;
             case Key.OemPlus or Key.Add when cmd: pane?.Zoom(1); break;
             case Key.OemMinus or Key.Subtract when cmd: pane?.Zoom(-1); break;
             // Next/previous tab: Cmd+Shift+] / [ on macOS (as Safari and Finder), Ctrl+Tab / Ctrl+Shift+Tab everywhere.
@@ -219,6 +251,69 @@ public partial class MainWindow : Window
         var p = Vm.ActivePane;
         if (p.SelectedTab is not { } t || p.Tabs.Count < 2) return;
         p.SelectedTab = p.Tabs[(p.Tabs.IndexOf(t) + step + p.Tabs.Count) % p.Tabs.Count];
+    }
+
+    // ---------- the … menu ----------
+
+    /// <summary>Hidden files show in every window, or in none.</summary>
+    public static void ToggleHidden()
+    {
+        App.Settings.ShowHidden = !App.Settings.ShowHidden;
+        App.Settings.Save();
+        foreach (var w in App.Windows)
+            foreach (var t in w.Vm.Panes.SelectMany(p => p.Tabs)) t.Refresh();
+    }
+
+    public void ShowMoreMenu(Control anchor)
+    {
+        var mac = OperatingSystem.IsMacOS();
+        var (cmd, shiftCmd) = mac ? ("⌘", "⇧⌘") : ("Ctrl+", "Ctrl+Shift+");
+        var m = new ContextMenu { Placement = PlacementMode.BottomEdgeAlignedRight };
+        m.Items.Add(Menus.Item("New window", () => App.OpenNewWindow(this), gesture: cmd + "N", icon: "WindowIcon"));
+        m.Items.Add(Menus.Item("New tab", () => Vm.NewTab(), gesture: cmd + "T", icon: "PlusIcon"));
+        m.Items.Add(Menus.Check("Two panes", Vm.IsSplit, () => Vm.ToggleSplit(), cmd + "\\", "SplitIcon"));
+        m.Items.Add(Menus.Check("Show hidden items", App.Settings.ShowHidden, ToggleHidden, mac ? "⇧⌘." : "Ctrl+H", "EyeIcon"));
+        m.Items.Add(new Separator());
+        m.Items.Add(Menus.Item(mac ? "Search this Mac…" : "Search this PC…", () => ActivePaneView?.FocusPathBar(), gesture: cmd + "L", icon: "SearchIcon"));
+        m.Items.Add(Menus.Item("Rules…", () => _ = RulesDialog.Show(this, null), icon: "RuleIcon"));
+        if (Vm.ActiveTab?.Current.Folder is { } folder)
+        {
+            m.Items.Add(Menus.Item("Copy folder path", () => { if (Clipboard is { } c) _ = Avalonia.Input.Platform.ClipboardExtensions.SetTextAsync(c, folder); }, icon: "CopyIcon"));
+            m.Items.Add(Menus.Item($"Open in {App.Shell.FileManagerName}", () => App.Shell.Open(folder), icon: "FolderIcon"));
+        }
+        m.Items.Add(new Separator());
+        m.Items.Add(Menus.Item("Command palette", ShowPalette, gesture: shiftCmd + "P", icon: "TerminalIcon"));
+        m.Items.Add(Menus.Item("Keyboard shortcuts", ShowShortcuts, icon: "KeyboardIcon"));
+        m.Items.Add(new Separator());
+        m.Items.Add(Menus.Item("Quit Orbit", () => (Avalonia.Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.TryShutdown(),
+            gesture: mac ? "⌘Q" : null, icon: "QuitIcon"));
+        m.Open(anchor);
+    }
+
+    private void ShowShortcuts()
+    {
+        var mac = OperatingSystem.IsMacOS();
+        var (c, s, a) = mac ? ("⌘", "⇧⌘", "⌥") : ("Ctrl+", "Ctrl+Shift+", "Alt+");
+        _ = MessageWindow.Show(this, "Keyboard shortcuts", string.Join("\n",
+            $"{s}P  Command palette: find any command, value or folder",
+            $"{c}T, {c}W  New tab, close tab ({s}T reopens)",
+            $"{c}N  New window",
+            $"{c}\\  One or two panes; F6 switches pane",
+            $"{c}L  Type a path (or text to search the computer)",
+            $"{c}F  Search here",
+            $"{c}[, {c}], {(mac ? "⌘↑" : "Ctrl+Up")}  Back, forward, up",
+            $"{c}G  Attributes of the selection",
+            $"F2, {(mac ? "⌘⌫" : "Del")}  Rename, delete",
+            $"{c}X, {c}C, {c}V  Cut, copy, paste; {(mac ? "⌥⌘C" : "Ctrl+Shift+C")} copies paths",
+            $"{c}D  Duplicate",
+            $"{s}N  New folder",
+            $"{s}E  Extract the selected archive here",
+            $"{c}1, {c}2  Icons, details; {c}+ and {c}- change the size",
+            $"{(mac ? "⇧⌘." : "Ctrl+H")}  Show hidden items",
+            $"{a}P  Preview pane",
+            "Shift+click a column  Sort by it second",
+            "",
+            $"Sidebar: click a value to see everything with it, {(mac ? "Cmd" : "Ctrl")}+click to combine values, {(mac ? "Option" : "Alt")}+click to hide items with one. Drop files on a value to give it to them."));
     }
 
     // ---------- command palette ----------
@@ -240,7 +335,7 @@ public partial class MainWindow : Window
         yield return new("Close tab", "CloseIcon", () => Vm.CloseTab(tab), cmd + "W", W);
         yield return new("Reopen closed tab", "RefreshIcon", Vm.ReopenClosedTab, shiftCmd + "T", W, Vm.CanReopenTab);
         yield return new("New window", "WindowIcon", () => App.OpenNewWindow(this), cmd + "N", W);
-        yield return new(Vm.IsSplit ? "One pane" : "Two panes", "SplitIcon", Vm.ToggleSplit, cmd + "\\", W);
+        yield return new(Vm.IsSplit ? "One pane" : "Two panes", "SplitIcon", () => Vm.ToggleSplit(), cmd + "\\", W);
         yield return new("Switch pane", "SplitIcon", Vm.SwitchPane, "F6", W, Vm.IsSplit);
         yield return new(App.Settings.ShowPreview ? "Hide preview pane" : "Show preview pane", "PreviewIcon", TogglePreview, OperatingSystem.IsMacOS() ? "⌥P" : "Alt+P", W);
 
@@ -256,7 +351,18 @@ public partial class MainWindow : Window
         yield return new("New attribute…", "PlusIcon", () => _ = TagDialog.CreateAttribute(this), null, T);
         yield return new("Turn \"Key: Value\" values into attributes…", "AttributeIcon", ConvertColonTags, null, T, App.Tags.ColonTags().Count > 0);
 
-        foreach (var p in Vm.Places.Concat(Vm.Volumes))
+        yield return new("Welcome to Orbit", "HomeIcon", () => Vm.ActiveTab?.Navigate(ViewModels.Location.Welcome), null, G);
+        foreach (var o in Orbits.All) yield return new("Orbit: " + o.Name, "OrbitIcon", () => Vm.ActiveTab?.Navigate(Orbits.ViewOf(o)), null, G);
+        if (tab.Current.OrbitId is { } orbitId) yield return new("Edit this Orbit…", "EditIcon", () => EditOrbit(orbitId), null, G);
+        else if (Vm.SelectedView is { } view) yield return new("Save this view as an Orbit…", "PlusIcon", () => NewOrbit(view), null, G);
+        yield return new("New Orbit…", "PlusIcon", () => NewOrbit(null), null, G);
+        yield return new("Rules…", "RuleIcon", () => _ = RulesDialog.Show(this, null), null, G);
+        if (tab.Current.Folder is { } here)
+        {
+            yield return new("New rule for this folder…", "RuleIcon", () => _ = RuleDialog.Create(this, here), null, G);
+            yield return new(QuickAccess.IsPinned(here) ? "Unpin this folder from Quick access" : "Pin this folder to Quick access", "PinIcon", () => QuickAccess.Toggle(here), null, G);
+        }
+        foreach (var p in Vm.Places.Concat(Vm.CloudFolders).Concat(Vm.Volumes))
             yield return new(p.Kind is "start" or "trash" ? p.Name : "Go to " + p.Name, p.IconKey, () => Vm.NavigatePlace(p), null, G);
     }
 
