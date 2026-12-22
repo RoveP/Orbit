@@ -1,0 +1,80 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="using:Orbit.Desktop.Views"
+             xmlns:pal="using:Orbit.Desktop.Views.Palette"
+             x:Class="Orbit.Desktop.Views.Palette.CommandPalette">
+  <UserControl.Styles>
+    <Style Selector="Border.paletteRow">
+      <Setter Property="Padding" Value="10,7" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Border.paletteRow:pointerover">
+      <Setter Property="Background" Value="{DynamicResource OrbitHoverBrush}" />
+    </Style>
+    <!-- The row Enter runs, highlighted like the sidebar's current row -->
+    <Style Selector="Border.paletteRow.selected">
+      <Setter Property="Background">
+        <SolidColorBrush Color="{DynamicResource SystemAccentColor}" Opacity="0.18" />
+      </Setter>
+    </Style>
+    <Style Selector="TextBox#Query">
+      <Setter Property="BorderBrush" Value="{DynamicResource OrbitDividerBrush}" />
+    </Style>
+    <!-- Fluent turns a hovered or focused box white (light) or black (dark): keep the field color -->
+    <Style Selector="TextBox#Query:pointerover /template/ Border#PART_BorderElement, TextBox#Query:focus-within /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="{DynamicResource OrbitFieldBrush}" />
+    </Style>
+  </UserControl.Styles>
+
+  <Panel>
+    <!-- Clicking outside the card closes the palette -->
+    <Border x:Name="Scrim" Background="Transparent" PointerPressed="OnScrimPressed" />
+
+    <Border x:Name="Card" Width="580" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="16,64,16,16" Padding="6"
+            CornerRadius="10" BorderThickness="1" BoxShadow="0 12 40 0 #50000000"
+            Background="{DynamicResource OrbitContentBrush}" BorderBrush="{DynamicResource OrbitDividerBrush}">
+      <DockPanel>
+        <TextBox x:Name="Query" DockPanel.Dock="Top" Margin="0,0,0,6" FontSize="15" Padding="8,10" CornerRadius="7"
+                 Background="{DynamicResource OrbitFieldBrush}" PlaceholderText="Type a command, view, value or folder"
+                 TextChanged="OnQueryChanged">
+          <TextBox.InnerLeftContent>
+            <v:TagGlyph Icon="{x:Static v:Icons.Search}" Brush="{DynamicResource OrbitSubtleTextBrush}" Width="15" Height="15" Margin="12,0,2,0" />
+          </TextBox.InnerLeftContent>
+        </TextBox>
+
+        <Border DockPanel.Dock="Bottom" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource OrbitDividerBrush}" Margin="-6,6,-6,-6" Padding="16,7">
+          <TextBlock Classes="subtle" FontSize="11.5" Text="↑ ↓ to choose   ·   Enter to run   ·   Esc to close" />
+        </Border>
+
+        <TextBlock x:Name="Empty" DockPanel.Dock="Top" Classes="subtle" Margin="12,8,12,10" Text="Nothing matches" IsVisible="False" />
+
+        <ScrollViewer x:Name="Scroller" MaxHeight="420" HorizontalScrollBarVisibility="Disabled">
+          <!-- Room on the right for the scroll bar, which overlays the content -->
+          <ItemsControl x:Name="Results" Margin="0,0,10,0">
+            <ItemsControl.DataTemplates>
+              <DataTemplate x:DataType="pal:PaletteHeaderRow">
+                <TextBlock Text="{Binding Label}" FontSize="11" FontWeight="SemiBold" Margin="10,10,0,4"
+                           Foreground="{DynamicResource OrbitSubtleTextBrush}" />
+              </DataTemplate>
+              <DataTemplate x:DataType="pal:PaletteItemRow">
+                <Border Classes="paletteRow" Classes.selected="{Binding IsSelected}" PointerReleased="OnRowReleased">
+                  <Grid ColumnDefinitions="Auto,*,Auto">
+                    <Panel Width="16" Height="16" Margin="0,0,12,0" VerticalAlignment="Center">
+                      <v:TagGlyph Icon="{Binding Item.Icon}" Brush="{Binding Item.IconBrush}" IsVisible="{Binding HasBrush}" />
+                      <v:TagGlyph Icon="{Binding Item.Icon}" Brush="{DynamicResource OrbitSubtleTextBrush}" IsVisible="{Binding !HasBrush}" />
+                    </Panel>
+                    <TextBlock Grid.Column="1" Text="{Binding Item.Title}" FontSize="13.5" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                               Foreground="{DynamicResource OrbitTextBrush}" />
+                    <TextBlock Grid.Column="2" Text="{Binding Item.Subtitle}" Classes="subtle" FontSize="12" Margin="16,0,0,0" VerticalAlignment="Center" />
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.DataTemplates>
+          </ItemsControl>
+        </ScrollViewer>
+      </DockPanel>
+    </Border>
+  </Panel>
+</UserControl>

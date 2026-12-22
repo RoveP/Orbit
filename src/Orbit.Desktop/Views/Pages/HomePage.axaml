@@ -1,0 +1,150 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="using:Orbit.Desktop.Views"
+             xmlns:p="using:Orbit.Desktop.Views.Pages"
+             x:Class="Orbit.Desktop.Views.Pages.HomePage"
+             Background="Transparent">
+  <UserControl.Styles>
+    <StyleInclude Source="avares://Orbit.Desktop/Views/Pages/PageStyles.axaml" />
+  </UserControl.Styles>
+
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="28,20,20,28" MaxWidth="1300" HorizontalAlignment="Stretch">
+
+      <TextBox x:Name="SearchBox" Classes="pageSearch" HorizontalAlignment="Left" Width="560"
+               PlaceholderText="Search your computer" KeyDown="OnSearchKeyDown">
+        <TextBox.InnerLeftContent>
+          <v:TagGlyph Icon="{x:Static v:Icons.Search}" Brush="{DynamicResource OrbitSubtleTextBrush}" Width="15" Height="15" Margin="12,0,2,0" />
+        </TextBox.InnerLeftContent>
+      </TextBox>
+
+      <!-- Pinned and cloud folders -->
+      <TextBlock x:Name="QuickHeader" Classes="pageHeader" Text="Quick access" />
+      <ItemsControl x:Name="QuickAccess">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="p:HomeFolder">
+            <Button Classes="card" Width="232" Click="OnLinkClick" ToolTip.Tip="{Binding Path}">
+              <Grid ColumnDefinitions="Auto,*">
+                <Panel Width="22" Height="22" Margin="0,0,10,0" VerticalAlignment="Center">
+                  <v:TagGlyph Icon="{Binding Icon}" Brush="{DynamicResource OrbitFolderBrush}" IsVisible="{Binding !IsCloud}" />
+                  <v:TagGlyph Icon="{Binding Icon}" IsVisible="{Binding IsCloud}">
+                    <v:TagGlyph.Brush>
+                      <SolidColorBrush Color="{DynamicResource SystemAccentColor}" />
+                    </v:TagGlyph.Brush>
+                  </v:TagGlyph>
+                </Panel>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding Name}" FontSize="13" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Text="{Binding Path}" Classes="subtle" FontSize="11" TextTrimming="PathSegmentEllipsis" Margin="0,1,0,0" />
+                </StackPanel>
+              </Grid>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <TextBlock x:Name="OrbitsHeader" Classes="pageHeader" Text="Orbits" />
+      <ItemsControl x:Name="Orbits">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="p:HomeOrbit">
+            <Button Classes="card" Width="232" Click="OnLinkClick" ToolTip.Tip="{Binding Description}">
+              <Grid ColumnDefinitions="Auto,*">
+                <v:TagGlyph Icon="{Binding Icon}" Brush="{Binding Brush}" Width="22" Height="22" Margin="0,0,10,0" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding Name}" FontSize="13" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Text="{Binding Description}" Classes="subtle" FontSize="11" TextTrimming="CharacterEllipsis" Margin="0,1,0,0" />
+                </StackPanel>
+              </Grid>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <!-- One column per attribute: its name on top (any of its values), its values as rows below -->
+      <TextBlock x:Name="AttributesHeader" Classes="pageHeader" Text="Attributes" />
+      <ItemsControl x:Name="Attributes">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="p:HomeAttribute">
+            <Border Width="232" Margin="0,0,8,8" Padding="4" CornerRadius="8" BorderThickness="1" VerticalAlignment="Top"
+                    Background="{DynamicResource OrbitSidebarBrush}" BorderBrush="{DynamicResource OrbitDividerBrush}">
+              <StackPanel>
+                <Button Classes="row" Click="OnLinkClick" ToolTip.Tip="Show everything with a value of this attribute">
+                  <Grid ColumnDefinitions="Auto,*,Auto">
+                    <v:TagGlyph Icon="{Binding Icon}" Brush="{DynamicResource OrbitSubtleTextBrush}" Width="16" Height="16" Margin="0,0,10,0" />
+                    <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="13.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="2" Text="{Binding Count}" Classes="subtle" FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0" />
+                  </Grid>
+                </Button>
+                <Rectangle Height="1" Margin="8,2,8,4" Fill="{DynamicResource OrbitDividerBrush}" />
+                <ItemsControl ItemsSource="{Binding Values}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="p:HomeValue">
+                      <Button Classes="row" Click="OnLinkClick" ToolTip.Tip="{Binding FullName}">
+                        <Grid ColumnDefinitions="Auto,*,Auto">
+                          <v:TagGlyph Icon="{Binding Icon}" Brush="{Binding Brush}" Width="15" Height="15" Margin="0,0,10,0" />
+                          <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="13" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="2" Text="{Binding Count}" Classes="subtle" FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0" />
+                        </Grid>
+                      </Button>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Text="No values yet" Classes="subtle" FontSize="12" Margin="10,2,0,6" IsVisible="{Binding IsEmpty}" />
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <TextBlock x:Name="AttributesEmpty" Classes="body" Margin="2,0,0,0"
+                 Text="No attributes yet. Make one, such as Team or Project, then give files its values." />
+
+      <TextBlock Classes="pageHeader" Text="Recent files" />
+      <ItemsControl x:Name="Recent">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="p:HomeRecent">
+            <Button Classes="row" Click="OnRecentClick" ToolTip.Tip="{Binding Path}">
+              <Grid ColumnDefinitions="28,2*,3*,130">
+                <v:TagGlyph Icon="{Binding Icon}" Brush="{DynamicResource OrbitFileBrush}" Width="16" Height="16" HorizontalAlignment="Left" />
+                <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="2" Text="{Binding Folder}" Classes="subtle" FontSize="12" TextTrimming="PathSegmentEllipsis"
+                           Margin="12,0" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="3" Text="{Binding When}" Classes="subtle" FontSize="12" VerticalAlignment="Center" />
+              </Grid>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <TextBlock x:Name="RecentEmpty" Classes="body" Margin="2,0,0,0" Text="Files you open show up here." />
+
+      <TextBlock x:Name="DrivesHeader" Classes="pageHeader" Text="Drives" />
+      <ItemsControl x:Name="Drives">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="p:HomeDrive">
+            <Button Classes="card" Width="260" Click="OnLinkClick" ToolTip.Tip="{Binding Path}">
+              <Grid ColumnDefinitions="Auto,*">
+                <v:TagGlyph Icon="{Binding Icon}" Brush="{DynamicResource OrbitSubtleTextBrush}" Width="26" Height="26" Margin="0,0,12,0" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding Name}" FontSize="13" TextTrimming="CharacterEllipsis" />
+                  <ProgressBar Value="{Binding UsedFraction}" Maximum="1" MinHeight="4" Height="4" Margin="0,6,0,4" IsVisible="{Binding HasSpace}" />
+                  <TextBlock Text="{Binding Space}" Classes="subtle" FontSize="11" IsVisible="{Binding HasSpace}" />
+                </StackPanel>
+              </Grid>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>
