@@ -25,6 +25,38 @@ public class SidebarEntry(string name, TagIcon? icon, IBrush? brush, NavLocation
 
     private bool _isCurrent;
     public bool IsCurrent { get => _isCurrent; set => Set(ref _isCurrent, value); }
+
+    private Avalonia.Media.Imaging.Bitmap? _image;
+    private bool _imageAsked;
+
+    /// <summary>A place's icon from the system (folders and drives), loaded the first time it's shown; null until then.</summary>
+    public Avalonia.Media.Imaging.Bitmap? Image
+    {
+        get
+        {
+            if (!_imageAsked && Target is FolderNav f)
+            {
+                _imageAsked = true;
+                LoadImage(f.Path);
+            }
+            return _image;
+        }
+    }
+
+    public bool HasImage => _image != null;
+
+    private async void LoadImage(string path)
+    {
+        try
+        {
+            var image = await Services.Shell.Thumbnails.GetIconAsync(path, true, 18);
+            if (image == null) return;
+            _image = image;
+            OnPropertyChanged(nameof(Image));
+            OnPropertyChanged(nameof(HasImage));
+        }
+        catch { /* the glyph stays */ }
+    }
 }
 
 /// <summary>An attribute with its values below it. The chevron folds the values away.</summary>
@@ -37,8 +69,11 @@ public sealed class AttributeEntry(string name, TagIcon? icon, IBrush? brush, Na
     public bool IsExpanded
     {
         get => _isExpanded;
-        set { if (Set(ref _isExpanded, value)) OnPropertyChanged(nameof(Chevron)); }
+        set { if (Set(ref _isExpanded, value)) { OnPropertyChanged(nameof(Chevron)); OnPropertyChanged(nameof(ChevronGlyph)); } }
     }
 
     public TagIcon Chevron => IsExpanded ? UiIcons.ChevronDown : UiIcons.ChevronRight;
+
+    /// <summary>The chevron in the icon font: down when open, right when folded.</summary>
+    public string ChevronGlyph => IsExpanded ? "\uE70D" : "\uE76C";
 }

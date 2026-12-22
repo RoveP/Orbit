@@ -18,7 +18,7 @@ public sealed class GroupHeader(string name, int count, bool collapsed) : Observ
 {
     public string Name { get; } = name;
     public int Count { get; } = count;
-    public string CountText => $"({Count:N0})";
+    public string CountText => $" ({Count})";
     public bool IsCollapsed { get; } = collapsed;
     public TagIcon Chevron => IsCollapsed ? UiIcons.ChevronRight : UiIcons.ChevronDown;
     /// <summary>The value's icon and color, when the groups are values.</summary>
@@ -88,8 +88,67 @@ public sealed class TabViewModel : ObservableObject, IDisposable
     {
         OnPropertyChanged(nameof(Crumbs));
         OnPropertyChanged(nameof(TabIcons));
+        OnPropertyChanged(nameof(HasTabIcons));
         OnPropertyChanged(nameof(PlaceIcon));
+        OnPropertyChanged(nameof(Glyph));
+        OnPropertyChanged(nameof(IconSource));
+        OnPropertyChanged(nameof(ShowTabGlyph));
+        LoadTabImage();
     }
+
+    private Avalonia.Media.Imaging.Bitmap? _tabImage;
+    private string? _tabImageFor;
+
+    /// <summary>The system's 16 px icon of <see cref="IconSource"/>, on the tab.</summary>
+    public Avalonia.Media.Imaging.Bitmap? TabImage
+    {
+        get => _tabImage;
+        private set { if (Set(ref _tabImage, value)) OnPropertyChanged(nameof(ShowTabGlyph)); }
+    }
+
+    /// <summary>The glyph on the tab: when it has neither the system's icon nor attribute icons.</summary>
+    public bool ShowTabGlyph => TabImage == null && !HasTabIcons;
+
+    private async void LoadTabImage()
+    {
+        var source = HasTabIcons ? null : IconSource;
+        if (source == _tabImageFor) return;
+        _tabImageFor = source;
+        TabImage = null;
+        if (source == null) return;
+        try
+        {
+            var image = await Services.Shell.Thumbnails.GetIconAsync(source, !File.Exists(source), 16);
+            if (_tabImageFor == source) TabImage = image;
+        }
+        catch { /* no icon: the glyph shows */ }
+    }
+
+    /// <summary>The place's glyph in Windows' icon font, in front of the address (and on the tab when it has no icon).</summary>
+    public string Glyph => Current switch
+    {
+        FolderNav => "\uE8B7",
+        TagNav or WelcomeNav => "\uE8EC",
+        ArchiveNav => "\uE7B8",
+        SearchNav => "\uE721",
+        TrashNav => "\uE74D",
+        HomeNav => "\uE80F",
+        _ => "\uE7F8",
+    };
+
+    /// <summary>What the system's icon on the tab is the icon of: the folder, the archive, Orbit itself, a special folder.</summary>
+    public string? IconSource => Current switch
+    {
+        FolderNav f => f.Path,
+        ArchiveNav { Inner.Length: 0 } a => a.Archive,
+        TrashNav => OperatingSystem.IsWindows() ? "::{645FF040-5081-101B-9F08-00AA002F954E}" : null,
+        WelcomeNav => Environment.ProcessPath,
+        HomeNav => OperatingSystem.IsWindows() ? "::{F874310E-B6B7-47DC-BC84-B9E6B38F5903}" : null,
+        ComputerNav => OperatingSystem.IsWindows() ? "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}" : null,
+        _ => null,
+    };
+
+    public bool HasTabIcons => TabIcons.Count > 0;
 
     /// <summary>The address as breadcrumbs: each part goes there when clicked (null: it doesn't go anywhere).</summary>
     public IReadOnlyList<Crumb> Crumbs => BuildCrumbs(Current);
@@ -112,9 +171,10 @@ public sealed class TabViewModel : ObservableObject, IDisposable
                 }
                 return list;
             }
-            case TagNav { OrbitId: { } id }: return [new Crumb("Orbits", null), new Crumb(Title, location)];
-            case TagNav: return [new Crumb("Attributes", null), new Crumb(Title, location)];
-            case SearchNav s: return [new Crumb("Search", null), new Crumb(s.Query, location)];
+            case TagNav { OrbitId: { } id }: return [new Crumb("Orbits", location), new Crumb(Title, location)];
+            case TagNav: return [new Crumb("Attributes", location), new Crumb(Title, location)];
+            case SearchNav s: return [new Crumb(OperatingSystem.IsWindows() ? "This PC" : "Computer", new ComputerNav()), new Crumb("Search results", location)];
+            case TrashNav: return [new Crumb(Title, location)];
             case WelcomeNav: return [new Crumb("Welcome to Orbit", location)];
             case HomeNav: return [new Crumb("Home", location)];
             default: return [new Crumb(Title, location)];
@@ -129,7 +189,8 @@ public sealed class TabViewModel : ObservableObject, IDisposable
         var home = Places.Home.TrimEnd('\\', '/');
         var trimmed = path.Length > root.Length ? path.TrimEnd('\\', '/') : path;
         // Under the home folder: start from it, as Explorer and Finder do, rather than from the drive.
-        var start = trimmed.StartsWith(home, StringComparison.OrdinalIgnoreCase) && (trimmed.Length == home.Length || trimmed[home.Length] is '\\' or '/') ? home : root;
+        // (On Windows from the drive, as the first Orbit did.)
+        var start = !OperatingSystem.IsWindows() && trimmed.StartsWith(home, StringComparison.OrdinalIgnoreCase) && (trimmed.Length == home.Length || trimmed[home.Length] is '\\' or '/') ? home : root;
         if (start == home) list = [new Crumb(Path.GetFileName(home), new FolderNav(home))];
         else list.Add(new Crumb(OperatingSystem.IsWindows() ? root.TrimEnd('\\') : "/", new FolderNav(root)));
         var current = start;
@@ -141,29 +202,32 @@ public sealed class TabViewModel : ObservableObject, IDisposable
         return list;
     }
 
-    /// <summary>The icons on the tab: the values or Orbit it shows, or what kind of place it is.</summary>
+    /// <summary>The icons on the tab: the Orbit's, or one per attribute and then one per value in its color (none elsewhere).</summary>
     public IReadOnlyList<TabIcon> TabIcons
     {
         get
         {
             var store = _app.Store;
-            var subtle = new ImmutableSolidColorBrush(Color.FromRgb(0x9C, 0x9C, 0xA8));
             switch (Current)
             {
                 case TagNav { OrbitId: { } id } when store.GetOrbits().FirstOrDefault(o => o.Id == id) is { } orbit:
-                    return [new TabIcon(TagIcons.Find("orbit"), new ImmutableSolidColorBrush(Chips.ParseColor(orbit.Color ?? "#8B5CF6")))];
+                    return [new TabIcon(TagIcons.Find("orbit"), new ImmutableSolidColorBrush(Chips.ParseColor(orbit.Color ?? "#8E4EC6")))];
                 case TagNav t:
-                    var icons = t.Values.Select(store.GetTag).OfType<Tag>()
-                        .Select(v => new TabIcon(v.AttributeId is { } a && store.GetAttribute(a) is { } attr ? TagIcons.Find(attr.Icon) : TagIcons.Find(v.Icon),
-                            new ImmutableSolidColorBrush(Chips.ParseColor(v.Color))))
-                        .Concat(t.Attributes.Select(store.GetAttribute).OfType<TagAttribute>().Select(a => new TabIcon(TagIcons.Find(a.Icon), subtle)))
-                        .Take(3).ToList();
-                    return icons.Count > 0 ? icons : [new TabIcon(TagIcons.Find("tag"), subtle)];
+                    var subtle = AttributeIconBrush;
+                    return t.Attributes.Select(store.GetAttribute).OfType<TagAttribute>().Select(a => new TabIcon(TagIcons.Find(a.Icon), subtle))
+                        .Concat(_app.Order.Sort(t.Values.Select(store.GetTag).OfType<Tag>())
+                            .Select(v => new TabIcon(TagIcons.Find(v.Icon), new ImmutableSolidColorBrush(Chips.ParseColor(v.Color)))))
+                        .ToList();
                 default:
-                    return [new TabIcon(PlaceIcon, Current is FolderNav ? FolderBrush : subtle)];
+                    return [];
             }
         }
     }
+
+    /// <summary>Attribute icons are drawn in the secondary text color.</summary>
+    private static IBrush AttributeIconBrush =>
+        Avalonia.Application.Current is { } app && app.Resources.TryGetResource("OrbitSubtleTextBrush", app.ActualThemeVariant, out var b) && b is IBrush brush
+            ? brush : new ImmutableSolidColorBrush(Color.FromRgb(0x9C, 0x9C, 0xA8));
 
     private static readonly IBrush FolderBrush = new ImmutableSolidColorBrush(Color.FromRgb(0xE8, 0xB2, 0x4C));
 
@@ -227,10 +291,13 @@ public sealed class TabViewModel : ObservableObject, IDisposable
 
     public string SearchPlaceholder => Current switch
     {
-        FolderNav f => "Search " + Describe(f).Title + "  ·  tag:Work ext:pdf",
-        TagNav => "Filter  ·  ext:pdf dm:thisweek",
-        ArchiveNav or TrashNav or ComputerNav => "Filter",
-        _ => "Search this computer  ·  tag:Work ext:pdf",
+        FolderNav f => "Search " + (Path.GetFileName(f.Path.TrimEnd('\\', '/')) is { Length: > 0 } n ? n : f.Path) + "  ·  tag:Work ext:pdf",
+        TagNav { OrbitId: not null } => "Filter " + Title + "  ·  team:red  ext:pdf  dm:thisweek",
+        TagNav => "Filter  ·  ext:pdf  dm:thisweek  tag:…",
+        ArchiveNav a => "Filter " + Path.GetFileName(a.Archive),
+        HomeNav => (OperatingSystem.IsWindows() ? "Search this PC" : "Search this Mac") + "  ·  tag:Work ext:pdf",
+        TrashNav => (OperatingSystem.IsWindows() ? "Filter the Recycle Bin" : "Filter the Bin") + "  ·  ext:pdf  tag:…",
+        _ => OperatingSystem.IsWindows() ? "Search this PC" : "Search this Mac",
     };
 
     /// <summary>Enter in the search box.</summary>
@@ -437,7 +504,7 @@ public sealed class TabViewModel : ObservableObject, IDisposable
         ArchiveNav { Inner: "" } a => Path.GetDirectoryName(a.Archive) is { } d ? new FolderNav(d) : null,
         ArchiveNav a => a with { Inner = a.Inner.Contains('/') ? a.Inner[..a.Inner.LastIndexOf('/')] : "" },
         TagNav { Values: [var v], Attributes: [], OrbitId: null } when _app.Store.GetTag(v)?.AttributeId is { } attr => new TagNav([], [attr], TagMatch.All, []),
-        SearchNav or TrashNav or ComputerNav => new HomeNav(),
+        TagNav or SearchNav => new HomeNav(),
         _ => null,
     };
 
@@ -675,9 +742,12 @@ public sealed class TabViewModel : ObservableObject, IDisposable
         var order = _app.Order;
         var desc = Descending;
         // Folders first, except where the column itself says what matters most.
-        IOrderedEnumerable<ItemRow> q = Sort is SortColumn.Tags or SortColumn.Location or SortColumn.Attribute
+        // (By attributes, items with values come first, files or not; empty cells go last either way.)
+        IOrderedEnumerable<ItemRow> q = Sort is SortColumn.Tags or SortColumn.Attribute
             ? rows.OrderBy(_ => 0)
             : rows.OrderBy(r => r.IsDirectory ? 0 : 1);
+        if (Sort == SortColumn.Tags) q = q.ThenBy(r => r.Chips.Count == 0);
+        if (Sort == SortColumn.Attribute && SortAttribute is { } sa) q = q.ThenBy(r => !r.Chips.Any(c => c.AttributeId == sa));
         q = Sort switch
         {
             SortColumn.Modified => By(q, r => r.Entry.Modified, desc),

@@ -17,6 +17,7 @@ public partial class App : Application
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
+        Services.SystemAccent.Apply(this);
         // The system's own font, as the first Orbit used: Segoe UI Variable on Windows 11, San Francisco on macOS.
         if (SystemFont() is { } font) Resources["ContentControlThemeFontFamily"] = font;
     }

@@ -87,6 +87,8 @@ public partial class MainWindow : Window
             Services.FileOps.ResolveConflict ??= ResolveConflictAsync;
             if (_preview == null) SetUpPreview();
         }
+        WatchServices();
+        ApplySidebarWidth();
         OnTabChanged();
     }
 
@@ -125,6 +127,8 @@ public partial class MainWindow : Window
 
     private void OnRebuilt()
     {
+        // Rows in groups sit a little further in, as WPF's group items had them
+        List.Classes.Set("grouped", _tab?.Items.Any(i => i is GroupHeader) == true);
         UpdateAttributeColumns();
         UpdateOrbitHeader();
         if (_keepSelected is not { Count: > 0 } keep || _tab == null) { _keepSelected = null; return; }

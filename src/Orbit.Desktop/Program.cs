@@ -52,6 +52,9 @@ internal static class Program
     public static AppBuilder BuildAvaloniaApp() =>
         AppBuilder.Configure<App>()
             .UsePlatformDetect()
+            // Windows: draw into the window's own surface, as WPF did, so the caption buttons DWM draws over the
+            // see-through tab row show (a DirectComposition surface covers them).
+            .With(new Win32PlatformOptions { CompositionMode = [Win32CompositionMode.RedirectionSurface] })
             .WithInterFont()
             .LogToTrace();
 }

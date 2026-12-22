@@ -7,6 +7,8 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Win32Chrome = Orbit.Desktop.Services.Platform.Win32Chrome;
 using Orbit.Core;
 using Orbit.Desktop.Services;
 using Orbit.Desktop.Services.Shell;
@@ -32,10 +34,22 @@ public partial class MainWindow
             if (e.Property == ActualTransparencyLevelProperty) UpdateBackground();
             else if (e.Property == IsExtendedIntoWindowDecorationsProperty || e.Property == WindowStateProperty) UpdateTitleBarInsets();
         };
+        if (OperatingSystem.IsWindows() && Win32Chrome.IsSupported)
+        {
+            // Avalonia draws nothing where the app has no background; DWM puts Mica there.
+            TransparencyLevelHint = [WindowTransparencyLevel.Transparent];
+            _chrome = new Win32Chrome(this) { IsCaption = HitTestCaption };
+            _chrome.Changed += UpdateTitleBarInsets;
+        }
+        else if (OperatingSystem.IsMacOS())
+        {
+            ExtendClientAreaToDecorationsHint = true;
+            ExtendClientAreaTitleBarHeightHint = 40;
+        }
         UpdateBackground();
         UpdateTitleBarInsets();
+        SetUpSidebarWidth();
         AddHandler(PointerPressedEvent, (_, e) => _pressModifiers = e.KeyModifiers, RoutingStrategies.Tunnel, handledEventsToo: true);
-        DataContextChanged += (_, _) => WatchServices();
         Closed += (_, _) => { if (_watched != null) { _watched.TagsChanged -= OnStoreChanged; _watched.OrbitsChanged -= OnStoreChanged; } };
     }
 
@@ -52,17 +66,58 @@ public partial class MainWindow
 
     private void UpdateBackground()
     {
-        if (ActualTransparencyLevel == WindowTransparencyLevel.Mica) Background = Brushes.Transparent;
+        if (ActualTransparencyLevel == WindowTransparencyLevel.Mica || _chrome != null)
+            Background = Brushes.Transparent;
         else this[!BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("OrbitWindowBrush");
     }
 
-    /// <summary>Room for the system's window buttons: on the right on Windows, the traffic lights on the left on macOS.</summary>
+    private Win32Chrome? _chrome;
+
+    /// <summary>
+    /// Room for the system's window buttons, as the first Orbit left it: on Windows the tab row stops short of DWM's
+    /// buttons (and a maximized window, which reaches past the screen's edges, keeps its content on screen); on macOS it
+    /// starts after the traffic lights.
+    /// </summary>
     private void UpdateTitleBarInsets()
     {
-        var extended = IsExtendedIntoWindowDecorations;
         var mac = OperatingSystem.IsMacOS();
         AppIcon.IsVisible = !mac;
-        TabRow.Margin = new Thickness(extended && mac && WindowState != WindowState.FullScreen ? 76 : 6, 6, extended && !mac ? 140 : 6, 0);
+        if (_chrome != null)
+        {
+            TabRow.Margin = new Thickness(2, 6, 6 + _chrome.CaptionButtonsWidth, 0);
+            RootGrid.Margin = WindowState == WindowState.Maximized ? new Thickness(_chrome.MaximizedOverhang) : default;
+        }
+        else TabRow.Margin = new Thickness(IsExtendedIntoWindowDecorations && mac && WindowState != WindowState.FullScreen ? 76 : 2, 6, 6, 0);
+    }
+
+    /// <summary>Which part of the window a point is: the tab row's empty space drags it, the app icon opens its menu.</summary>
+    private Win32Chrome.HitArea HitTestCaption(Point p)
+    {
+        if (this.InputHitTest(p) is not Visual hit) return Win32Chrome.HitArea.Client;
+        if (hit == AppIcon) return Win32Chrome.HitArea.SystemMenu;
+        if (hit == TabRow || hit == TabHeader) return Win32Chrome.HitArea.Caption;
+        // The tab strip's own empty space (after the last tab) too
+        if (hit == TabStrip || hit is Avalonia.Controls.Presenters.ItemsPresenter or StackPanel && hit.FindAncestorOfType<ListBoxItem>() == null && hit.FindAncestorOfType<ListBox>() == TabStrip)
+            return Win32Chrome.HitArea.Caption;
+        // Above the tab row, the window's top edge
+        if (p.Y < TabRow.Bounds.Top + RootGrid.Margin.Top) return Win32Chrome.HitArea.Caption;
+        return Win32Chrome.HitArea.Client;
+    }
+
+    private void ApplySidebarWidth()
+    {
+        if (_vm?.App.Settings is { } s && s.SidebarWidth > 0) MainArea.ColumnDefinitions[0].Width = new GridLength(s.SidebarWidth);
+    }
+
+    /// <summary>The sidebar's width, kept in settings when its edge is dragged.</summary>
+    private void SetUpSidebarWidth()
+    {
+        SidebarSplitter.DragCompleted += (_, _) =>
+        {
+            if (_vm?.App.Settings is not { } s) return;
+            s.SidebarWidth = Math.Round(MainArea.ColumnDefinitions[0].ActualWidth);
+            s.Save();
+        };
     }
 
     // ---------- title bar ----------
@@ -100,6 +155,13 @@ public partial class MainWindow
     }
 
     private void OnMatchClick(object? sender, RoutedEventArgs e) => _vm?.ToggleMatch();
+    /// <summary>An attribute's chevron folds its values (and doesn't open the attribute).</summary>
+    private void OnAttributeChevronPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is Control { DataContext: AttributeEntry a } && _vm != null && _vm.ToggleCommand.CanExecute(a)) _vm.ToggleCommand.Execute(a);
+        e.Handled = true;
+    }
+
     private void OnTagsSectionToggle(object? sender, RoutedEventArgs e) { if (_vm != null) _vm.TagsExpanded = !_vm.TagsExpanded; }
     private void OnPlacesToggle(object? sender, RoutedEventArgs e) { if (_vm != null) _vm.PlacesExpanded = !_vm.PlacesExpanded; }
     private void OnQuickAccessToggle(object? sender, RoutedEventArgs e) { if (_vm != null) _vm.QuickAccessExpanded = !_vm.QuickAccessExpanded; }

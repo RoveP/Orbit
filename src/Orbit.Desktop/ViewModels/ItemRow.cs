@@ -66,7 +66,7 @@ public sealed class ItemRow(FileEntry entry, IReadOnlyList<TagChip> chips, bool 
     public TagIcon? Icon => TagIcons.Find(isFolderIcon ? "folder" : "file");
     public string Kind => _kind ??= KindOf();
     private string? _kind;
-    private string KindOf() => IsDirectory ? "Folder" : System.IO.Path.GetExtension(Name) is { Length: > 1 } ext ? ext[1..].ToUpperInvariant() + " file" : "File";
+    private string KindOf() => Services.FileTypes.NameOf(Path, Name, IsDirectory);
     public string Modified => Entry.Modified == default ? "" : Entry.Modified.ToString("g", CultureInfo.CurrentCulture);
     public string Size => IsDirectory || Entry.Size < 0 ? "" : FormatSize(Entry.Size);
 

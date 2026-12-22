@@ -87,7 +87,10 @@ public sealed class TabsTests : IDisposable
         _w.Screenshot("grouped-by-team");
 
         _w.Vm.Tab.GroupItemsBy(GroupBy.Type);
-        Assert.Equal(["Folder", "MD file", "TXT file"], _w.Vm.Tab.Items.OfType<GroupHeader>().Select(h => h.Name).ToArray());
+        // The system's type names (Windows: "File folder", "MD File"…), in order
+        string[] types = [Orbit.Desktop.Services.FileTypes.NameOf("x", "x", true), Orbit.Desktop.Services.FileTypes.NameOf("a.md", "a.md", false),
+                          Orbit.Desktop.Services.FileTypes.NameOf("a.txt", "a.txt", false)];
+        Assert.Equal(types.Order(StringComparer.CurrentCultureIgnoreCase), _w.Vm.Tab.Items.OfType<GroupHeader>().Select(h => h.Name));
     }
 
     [AvaloniaFact]

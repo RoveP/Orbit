@@ -198,7 +198,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         folded.Remove(id);
         if (!a.IsExpanded) folded.Add(id);
         _app.Settings.Save();
-        OnPropertyChanged(nameof(AllFolded));
+        OnPropertyChanged(nameof(AllFolded)); OnPropertyChanged(nameof(FoldAllGlyph));
     }
 
     private IEnumerable<SidebarEntry> AllEntries() =>
@@ -254,19 +254,26 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// <summary>Whether every attribute's values are folded away (the Attributes header's button folds or unfolds all).</summary>
     public bool AllFolded => Attributes.Count > 0 && Attributes.All(a => !a.IsExpanded);
 
+    /// <summary>The fold-all button's chevrons: up to fold everything when something is open, down to open all.</summary>
+    public string FoldAllGlyph => AllFolded ? "\uE96E" : "\uE96D";
+
     public void FoldAll(bool fold)
     {
         foreach (var a in Attributes) a.IsExpanded = !fold;
         _app.Settings.CollapsedAttributes = fold ? Attributes.Select(a => a.AttributeId).OfType<long>().ToList() : [];
         _app.Settings.Save();
-        OnPropertyChanged(nameof(AllFolded));
+        OnPropertyChanged(nameof(AllFolded)); OnPropertyChanged(nameof(FoldAllGlyph));
     }
 
     /// <summary>The Attributes section, and the Locations section with its parts, open or folded (kept in settings).</summary>
-    public bool TagsExpanded { get => _app.Settings.TagsExpanded; set { _app.Settings.TagsExpanded = value; _app.Settings.Save(); OnPropertyChanged(); } }
-    public bool PlacesExpanded { get => _app.Settings.PlacesExpanded; set { _app.Settings.PlacesExpanded = value; _app.Settings.Save(); OnPropertyChanged(); } }
-    public bool QuickAccessExpanded { get => _app.Settings.QuickAccessExpanded; set { _app.Settings.QuickAccessExpanded = value; _app.Settings.Save(); OnPropertyChanged(); } }
-    public bool DrivesExpanded { get => _app.Settings.DrivesExpanded; set { _app.Settings.DrivesExpanded = value; _app.Settings.Save(); OnPropertyChanged(); } }
+    public bool TagsExpanded { get => _app.Settings.TagsExpanded; set { _app.Settings.TagsExpanded = value; _app.Settings.Save(); OnPropertyChanged(); OnPropertyChanged(nameof(TagsChevron)); } }
+    public string TagsChevron => TagsExpanded ? "\uE70D" : "\uE76C";
+    public bool PlacesExpanded { get => _app.Settings.PlacesExpanded; set { _app.Settings.PlacesExpanded = value; _app.Settings.Save(); OnPropertyChanged(); OnPropertyChanged(nameof(PlacesChevron)); } }
+    public string PlacesChevron => PlacesExpanded ? "\uE70D" : "\uE76C";
+    public bool QuickAccessExpanded { get => _app.Settings.QuickAccessExpanded; set { _app.Settings.QuickAccessExpanded = value; _app.Settings.Save(); OnPropertyChanged(); OnPropertyChanged(nameof(QuickAccessChevron)); } }
+    public string QuickAccessChevron => QuickAccessExpanded ? "\uE70D" : "\uE76C";
+    public bool DrivesExpanded { get => _app.Settings.DrivesExpanded; set { _app.Settings.DrivesExpanded = value; _app.Settings.Save(); OnPropertyChanged(); OnPropertyChanged(nameof(DrivesChevron)); } }
+    public string DrivesChevron => DrivesExpanded ? "\uE70D" : "\uE76C";
 
     // ---------- pins ----------
 
