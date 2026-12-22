@@ -1,0 +1,137 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="using:Orbit.Desktop.Views"
+             xmlns:ae="using:AvaloniaEdit"
+             x:Class="Orbit.Desktop.Views.Preview.PreviewPane"
+             Background="{DynamicResource OrbitContentBrush}"
+             Foreground="{DynamicResource OrbitTextBrush}"
+             FontSize="13">
+
+  <UserControl.Styles>
+    <!-- The editor's template; App.axaml doesn't include it, and only the preview uses the editor -->
+    <StyleInclude Source="avares://AvaloniaEdit/Themes/Fluent/AvaloniaEdit.xaml" />
+
+    <Style Selector="TextBlock.subtle, SelectableTextBlock.subtle">
+      <Setter Property="Foreground" Value="{DynamicResource OrbitSubtleTextBrush}" />
+    </Style>
+    <Style Selector="Border.rule">
+      <Setter Property="Background" Value="{DynamicResource OrbitDividerBrush}" />
+      <Setter Property="Height" Value="1" />
+    </Style>
+    <!-- A photo tile, a PDF page's frame, and Markdown's code blocks, quotes and table cells -->
+    <Style Selector="Border.tile">
+      <Setter Property="Background" Value="{DynamicResource OrbitFieldBrush}" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="ClipToBounds" Value="True" />
+    </Style>
+    <Style Selector="Border.page">
+      <Setter Property="BorderBrush" Value="{DynamicResource OrbitDividerBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Background" Value="White" />
+      <Setter Property="Margin" Value="0,0,0,10" />
+    </Style>
+    <Style Selector="Border.code">
+      <Setter Property="Background" Value="{DynamicResource OrbitFieldBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource OrbitDividerBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+    </Style>
+    <Style Selector="Border.quote">
+      <Setter Property="BorderBrush" Value="{DynamicResource OrbitDividerBrush}" />
+      <Setter Property="BorderThickness" Value="3,0,0,0" />
+      <Setter Property="Padding" Value="12,2,0,2" />
+    </Style>
+    <Style Selector="Border.quote SelectableTextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource OrbitSubtleTextBrush}" />
+    </Style>
+    <Style Selector="Border.cell">
+      <Setter Property="BorderBrush" Value="{DynamicResource OrbitDividerBrush}" />
+      <Setter Property="BorderThickness" Value="0,0,1,1" />
+      <Setter Property="Padding" Value="8,4" />
+    </Style>
+    <Style Selector="Border.cell.header">
+      <Setter Property="Background" Value="{DynamicResource OrbitFieldBrush}" />
+    </Style>
+    <Style Selector="Border.table">
+      <Setter Property="BorderBrush" Value="{DynamicResource OrbitDividerBrush}" />
+      <Setter Property="BorderThickness" Value="1,1,0,0" />
+    </Style>
+    <!-- A row in a folder's list -->
+    <Style Selector="Border.entry">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="Padding" Value="6,3" />
+    </Style>
+    <Style Selector="Border.entry:pointerover">
+      <Setter Property="Background" Value="{DynamicResource OrbitHoverBrush}" />
+    </Style>
+    <Style Selector="v|TagGlyph.folder">
+      <Setter Property="Brush" Value="{DynamicResource OrbitFolderBrush}" />
+    </Style>
+    <Style Selector="v|TagGlyph.file">
+      <Setter Property="Brush" Value="{DynamicResource OrbitFileBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.source">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="6,3" />
+      <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, Menlo, Courier New" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="{DynamicResource OrbitSubtleTextBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.source:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource OrbitHoverBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.source:checked /template/ ContentPresenter">
+      <Setter Property="Background">
+        <SolidColorBrush Color="{DynamicResource SystemAccentColor}" Opacity="0.18" />
+      </Setter>
+      <Setter Property="Foreground" Value="{DynamicResource OrbitTextBrush}" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid RowDefinitions="Auto,Auto,*">
+
+    <!-- Header: name, values, facts -->
+    <StackPanel x:Name="Header" Margin="16,14,12,10" IsVisible="False" Spacing="6">
+      <Grid ColumnDefinitions="*,Auto">
+        <SelectableTextBlock x:Name="NameText" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
+        <ToggleButton x:Name="SourceToggle" Grid.Column="1" Classes="source" Content="{}{ }" IsVisible="False" VerticalAlignment="Top"
+                      Margin="8,0,0,0" ToolTip.Tip="Show the Markdown source" />
+      </Grid>
+      <ItemsControl x:Name="ChipList" IsVisible="False">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <WrapPanel ItemSpacing="4" LineSpacing="4" />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+      </ItemsControl>
+      <TextBlock x:Name="FactsText" Classes="subtle" FontSize="12" TextWrapping="Wrap" />
+    </StackPanel>
+    <Border x:Name="HeaderRule" Grid.Row="1" Classes="rule" IsVisible="False" />
+
+    <!-- Content: one of these shows at a time -->
+    <Panel x:Name="ContentArea" Grid.Row="2">
+      <!-- Nothing selected, a message, or a big icon -->
+      <StackPanel x:Name="MessagePanel" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="12" Margin="16">
+        <v:TagGlyph x:Name="MessageGlyph" Classes="file" Width="40" Height="40" />
+        <TextBlock x:Name="MessageText" Classes="subtle" Text="Select a file to preview" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="260" />
+      </StackPanel>
+
+      <Image x:Name="ImageView" IsVisible="False" Stretch="Uniform" StretchDirection="DownOnly" Margin="16"
+             RenderOptions.BitmapInterpolationMode="HighQuality" />
+
+      <ae:TextEditor x:Name="Editor" IsVisible="False" IsReadOnly="True" ShowLineNumbers="False" WordWrap="False"
+                     FontFamily="Cascadia Mono, Consolas, Menlo, Courier New" FontSize="12" Padding="16,10,8,8"
+                     Background="Transparent" Foreground="{DynamicResource OrbitTextBrush}"
+                     HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" />
+
+      <ScrollViewer x:Name="Scroller" IsVisible="False" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <ContentControl x:Name="ScrollContent" Margin="16,10,16,16" />
+      </ScrollViewer>
+
+      <ProgressBar x:Name="Busy" IsIndeterminate="True" Height="2" MinHeight="2" VerticalAlignment="Top" IsVisible="False" />
+    </Panel>
+  </Grid>
+</UserControl>
