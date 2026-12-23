@@ -206,7 +206,7 @@
                         <WrapPanel x:Name="GroupBar" />
                     </StackPanel>
                 </Border>
-                <ListView x:Name="DetailsList" Grid.Row="1" ItemsSource="{Binding Items}" SelectionMode="Extended" BorderThickness="0"
+                <v:FileListView x:Name="DetailsList" Grid.Row="1" ItemsSource="{Binding Items}" SelectionMode="Extended" BorderThickness="0"
                           Background="Transparent" ItemContainerStyle="{StaticResource FileRow}" Padding="0,2,0,0"
                           VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                           VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.IsVirtualizingWhenGrouping="True"
@@ -217,10 +217,10 @@
                           MouseDoubleClick="List_MouseDoubleClick"
                           ContextMenuOpening="List_ContextMenuOpening" SelectionChanged="List_SelectionChanged"
                           MouseDown="List_MouseDown">
-                    <ListView.ContextMenu>
+                    <v:FileListView.ContextMenu>
                         <ContextMenu />
-                    </ListView.ContextMenu>
-                    <ListView.GroupStyle>
+                    </v:FileListView.ContextMenu>
+                    <v:FileListView.GroupStyle>
                         <GroupStyle>
                             <GroupStyle.HeaderTemplate>
                                 <DataTemplate>
@@ -244,17 +244,17 @@
                                 </DataTemplate>
                             </GroupStyle.HeaderTemplate>
                         </GroupStyle>
-                    </ListView.GroupStyle>
+                    </v:FileListView.GroupStyle>
                     <!-- Fluent's ListView template has no column header row; use the GridView scroll viewer that does. -->
-                    <ListView.Template>
+                    <v:FileListView.Template>
                         <ControlTemplate TargetType="ListView">
                             <ScrollViewer Style="{DynamicResource {x:Static GridView.GridViewScrollViewerStyleKey}}"
                                           Focusable="False" Padding="{TemplateBinding Padding}" CanContentScroll="True">
                                 <ItemsPresenter />
                             </ScrollViewer>
                         </ControlTemplate>
-                    </ListView.Template>
-                    <ListView.View>
+                    </v:FileListView.Template>
+                    <v:FileListView.View>
                         <GridView x:Name="DetailsGrid" ColumnHeaderContainerStyle="{StaticResource ColumnHeader}">
                             <GridViewColumn Width="320">
                                 <GridViewColumnHeader Content="Name" Tag="Name" Click="Header_Click" />
@@ -346,11 +346,11 @@
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
                         </GridView>
-                    </ListView.View>
-                </ListView>
+                    </v:FileListView.View>
+                </v:FileListView>
 
                 <!-- Icons and thumbnails (same items, same handlers as the details list) -->
-                <ListView x:Name="IconList" Grid.Row="1" ItemsSource="{Binding Items}" SelectionMode="Extended" BorderThickness="0" Visibility="Collapsed"
+                <v:FileListView x:Name="IconList" Grid.Row="1" ItemsSource="{Binding Items}" SelectionMode="Extended" BorderThickness="0" Visibility="Collapsed"
                           Background="Transparent" ItemContainerStyle="{StaticResource IconTile}" Padding="6,6,0,0"
                           VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                           VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.CacheLengthUnit="Page" VirtualizingPanel.CacheLength="1"
@@ -362,24 +362,24 @@
                           MouseDoubleClick="List_MouseDoubleClick"
                           ContextMenuOpening="List_ContextMenuOpening" SelectionChanged="List_SelectionChanged"
                           MouseDown="List_MouseDown">
-                    <ListView.ContextMenu>
+                    <v:FileListView.ContextMenu>
                         <ContextMenu />
-                    </ListView.ContextMenu>
-                    <ListView.Template>
+                    </v:FileListView.ContextMenu>
+                    <v:FileListView.Template>
                         <ControlTemplate TargetType="ListView">
                             <ScrollViewer Focusable="False" CanContentScroll="True" Padding="{TemplateBinding Padding}"
                                           HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                                 <ItemsPresenter />
                             </ScrollViewer>
                         </ControlTemplate>
-                    </ListView.Template>
-                    <ListView.ItemsPanel>
+                    </v:FileListView.Template>
+                    <v:FileListView.ItemsPanel>
                         <ItemsPanelTemplate>
                             <vwp:VirtualizingWrapPanel Orientation="Horizontal" SpacingMode="None" StretchItems="False" />
                         </ItemsPanelTemplate>
-                    </ListView.ItemsPanel>
+                    </v:FileListView.ItemsPanel>
                     <!-- When grouped: GroupStyle.Panel stacks the groups; each group wraps its tiles in a WrapPanel (ItemsPanel swapped in code) -->
-                    <ListView.GroupStyle>
+                    <v:FileListView.GroupStyle>
                         <GroupStyle>
                             <GroupStyle.HeaderTemplate>
                                 <DataTemplate>
@@ -408,8 +408,8 @@
                                 </ItemsPanelTemplate>
                             </GroupStyle.Panel>
                         </GroupStyle>
-                    </ListView.GroupStyle>
-                    <ListView.ItemTemplate>
+                    </v:FileListView.GroupStyle>
+                    <v:FileListView.ItemTemplate>
                         <DataTemplate DataType="vm:ItemViewModel">
                             <StackPanel Width="{Binding TileWidth, ElementName=Root}" ToolTip="{Binding Name}">
                                 <Grid Height="{Binding TileSize, ElementName=Root}" Margin="0,4,0,6">
@@ -445,8 +445,8 @@
                                 </ItemsControl>
                             </StackPanel>
                         </DataTemplate>
-                    </ListView.ItemTemplate>
-                </ListView>
+                    </v:FileListView.ItemTemplate>
+                </v:FileListView>
 
                 <!-- Loading bar, error, empty state -->
                 <ProgressBar Grid.Row="1" IsIndeterminate="True" Height="2" VerticalAlignment="Top" Margin="0,30,0,0"

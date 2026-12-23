@@ -703,7 +703,9 @@ public sealed class TagStore : IDisposable
             }
         using var ins = Cmd("INSERT INTO items(volume, file_id, path, is_dir) VALUES(@v, @f, @p, @d) RETURNING id",
             ("@v", (long)key.Volume), ("@f", key.FileId), ("@p", path), ("@d", isDir));
-        return (long)ins.ExecuteScalar()!;
+        var newId = (long)ins.ExecuteScalar()!;
+        _resolved.TryRemove(newId, out _); // SQLite may hand out the id of a deleted item again
+        return newId;
     }
 
     // ---------- lookups ----------
@@ -749,6 +751,75 @@ public sealed class TagStore : IDisposable
     /// </summary>
     public List<TaggedItem> QueryGroups(IReadOnlyList<IReadOnlyCollection<long>> include, TagMatch match, IReadOnlyCollection<long>? exclude = null)
     {
+        var rows = QueryRows(include, match, exclude);
+        var results = new TaggedItem[rows.Count];
+        var pathUpdates = new System.Collections.Concurrent.ConcurrentBag<(long Id, string Path, FileKey Key)>();
+        Parallel.For(0, rows.Count, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i =>
+        {
+            var (id, key, path, tags) = rows[i];
+            string? current = null;
+            var newKey = key;
+            if (key.IsValid)
+            {
+                var atPath = FileIdentity.GetKey(path);
+                if (atPath == key) current = path;
+                else
+                {
+                    current = FileIdentity.ResolvePath(key);          // moved or renamed
+                    if (current == null && atPath.IsValid)           // replaced in place
+                    {
+                        current = path;
+                        newKey = atPath;
+                    }
+                }
+            }
+            else if (File.Exists(path) || Directory.Exists(path)) current = path;
+
+            if (current != null && (!current.Equals(path, StringComparison.Ordinal) || newKey != key))
+                pathUpdates.Add((id, current, newKey));
+            var entry = current == null ? null : FileIdentity.GetEntry(current, newKey.IsValid ? newKey : null);
+            results[i] = new TaggedItem(id, entry, current ?? path, entry == null, tags);
+            _resolved[id] = (entry, current ?? path);
+        });
+
+        if (!pathUpdates.IsEmpty)
+            lock (_lock)
+            {
+                using var tx = Begin();
+                foreach (var u in pathUpdates)
+                    Exec("UPDATE items SET path=@p, volume=@v, file_id=@f WHERE id=@id",
+                        ("@p", u.Path), ("@v", (long)u.Key.Volume), ("@f", u.Key.FileId), ("@id", u.Id));
+                tx.Commit();
+                Touched();
+            }
+        if (!pathUpdates.IsEmpty) PathsUpdated?.Invoke(); // counts may differ now (moved into or out of the Recycle Bin)
+        // Recycled items keep their file id, so they resolve to C:\$Recycle.Bin\...: leave them out, but keep their tags for
+        // when they're restored.
+        return results.Where(r => !IsInRecycleBin(r.LastKnownPath)).ToList();
+    }
+
+    /// <summary>Where each item was found the last time a query looked (null entry: missing then). Fills as queries run.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<long, (FileEntry? Entry, string Path)> _resolved = new();
+
+    /// <summary>
+    /// Like <see cref="QueryGroups"/>, without touching the disk: which items match is read from the database now, and
+    /// where they are is what the last query found. Null when an item hasn't been looked up yet. For showing a view at
+    /// once; run <see cref="QueryGroups"/> after it for the truth.
+    /// </summary>
+    public List<TaggedItem>? QueryGroupsCached(IReadOnlyList<IReadOnlyCollection<long>> include, TagMatch match, IReadOnlyCollection<long>? exclude = null)
+    {
+        var rows = QueryRows(include, match, exclude);
+        var results = new List<TaggedItem>(rows.Count);
+        foreach (var (id, _, _, tags) in rows)
+        {
+            if (!_resolved.TryGetValue(id, out var r)) return null;
+            if (!IsInRecycleBin(r.Path)) results.Add(new TaggedItem(id, r.Entry, r.Path, r.Entry == null, tags));
+        }
+        return results;
+    }
+
+    private List<(long Id, FileKey Key, string Path, long[] Tags)> QueryRows(IReadOnlyList<IReadOnlyCollection<long>> include, TagMatch match, IReadOnlyCollection<long>? exclude)
+    {
         exclude ??= [];
         include = include.Where(g => g.Count > 0).ToList();
         var rows = new List<(long Id, FileKey Key, string Path, long[] Tags)>();
@@ -778,50 +849,7 @@ public sealed class TagStore : IDisposable
                 rows.Add((r.GetInt64(0), new FileKey((uint)r.GetInt64(1), r.GetInt64(2)), r.GetString(3),
                     r.IsDBNull(4) ? [] : r.GetString(4).Split(',').Select(long.Parse).ToArray()));
         }
-
-        var results = new TaggedItem[rows.Count];
-        var pathUpdates = new System.Collections.Concurrent.ConcurrentBag<(long Id, string Path, FileKey Key)>();
-        Parallel.For(0, rows.Count, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i =>
-        {
-            var (id, key, path, tags) = rows[i];
-            string? current = null;
-            var newKey = key;
-            if (key.IsValid)
-            {
-                var atPath = FileIdentity.GetKey(path);
-                if (atPath == key) current = path;
-                else
-                {
-                    current = FileIdentity.ResolvePath(key);          // moved or renamed
-                    if (current == null && atPath.IsValid)           // replaced in place
-                    {
-                        current = path;
-                        newKey = atPath;
-                    }
-                }
-            }
-            else if (File.Exists(path) || Directory.Exists(path)) current = path;
-
-            if (current != null && (!current.Equals(path, StringComparison.Ordinal) || newKey != key))
-                pathUpdates.Add((id, current, newKey));
-            var entry = current == null ? null : FileIdentity.GetEntry(current, newKey.IsValid ? newKey : null);
-            results[i] = new TaggedItem(id, entry, current ?? path, entry == null, tags);
-        });
-
-        if (!pathUpdates.IsEmpty)
-            lock (_lock)
-            {
-                using var tx = Begin();
-                foreach (var u in pathUpdates)
-                    Exec("UPDATE items SET path=@p, volume=@v, file_id=@f WHERE id=@id",
-                        ("@p", u.Path), ("@v", (long)u.Key.Volume), ("@f", u.Key.FileId), ("@id", u.Id));
-                tx.Commit();
-                Touched();
-            }
-        if (!pathUpdates.IsEmpty) PathsUpdated?.Invoke(); // counts may differ now (moved into or out of the Recycle Bin)
-        // Recycled items keep their file id, so they resolve to C:\$Recycle.Bin\...: leave them out, but keep their tags for
-        // when they're restored.
-        return results.Where(r => !IsInRecycleBin(r.LastKnownPath)).ToList();
+        return rows;
     }
 
     /// <summary>A query found items moved, renamed or recycled and stored their new paths. Raised on the querying thread.</summary>
@@ -837,7 +865,11 @@ public sealed class TagStore : IDisposable
         lock (_lock)
         {
             using var tx = Begin();
-            foreach (var id in ids) removed += Exec("DELETE FROM items WHERE id=@id", ("@id", id));
+            foreach (var id in ids)
+            {
+                removed += Exec("DELETE FROM items WHERE id=@id", ("@id", id));
+                _resolved.TryRemove(id, out _);
+            }
             tx.Commit();
             Touched();
         }

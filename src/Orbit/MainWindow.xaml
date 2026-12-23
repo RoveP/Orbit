@@ -1,4 +1,4 @@
-﻿<Window x:Class="Orbit.MainWindow"
+<Window x:Class="Orbit.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="clr-namespace:Orbit.ViewModels"
@@ -32,18 +32,18 @@
                 <StackPanel x:Name="OrbitsSection" Background="Transparent" ContextMenuOpening="OrbitsSection_ContextMenuOpening">
                 <StackPanel.ContextMenu><ContextMenu /></StackPanel.ContextMenu>
                 <TextBlock Style="{StaticResource SectionHeader}" Text="Orbits" Margin="14,8,8,4" />
-                <ListBox x:Name="OrbitList" Style="{StaticResource NavList}" ItemsSource="{Binding Orbits}"
+                <v:LeanListBox x:Name="OrbitList" Style="{StaticResource NavList}" ItemsSource="{Binding Orbits}"
                          PreviewMouseLeftButtonUp="OrbitList_Click" PreviewMouseDown="OrbitList_PreviewMouseDown" PreviewMouseMove="OrbitList_PreviewMouseMove"
                          AllowDrop="True" DragOver="OrbitList_DragOver" Drop="OrbitList_Drop" DragLeave="OrbitList_DragLeave">
-                    <ListBox.ItemTemplate>
+                    <v:LeanListBox.ItemTemplate>
                         <DataTemplate DataType="vm:OrbitEntry">
                             <StackPanel Orientation="Horizontal">
                                 <v:TagGlyph Icon="{Binding Icon}" Fill="{Binding Brush}" Height="18" Width="24" Margin="2,0,0,0" VerticalAlignment="Center" />
                                 <TextBlock Text="{Binding Name}" Margin="13,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                         </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
+                    </v:LeanListBox.ItemTemplate>
+                </v:LeanListBox>
                 <TextBlock Margin="14,6,14,8" TextWrapping="Wrap" TextAlignment="Center" FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                            Text="Pin attribute selections as Orbits for quick access." ToolTip="Right-click here to make a new Orbit" />
                 </StackPanel>
@@ -87,12 +87,12 @@
                 </DockPanel>
                 </Expander.Header>
                 <StackPanel>
-                <ListBox x:Name="TagList" Style="{StaticResource NavList}" ItemsSource="{Binding Tags}" SelectionMode="Extended"
+                <v:LeanListBox x:Name="TagList" Style="{StaticResource NavList}" ItemsSource="{Binding Tags}" SelectionMode="Extended"
                          SelectionChanged="TagList_SelectionChanged" PreviewMouseDown="TagList_PreviewMouseDown" PreviewMouseMove="TagList_PreviewMouseMove"
                          ContextMenuOpening="TagList_ContextMenuOpening"
                          AllowDrop="True" DragOver="TagList_DragOver" Drop="TagList_Drop" DragLeave="TagList_DragLeave">
-                    <ListBox.ContextMenu><ContextMenu /></ListBox.ContextMenu>
-                    <ListBox.Resources>
+                    <v:LeanListBox.ContextMenu><ContextMenu /></v:LeanListBox.ContextMenu>
+                    <v:LeanListBox.Resources>
                         <!-- A value, indented under its attribute -->
                         <DataTemplate DataType="{x:Type vm:TagViewModel}">
                             <DockPanel x:Name="Row">
@@ -120,8 +120,8 @@
                                 </Border>
                             </DockPanel>
                         </DataTemplate>
-                    </ListBox.Resources>
-                </ListBox>
+                    </v:LeanListBox.Resources>
+                </v:LeanListBox>
                 <TextBlock x:Name="NoTagsHint" Margin="16,4,14,0" TextWrapping="Wrap" FontSize="12"
                            Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                            Text="Nothing here yet. Right-click here to make an attribute (like Team), then right-click it to add values (Red, Blue)." />
@@ -139,11 +139,11 @@
                 <StackPanel Margin="10,0,0,0">
                     <Expander Style="{StaticResource SidebarExpander}" IsExpanded="{Binding QuickAccessExpanded, Mode=TwoWay}" Margin="0">
                     <Expander.Header><TextBlock Style="{StaticResource SectionHeader}" Text="Quick access" /></Expander.Header>
-                    <ListBox x:Name="QuickList" Style="{StaticResource NavList}" ItemsSource="{Binding QuickAccess}"
+                    <v:LeanListBox x:Name="QuickList" Style="{StaticResource NavList}" ItemsSource="{Binding QuickAccess}"
                              PreviewMouseLeftButtonUp="Nav_Click" PreviewMouseDown="Nav_MiddleClick" ContextMenuOpening="Nav_ContextMenuOpening"
                              AllowDrop="True" DragOver="Nav_DragOver" Drop="Nav_Drop">
-                        <ListBox.ContextMenu><ContextMenu /></ListBox.ContextMenu>
-                        <ListBox.ItemTemplate>
+                        <v:LeanListBox.ContextMenu><ContextMenu /></v:LeanListBox.ContextMenu>
+                        <v:LeanListBox.ItemTemplate>
                             <DataTemplate DataType="vm:NavEntry">
                                 <StackPanel Orientation="Horizontal">
                                     <Grid Width="20" Height="20">
@@ -154,17 +154,17 @@
                                     <TextBlock Text="{Binding Name}" Margin="8,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                 </StackPanel>
                             </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
+                        </v:LeanListBox.ItemTemplate>
+                    </v:LeanListBox>
                     </Expander>
 
                     <Expander Style="{StaticResource SidebarExpander}" IsExpanded="{Binding CloudExpanded, Mode=TwoWay}"
                               Visibility="{Binding HasCloudFolders, Converter={StaticResource Vis}}">
                     <Expander.Header><TextBlock Style="{StaticResource SectionHeader}" Text="Cloud" /></Expander.Header>
-                    <ListBox x:Name="CloudList" Style="{StaticResource NavList}" ItemsSource="{Binding CloudFolders}"
+                    <v:LeanListBox x:Name="CloudList" Style="{StaticResource NavList}" ItemsSource="{Binding CloudFolders}"
                              PreviewMouseLeftButtonUp="Nav_Click" PreviewMouseDown="Nav_MiddleClick"
                              AllowDrop="True" DragOver="Nav_DragOver" Drop="Nav_Drop">
-                        <ListBox.ItemTemplate>
+                        <v:LeanListBox.ItemTemplate>
                             <DataTemplate DataType="vm:NavEntry">
                                 <StackPanel Orientation="Horizontal">
                                     <Grid Width="20" Height="20">
@@ -175,16 +175,16 @@
                                     <TextBlock Text="{Binding Name}" Margin="8,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                 </StackPanel>
                             </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
+                        </v:LeanListBox.ItemTemplate>
+                    </v:LeanListBox>
                     </Expander>
 
                     <Expander Style="{StaticResource SidebarExpander}" IsExpanded="{Binding DrivesExpanded, Mode=TwoWay}">
                     <Expander.Header><TextBlock Style="{StaticResource SectionHeader}" Text="Drives" /></Expander.Header>
-                    <ListBox x:Name="DriveList" Style="{StaticResource NavList}" ItemsSource="{Binding Drives}"
+                    <v:LeanListBox x:Name="DriveList" Style="{StaticResource NavList}" ItemsSource="{Binding Drives}"
                              PreviewMouseLeftButtonUp="Nav_Click" PreviewMouseDown="Nav_MiddleClick"
                              AllowDrop="True" DragOver="Nav_DragOver" Drop="Nav_Drop">
-                        <ListBox.ItemTemplate>
+                        <v:LeanListBox.ItemTemplate>
                             <DataTemplate DataType="vm:NavEntry">
                                 <StackPanel Orientation="Horizontal">
                                     <Grid Width="20" Height="20">
@@ -195,8 +195,8 @@
                                     <TextBlock Text="{Binding Name}" Margin="8,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                 </StackPanel>
                             </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
+                        </v:LeanListBox.ItemTemplate>
+                    </v:LeanListBox>
                     </Expander>
                 </StackPanel>
                 </Expander>

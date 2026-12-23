@@ -617,6 +617,14 @@ public sealed class TabViewModel : ObservableObject, IDisposable
         var loc = _current;
         var search = _searchText.Trim();
         var showHidden = App.Settings.ShowHidden;
+        if (!preserve && loc is TagLocation tl && search.Length == 0 && CachedTaggedItems(tl) is var (quick, quickNote))
+        {
+            // Show what the last look found now; the query below checks the disk and updates it in place.
+            _searchNote = quickNote;
+            _all = quick;
+            ApplyFilterAndSort();
+            preserve = true;
+        }
         if (!preserve) IsLoading = true;
         Error = null;
         try
@@ -684,16 +692,7 @@ public sealed class TabViewModel : ObservableObject, IDisposable
                 if (t.IsEmpty) return ([], null);
                 var results = App.Tags.QueryGroups(t.Groups(), t.Match, t.Exclude);
                 ct.ThrowIfCancellationRequested();
-                var list = new List<ItemViewModel>();
-                var missing = 0;
-                foreach (var r in results)
-                {
-                    if (r.Entry == null) { missing++; continue; }
-                    var vm = new ItemViewModel(r.Entry);
-                    vm.RefreshTags(r.TagIds);
-                    list.Add(vm);
-                }
-                return (list, missing > 0 ? $"{missing} tagged item{(missing == 1 ? "" : "s")} not found (deleted, or on a drive that isn't connected)" : null);
+                return TaggedItems(results);
             }
             case SearchLocation s:
                 return Search(SearchFilter.Parse(s.Query), null, ct);
@@ -713,6 +712,30 @@ public sealed class TabViewModel : ObservableObject, IDisposable
             default:
                 return (HomeItems(), null);
         }
+    }
+
+    private static (List<ItemViewModel>, string?) TaggedItems(List<TaggedItem> results)
+    {
+        var list = new List<ItemViewModel>(results.Count);
+        var missing = 0;
+        foreach (var r in results)
+        {
+            if (r.Entry == null) { missing++; continue; }
+            var vm = new ItemViewModel(r.Entry);
+            vm.RefreshTags(r.TagIds);
+            list.Add(vm);
+        }
+        return (list, missing > 0 ? $"{missing} tagged item{(missing == 1 ? "" : "s")} not found (deleted, or on a drive that isn't connected)" : null);
+    }
+
+    /// <summary>
+    /// An attribute view as the last look found it, without touching the disk: shown at once while the real query
+    /// checks where everything is now. Null when some item hasn't been looked up yet.
+    /// </summary>
+    private static (List<ItemViewModel>, string?)? CachedTaggedItems(TagLocation t)
+    {
+        try { return t.IsEmpty ? null : App.Tags.QueryGroupsCached(t.Groups(), t.Match, t.Exclude) is { } r ? TaggedItems(r) : null; }
+        catch { return null; } // the real query reports any problem
     }
 
     /// <summary>
