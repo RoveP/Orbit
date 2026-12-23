@@ -55,6 +55,19 @@ public static class DefaultExplorer
         return true;
     }
 
+    /// <summary>
+    /// Run by the uninstaller with --restore-default-explorer: restores Windows Explorer only if folders open in this exe,
+    /// so removing one copy of Orbit never unhooks another.
+    /// </summary>
+    public static bool RestoreIfHere()
+    {
+        if (!IsDefault) return false;
+        using var cmd = Registry.CurrentUser.OpenSubKey($@"Software\Classes\Directory\shell\{VerbName}\command");
+        if ((cmd?.GetValue("") as string)?.Contains(ExePath, StringComparison.OrdinalIgnoreCase) != true) return false;
+        Restore();
+        return true;
+    }
+
     public static void Restore()
     {
         foreach (var cls in new[] { "Directory", "Drive" })

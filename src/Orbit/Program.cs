@@ -9,7 +9,7 @@ public static class Program
     [STAThread]
     public static void Main(string[] args)
     {
-        if (!App.IsTestRun && !args.Contains("--relink-default-explorer") && Mutex.TryOpenExisting(App.MutexName, out var running))
+        if (!App.IsTestRun && !args.Any(a => a.EndsWith("-default-explorer")) && Mutex.TryOpenExisting(App.MutexName, out var running))
         {
             running.Dispose();
             if (args.Contains("--quit")) { App.Send("Q|"); return; }

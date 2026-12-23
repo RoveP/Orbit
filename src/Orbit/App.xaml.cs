@@ -44,6 +44,18 @@ public partial class App : Application
             Shutdown(relinked ? 0 : 1);
             return;
         }
+        if (e.Args.Contains("--make-default-explorer"))
+        {
+            // The installer, when "Open folders in Orbit" was ticked.
+            try { Services.DefaultExplorer.MakeDefault(); Shutdown(0); } catch { Shutdown(1); }
+            return;
+        }
+        if (e.Args.Contains("--restore-default-explorer"))
+        {
+            // The uninstaller: folders open in Windows Explorer again, if they were opening in this copy of Orbit.
+            Shutdown(Services.DefaultExplorer.RestoreIfHere() ? 0 : 1);
+            return;
+        }
         if (e.Args.Contains("--quit"))
         {
             // install.ps1, before an update: ask the running Orbit (if any) to close its windows and exit.

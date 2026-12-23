@@ -1,4 +1,10 @@
-# Installs Orbit and orbitx for the current user, and the orbitx skill for Claude Code.
+# Builds Orbit from source and installs it for the current user, with orbitx and the orbitx skill for Claude Code.
+# (Most people just want dist\OrbitSetup.exe instead: see README. build-installer.ps1 makes it.)
+#
+# Missing prerequisites (the .NET 9 SDK or newer; Everything, for search) are offered with winget in one question.
+#   .\install.ps1          install or update
+#   .\install.ps1 -Yes     install missing prerequisites without asking
+#
 #   - App + orbitx: %LOCALAPPDATA%\Programs\Orbit   (added to your user PATH so 'orbitx' works anywhere)
 #   - Start menu:   Orbit shortcut
 #   - Claude skill: %USERPROFILE%\.claude\skills\orbitx
@@ -9,8 +15,17 @@
 # shortcut). Your tags and settings are copied from %LOCALAPPDATA%\TagExplorer the first time Orbit or orbitx runs; that old
 # folder is left alone as a backup.
 
+param([switch]$Yes)
+
 $ErrorActionPreference = 'Stop'
 $src = $PSScriptRoot
+
+. (Join-Path $src 'tools\prerequisites.ps1')
+$missing = @()
+if (-not (Test-DotnetSdk)) { $missing += @{ Name = '.NET 9 SDK'; Id = 'Microsoft.DotNet.SDK.9' } }
+if (-not (Test-Everything)) { $missing += @{ Name = 'Everything'; Id = 'voidtools.Everything'; Optional = 'searching this PC' } }
+Install-Missing $missing -Yes:$Yes -Why 'for Orbit'
+
 $dest = Join-Path $env:LOCALAPPDATA 'Programs\Orbit'
 $oldDest = Join-Path $env:LOCALAPPDATA 'Programs\TagExplorer'
 
@@ -25,15 +40,15 @@ if (Get-Process Orbit -ErrorAction SilentlyContinue) {
     }
 }
 if (Get-Process Orbit, TagExplorer -ErrorAction SilentlyContinue) {
-    Write-Host 'Close Orbit (or Orbit) first, then run this again. (Newer Orbit: right-click its tray icon > Quit Orbit.)' -ForegroundColor Yellow
+    Write-Host 'Close Orbit (or TagExplorer) first, then run this again. (Newer Orbit: right-click its tray icon > Quit Orbit.)' -ForegroundColor Yellow
     exit 1
 }
 
 Write-Host "Building into $dest ..."
-# ReadyToRun: precompiled, so Orbit starts faster
-dotnet publish "$src\src\Orbit\Orbit.csproj" -c Release -o $dest -r win-x64 --self-contained false -p:PublishReadyToRun=true --nologo -v q
+# Self-contained: .NET comes along, so no separate desktop runtime is needed. ReadyToRun: precompiled, so Orbit starts faster.
+dotnet publish "$src\src\Orbit\Orbit.csproj" -c Release -o $dest -r win-x64 --self-contained true -p:PublishReadyToRun=true --nologo -v q
 if ($LASTEXITCODE) { throw 'Building Orbit failed.' }
-dotnet publish "$src\src\orbitx\orbitx.csproj" -c Release -o $dest -r win-x64 --self-contained false -p:PublishReadyToRun=true --nologo -v q
+dotnet publish "$src\src\orbitx\orbitx.csproj" -c Release -o $dest -r win-x64 --self-contained true -p:PublishReadyToRun=true --nologo -v q
 if ($LASTEXITCODE) { throw 'Building orbitx failed.' }
 
 # orbitx was called tagx: remove the old command so it can't be picked up

@@ -14,12 +14,30 @@ Add a file there and rebuild, or drop one in `%LOCALAPPDATA%\Orbit\TagIcons` to 
 
 ## Install
 
-```powershell
-.\install.ps1
-```
+Run **`OrbitSetup.exe`** and click Install. That's it: no admin rights, and nothing else to install first (.NET comes
+with it). Get it from the [Releases](https://github.com/RoveP/Orbit/releases) page, or build it yourself (below).
 
-Installs to `%LOCALAPPDATA%\Programs\Orbit` (and removes an old TagExplorer install), puts `orbitx` on your PATH, adds a Start menu shortcut and installs the
-`orbitx` skill for Claude Code. Needs the .NET 9 desktop runtime and [Everything](https://www.voidtools.com) running (for search).
+The one screen of choices:
+
+- **Install Everything** (ticked, shown only if it's missing): [Everything](https://www.voidtools.com) powers *Search
+  this PC*; the installer gets it with winget. Orbit works without it, just without that search.
+- **Open folders in Orbit instead of Windows Explorer** (not ticked): folders, drives and Win+E. Switch back from the `…`
+  menu any time.
+- **Start Orbit when I sign in** (not ticked).
+- **Add orbitx to PATH** and **install the orbitx skill for Claude Code** (ticked; the skill only if Claude Code is there).
+
+Orbit goes to `%LOCALAPPDATA%\Programs\Orbit` with a Start menu shortcut, and shows up in *Settings → Apps → Installed
+apps*, where you can uninstall it. Running a newer `OrbitSetup.exe` updates it: it closes the running Orbit (saving the
+open tabs) and keeps your choices. Your tags and settings in `%LOCALAPPDATA%\Orbit` are never touched, not even by
+uninstalling. An old TagExplorer install's data is copied over on first run.
+
+**Building the installer:** `.\build-installer.ps1` makes `dist\OrbitSetup.exe`. It needs the .NET 9 SDK (or newer) and
+Inno Setup 6, and offers to install whichever is missing with winget.
+
+**From source, without the installer:** `.\install.ps1` builds and installs into the same folder (so it can update an
+installer install and the other way round), puts `orbitx` on your PATH, adds the Start menu shortcut and the Claude Code
+skill, and starts Orbit in the background. It offers the .NET 9 SDK and Everything with winget if they're missing
+(`-Yes` installs them without asking). Re-run it after changing the code.
 
 ## Attributes
 
@@ -153,7 +171,7 @@ user account only; reversible from the same menu).
 
 **Runs in the background:** like Windows Explorer, Orbit keeps running after you close its last window, so the next
 window opens instantly. Click the Orbit tray icon to open a window; right-click it (or use the `…` menu) for *Start
-Orbit when I sign in* and *Quit Orbit*. `install.ps1` closes the running Orbit itself and starts the new one.
+Orbit when I sign in* and *Quit Orbit*. Updating (with `OrbitSetup.exe` or `install.ps1`) closes the running Orbit itself.
 
 ## For agents: `orbitx`
 
@@ -193,7 +211,7 @@ Claude Desktop that's `%APPDATA%\Claude\claude_desktop_config.json`:
 }
 ```
 
-`install.ps1` prints this with your path filled in. Tools: `list_attributes`, `find_items`, `get_item_tags`,
+`install.ps1` prints this with your path filled in (after `OrbitSetup.exe`, it's the path above with your user name). Tools: `list_attributes`, `find_items`, `get_item_tags`,
 `tag_items`, `untag_items`, `search_pc`, `list_orbits`, `create_orbit`, `remove_orbit`, `list_rules`, `add_rule`,
 `remove_rule`. Each runs the matching orbitx command. Removing values, Orbits and rules is marked destructive, so apps
 ask first; deleting values and attributes is left to Orbit and the command line.
@@ -204,6 +222,7 @@ ask first; deleting values and attributes is left to Orbit and the command line.
 - `src/Orbit` — the WPF app (builds `Orbit.exe`)
 - `src/orbitx` — command-line tool
 - `skills/orbitx` — Claude Code skill (other AI apps connect through `orbitx mcp`)
+- `installer/Orbit.iss` — the installer (Inno Setup), built by `build-installer.ps1`; `tools/prerequisites.ps1` finds and offers missing tools
 
 Dev builds go to `%TEMP%\Orbit.build` (the source path is too long for MSBuild's default `obj` folders).
 `ORBIT_SELFTEST=<report.txt>` runs a scripted two-window UI test; `ORBIT_SCREENSHOT=<file.png>` renders the window and exits.
