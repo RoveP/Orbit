@@ -1,3 +1,4 @@
+- When extracting files or calculating folder sizes, the progress bar section takes up too much width, overlapping other information. Also, these operations should be cancellable and have proper progress indication, if possible.
 - Investigate whether we can rewrite the entire application to work on Windows and Mac.
 - Implement Git integrations?
 - Investigate new features.
